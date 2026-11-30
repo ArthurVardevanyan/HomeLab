@@ -16,40 +16,45 @@ sources:
     kb-id: 14dab54b-20cd-418f-a227-6d2f73e46f2d
 
   # --- Disabled (enable when ready) ---
+  # Since v0.5.0, per-source credentials belong under `auth:` — a `token:`
+  # key on a source is the Open WebUI API key and would 401 the sync
+  # (see open-webui/oikb#51).
   # Nextcloud (WebDAV app password).
   # - name: documents
   #   source: "nextcloud:/Documents"
   #   kb-id: ${KB_DOCUMENTS_ID}
 
-  # Jira.
-  # TODO: confirm exact env-var names (JIRA_URL / JIRA_USERNAME / JIRA_API_TOKEN?).
+  # Jira (env fallbacks: JIRA_URL, JIRA_USER, JIRA_TOKEN).
   # - name: jira
   #   source: jira:${JIRA_PROJECT}
   #   kb-id: ${KB_JIRA_ID}
-  #   token: ${JIRA_TOKEN}
+  #   auth:
+  #     token: ${JIRA_TOKEN}
 
-  # Discord.
-  # TODO: confirm exact env-var names and scope syntax (bot token / channel).
+  # Discord (bot token with Message Content intent; env fallback
+  # DISCORD_TOKEN). TODO: confirm channel/scope syntax for discord: sources.
   # - name: discord
   #   source: discord:${DISCORD_SCOPE}
   #   kb-id: ${KB_DISCORD_ID}
-  #   token: ${DISCORD_TOKEN}
+  #   auth:
+  #     token: ${DISCORD_TOKEN}
 
-  # Slack.
-  # TODO: confirm exact env-var names and scope syntax (app token / channel).
+  # Slack (Bot User OAuth token, channels:history; env fallback
+  # SLACK_TOKEN). TODO: confirm app-token/channel scope syntax.
   # - name: slack
   #   source: slack:${SLACK_SCOPE}
   #   kb-id: ${KB_SLACK_ID}
-  #   token: ${SLACK_TOKEN}
+  #   auth:
+  #     token: ${SLACK_TOKEN}
 
   # Zotero research library.
   # - name: zotero
   #   source: "zotero:"
   #   kb-id: ${KB_ZOTERO_ID}
 
-  # Gmail — deferred. OAuth-heavy (refresh-token flow + oikb[gmail] extra),
-  # not enabled until credentials are provisioned. Uncomment once ready:
+  # Gmail — deferred. v0.6.x authenticates via a service account with
+  # domain-wide delegation (GOOGLE_APPLICATION_CREDENTIALS + the
+  # oikb[gmail] extra), not a refresh token. Uncomment once ready:
   # - name: gmail
   #   source: gmail:
   #   kb-id: ${KB_GMAIL_ID}
-  #   token: ${GMAIL_REFRESH_TOKEN}
