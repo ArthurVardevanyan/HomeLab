@@ -118,10 +118,9 @@ Technitium stays in the repo, so rolling back is just reversing the flip:
 
 ## Notes
 
-- Sable runs as **nonroot (uid 65532)**; the pod sets `runAsUser`/`runAsGroup`/
-  `fsGroup: 65532` so it can create and write its SQLite DB, key, and config on
-  the Rook (`rook-ceph-block`) / topolvm PVC. The init container runs as the
-  same user so the seeded file is owned by Sable.
+- Sable runs as **nonroot** (UID dynamically assigned by the SCC); the pod uses
+  `supplementalGroups: [0]` for PVC access (matching the Grafana pattern).
+  The init container runs as the same UID so the seeded file is owned by Sable.
 - Forwarding is to the internal forwarder `10.101.10.1` (same as Technitium);
   client recursion is restricted to private sources.
 - The OKD `EgressFirewall` mirrors Technitium's allow-list. If you enable

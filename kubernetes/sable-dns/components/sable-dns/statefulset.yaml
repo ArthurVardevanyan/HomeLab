@@ -28,9 +28,8 @@ spec:
       schedulerName: default-scheduler
       securityContext:
         runAsNonRoot: true
-        runAsUser: 65532
-        runAsGroup: 65532
-        fsGroup: 65532
+        supplementalGroups:
+          - 0
         seccompProfile:
           type: RuntimeDefault
       hostname: sable-dns
@@ -40,8 +39,9 @@ spec:
       serviceAccountName: sable-dns-sa
       initContainers:
         # Seeds /data/sable.toml from the ConfigMap on first boot only, then
-        # Sable owns the (writable) file on the PVC. Runs as the same nonroot
-        # user as Sable so the seeded file is owned by the Sable user.
+        # Sable owns the (writable) file on the PVC. Runs as the same
+        # nonroot UID as Sable (dynamic, injected by the SCC) so the
+        # seeded file is owned by the Sable user.
         # renovate: datasource=docker depName=docker.io/library/busybox
         - name: seed-config
           image: docker.io/library/busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
