@@ -156,16 +156,16 @@ graph TD
 **OS-level power management (amd-pstate).** The 6.12 kernel's
 `amd-pstate` driver defaults to `governor=performance` +
 `EPP=performance` on these boards (ACPI preferred power profile is
-"server"/undefined), which pins cores at the BIOS-capped 3.67 GHz
-whenever there is any activity, regardless of the PPT limit. The
+"server"/undefined), which pins cores at the BIOS-capped maximum
+whenever there is any activity, regardless of the PPT limit. One
 [99-cpufreq-eco
-MachineConfig](okd/okd-configuration/components/cpufreq-eco/) (role
-`master`) re-asserts `governor=powersave`, a frequency floor at the
-deepest supported frequency, and `EPP=balance_performance` 30 s after
-boot and then every 5 minutes (`cpufreq-eco.timer`) — expect roughly
-5–15 W saved per master. Ratchet the `EPP` in
-`/etc/cpufreq-eco.conf` to `balance_power` for more savings; revert
-instructions are in the component README.
+MachineConfig](okd/okd-configuration/components/cpufreq-eco/) per
+role (`master`, `worker`, `gpu`) re-asserts `governor=powersave`, a
+frequency floor at the deepest supported frequency, and
+`EPP=balance_performance` 30 s after boot and then every 5 minutes
+(`cpufreq-eco.timer`) — expect roughly 5–15 W saved per node.
+Ratchet the `EPP` in `/etc/cpufreq-eco.conf` to `balance_power` for
+more savings; revert instructions are in the component README.
 
 Power monitoring note: the masters' HA power sensors are
 `sensor.kvm_1/2/3` (bmc-shim); `notes/power.log` is an export of
