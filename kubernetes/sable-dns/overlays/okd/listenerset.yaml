@@ -13,17 +13,23 @@ spec:
     name: https-gateway
     namespace: openshift-ingress
   listeners:
-    - name: http
-      hostname: "okd.dns.sabledns.io"
-      protocol: HTTP
-      port: 5380
+    - name: https-dns
+      hostname: "sable-okd.dns.arthurvardevanyan.com"
+      protocol: HTTPS
+      port: 443
       allowedRoutes:
         namespaces:
           from: Same
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: sable-dns-cert
     - name: https
-      hostname: "okd.sabledns.io"
+      hostname: "sable.okd.homelab.arthurvardevanyan.com"
       protocol: HTTPS
-      port: 53443
+      port: 443
       allowedRoutes:
         namespaces:
           from: Same

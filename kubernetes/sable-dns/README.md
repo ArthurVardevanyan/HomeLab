@@ -20,8 +20,8 @@ keeps all state (zones, blocklists, settings) in a SQLite database on a PVC.
 
 ## Why Sable
 
-Technitium is being retired in favor of Sable. The new `sabledns.io` entry
-mirrors the old `technitium.*` layout and reuses the same load-balancer IPs
+Technitium is being retired in favor of Sable. The new `sable.arthurvardevanyan.com`
+entry mirrors the old `technitium.*` layout and reuses the same load-balancer IPs
 (`10.101.1.4` MicroShift/kube-vip, `10.101.9.254` OKD/MetalLB). Sable is
 deployed in parallel to Technitium; you cut over by scaling Technitium down and
 Sable up. The Technitium manifests stay in place until you clean them up.
@@ -56,10 +56,10 @@ Sable's database during first-run setup (see Cutover).
 | okd        | OKD cluster: Gateway API HTTPRoute, UniFi DNSEndpoint, Velero backup, VPA, Prometheus Probe. MetalLB LB is defined but commented out (standby). |
 | microshift | MicroShift: topolvm storage, Kubernetes Ingress, kube-vip LB on `10.101.1.4`.                                                                   |
 
-Hostnames: `sabledns.io` (console, apex) and `dns.sabledns.io` (DNS) are served
-by the MicroShift cluster; `okd.sabledns.io` / `okd.dns.sabledns.io` are the
+Hostnames: `sable.arthurvardevanyan.com` (console, apex) and `sable.dns.arthurvardevanyan.com` (DNS) are served
+by the MicroShift cluster; `sable.okd.homelab.arthurvardevanyan.com` / `sable-okd.dns.arthurvardevanyan.com` are the
 OKD-cluster equivalents. The OKD cluster's `external-dns` (UniFi provider)
-publishes all `sabledns.io` internal records from the `okd` overlay DNSEndpoint.
+publishes all `sable.*` internal records from the `okd` overlay DNSEndpoint.
 
 ## Cutover (Technitium to Sable)
 
@@ -90,15 +90,14 @@ both bind the load balancer at once — there is a brief DNS gap during the flip
    `sable-dns-microshift` (MicroShift). The pods start from the pre-seeded
    `sable.toml` and rebind the LB IP.
 4. **First-run setup (console/API):** open the Sable console
-   (`https://sabledns.io/` on MicroShift, `https://okd.sabledns.io/` on OKD).
+   (`https://sable.arthurvardevanyan.com/` on MicroShift, `https://sable.okd.homelab.arthurvardevanyan.com/` on OKD).
    Every route redirects to `/setup` until you create the initial administrator.
    Then **import the Technitium zones** into Sable and recreate any blocking
    (blocklist) policy.
 5. **Verify:** `dig @10.101.1.4 <name>` / `dig @10.101.9.254 <name>` for a SOA,
    an A record, a PTR, and a blocked name; confirm the console loads.
-6. **Cut clients over:** point resolvers at `dns.sabledns.io` /
-   `okd.dns.sabledns.io` and repoint the public `sabledns.io` domain at the home
-   address.
+6. **Cut clients over:** point resolvers at `sable.dns.arthurvardevanyan.com` /
+   `sable-okd.dns.arthurvardevanyan.com`.
 
 To also expose OKD DNS on the load balancer, uncomment `./service.yaml` in
 `overlays/okd/kustomization.yaml` (it is defined but inactive, matching
