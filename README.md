@@ -136,9 +136,9 @@ graph TD
 | server-1   | N/A            | R7-5700G   | 16  | 128G | 2x4TB NVME, 2x1TB SSD, 2x.5TB SSD | 4x10Gbe (DAC) && 4x1GbE | N/A                               | OpenShift/OKD  |
 | server-2   | N/A            | R7-5700G   | 16  | 128G | 2x4TB NVME, 2x1TB SSD,2x.5TB SSD  | 4x10Gbe (DAC) && 4x1GbE | N/A                               | OpenShift/OKD  |
 | server-3   | N/A            | R7-5700G   | 16  | 128G | 2x4TB NVME, 2x1TB SSD,2x.5TB SSD  | 4x10Gbe (DAC) && 4x1GbE | N/A                               | OpenShift/OKD  |
-| worker-1   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | OpenShift/OKD  |
-| worker-2   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | OpenShift/OKD  |
-| worker-3   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | OpenShift/OKD  |
+| worker-1   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | Decommissioned |
+| worker-2   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | Decommissioned |
+| worker-3   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | Decommissioned |
 | gpu-1      | N/A            | R5-3600    | 12  | 96GB | 2x1TB NVME                        | 1x2.5Gbe && 1x1GbE      | N/A                               | OpenShift/OKD  |
 | TrueNas    | unas-pro       | Arm Cortex | 4   | 8G   | N/A                               | 1x2.5Gbe && 1x1GbE      | 3x2TB RaidZ1 SSD                  | TrueNas        |
 | UNAS       | Hp ProDesk     | i5-6600    | 4   | 32G  | 120G SSD Boot Mirror              | 1x1Gbe && 1x10GbE       | 4x4TB Raid6 HDD / 3x2TB Raid5 SSD | UNAS           |
@@ -151,10 +151,25 @@ graph TD
 | server-1 | 35W | -30       | -30       | -1000         | 1.30 | 3200        | Disabled |
 | server-2 | 35W | -30       | -30       | -1000         | 1.30 | 3200        | Disabled |
 | server-3 | 35W | -30       | -30       | -1000         | 1.30 | 3200        | Disabled |
-| worker-1 | 35W |           |           |               |      | 3200        | Disabled |
-| worker-2 | 35W |           |           |               |      | 5200        | Disabled |
-| worker-3 | 35W |           |           |               |      | 5200        | Disabled |
 | gpu-1    | 45W |           |           |               | 1.20 | 2133        | Disabled |
+
+**OS-level power management (amd-pstate).** The 6.12 kernel's
+`amd-pstate` driver defaults to `governor=performance` +
+`EPP=performance` on these boards (ACPI preferred power profile is
+"server"/undefined), which pins cores at the BIOS-capped 3.67 GHz
+whenever there is any activity, regardless of the PPT limit. The
+[99-cpufreq-eco
+MachineConfig](okd/okd-configuration/components/cpufreq-eco/) (role
+`master`) re-asserts `governor=powersave`, a frequency floor at the
+deepest supported frequency, and `EPP=balance_performance` 30 s after
+boot and then every 5 minutes (`cpufreq-eco.timer`) — expect roughly
+5–15 W saved per master. Ratchet the `EPP` in
+`/etc/cpufreq-eco.conf` to `balance_power` for more savings; revert
+instructions are in the component README.
+
+Power monitoring note: the masters' HA power sensors are
+`sensor.kvm_1/2/3` (bmc-shim); `notes/power.log` is an export of
+`sensor.kvm_7`, i.e. **gpu-1** — not the masters.
 
 ##### Storage
 
