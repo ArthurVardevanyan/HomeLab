@@ -174,6 +174,8 @@ stateful_workload_stop() {
   # kubectl scale --replicas=0 -n unifi-network-application statefulset/mongo-unifi-network-application
 
   kubectl annotate cluster -n awx awx --overwrite cnpg.io/hibernation=on
+  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=on
+  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n finance-tracker finance --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n gitea gitea --overwrite cnpg.io/hibernation=on
@@ -250,6 +252,8 @@ stateful_workload_start_pre() {
   kubectl scale --replicas=1 -n quay deployment/quay-operator-tng
 
   kubectl annotate cluster -n awx awx --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n finance-tracker finance --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n gitea gitea --overwrite cnpg.io/hibernation=off
@@ -321,6 +325,8 @@ stateful_workload_start() {
   kubectl scale --replicas=2 -n quay deployment/quay-quay-mirror
 
   kubectl annotate cluster -n awx awx --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n finance-tracker finance --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n gitea gitea --overwrite cnpg.io/hibernation=off
@@ -336,7 +342,6 @@ stateful_workload_start() {
   kubectl annotate cluster -n zitadel zitadel --overwrite cnpg.io/hibernation=off
 
   kubectl scale --replicas=1 -n argocd deployment/argocd-operator-controller-manager
-  kubectl scale --replicas=1 -n argocd statefulset/argocd-application-controller
   kubectl scale --replicas=1 -n argocd statefulset/argocd-application-controller
   kubectl scale --replicas=1 -n argocd deployment/argocd-repo-server
   kubectl scale --replicas=1 -n argocd deployment/argocd-dex-server
