@@ -1921,7 +1921,7 @@ approve_install_plans() {
 # page afterwards: all nodes should be In sync at the same generation.
 sable_blocking_rollout() {
   export KUBECONFIG="${HOME}/.kube/microshift"
-  kubectl -n sable-dns annotate externalsecret sable-dns-blocking "force-sync=$(date +%s)" --overwrite
+  kubectl -n sable-dns annotate externalsecret sable-dns-blocking "force-sync=$(date +%s || true)" --overwrite
   kubectl -n sable-dns wait --for=condition=Ready externalsecret/sable-dns-blocking --timeout=60s || exit $?
   kubectl -n sable-dns rollout restart statefulset/sable-dns
   kubectl -n sable-dns rollout status statefulset/sable-dns --timeout=300s
