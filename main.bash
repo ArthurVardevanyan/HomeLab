@@ -159,7 +159,6 @@ stateful_workload_stop() {
   kubectl scale --replicas=0 -n external-dns deployment/external-dns-okd-vlan3
 
   kubectl scale --replicas=0 -n ntp deployment/ntp-rootless
-  kubectl scale --replicas=0 -n cloudflare-ddns deployment/cloudflare-ddns
 
   kubectl scale --replicas=0 -n quay deployment/quay-operator-tng
   kubectl scale --replicas=0 -n quay deployment/quay-quay-app
@@ -279,8 +278,6 @@ stateful_workload_start() {
   kubectl scale --replicas=2 -n external-dns deployment/external-dns-microshift-vlan3
   kubectl scale --replicas=2 -n external-dns deployment/external-dns-okd
   kubectl scale --replicas=2 -n external-dns deployment/external-dns-okd-vlan3
-
-  kubectl scale --replicas=2 -n cloudflare-ddns deployment/cloudflare-ddns
 
   # kubectl patch cronjobs -n netbox netbox-housekeeping -p '{"spec" : {"suspend" : false }}'
   kubectl patch cronjobs -n immich immich-cron -p '{"spec" : {"suspend" : false }}'
