@@ -385,7 +385,7 @@ The platform crosses into **OKD 5.0** and converges on first-party operators and
 
 - **Platform:** OKD **5.0**.
 - **GitOps:** ArgoCD migrated to the **Red Hat OpenShift GitOps Operator**.
-- **Networking:** Per-app Gateway **ListenerSets**.
+- **Networking:** Per-app Gateway **ListenerSets**, **Sable DNS** replacing Technitium.
 - **Storage:** **Ceph 1.20** as the sole backend (Longhorn configs removed).
 - **Policy:** **Kyverno retired** in favour of in-tree **MutatingAdmissionPolicy** (42 MAPs and bindings, no third-party admission webhook).
 - **Supply Chain:** **Tekton Chains** SBOM and image signing, **Gitea GPG** commit signing.
@@ -413,3 +413,4 @@ The platform crosses into **OKD 5.0** and converges on first-party operators and
 - **November 10, 2026**: **Kyverno retired** — policies converted to in-tree **MutatingAdmissionPolicy**; **Perses** dashboards served by the **Observability Operator**.
 - **November 11, 2026**: Platform slimmed — **Longhorn**, **Eclipse Che**, **UDI**, and the **Container Security (Clair) operator** retired, leaving **Ceph** as the sole storage backend.
 - **November 12, 2026**: Control-plane and GPU tuning — etcd **`controlPlaneHardwareSpeed: Slower`** for DRAM-less master SSDs, the **gpu-power-manager** DaemonSet for Intel Arc power limits, and NetObserv/MetalLB reconciliation fixes.
+- **December 2026**: **Sable DNS** replaces Technitium as the homelab DNS server (clustering, blocking, DNS-over-HTTPS).

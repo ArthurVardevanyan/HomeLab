@@ -1,36 +1,23 @@
 # Sable DNS
 
-Sable is a single-binary, high-performance DNS server that replaces Technitium
-as the homelab DNS backend. It serves authoritative + recursive (forwarding)
-DNS with ad/malware blocking, a web admin console, and DNS-over-HTTPS, and
-keeps all state (zones, blocklists, settings) in a SQLite database on a PVC.
+Sable is a single-binary, high-performance DNS server serving the homelab. It
+provides authoritative + recursive (forwarding) DNS with ad/malware blocking,
+a web admin console, and DNS-over-HTTPS, keeping all state (zones, blocklists,
+settings) in a SQLite database on a PVC.
 
 ## Table of Contents
 
 - [Sable DNS](#sable-dns)
   - [Table of Contents](#table-of-contents)
-  - [Why Sable](#why-sable)
   - [Ports](#ports)
   - [Configuration (GitOps)](#configuration-gitops)
   - [Clustering](#clustering)
   - [Changing the blocking policy](#changing-the-blocking-policy)
   - [Overlays](#overlays)
-  - [Cutover (Technitium to Sable)](#cutover-technitium-to-sable)
-  - [Rollback](#rollback)
+  - [Deploy](#deploy)
   - [Debugging](#debugging)
   - [Notes](#notes)
   - [Links](#links)
-
-## Why Sable
-
-Technitium is being retired in favor of Sable. Sable mirrors the Technitium
-layout one-to-one: three instances (OKD, MicroShift, MicroShift dc2) behind the
-same load-balancer IPs (`10.101.1.4` MicroShift/kube-vip, `10.101.9.254`
-OKD/MetalLB, `10.102.1.4` dc2/kube-vip). Sable is deployed in parallel to
-Technitium; you cut over by scaling Technitium down and Sable up. The
-Technitium manifests stay in place until you clean them up.
-
-The three instances form one **Sable cluster** (see [Clustering](#clustering)).
 
 ## Ports
 
@@ -66,7 +53,7 @@ recreated. Restarting just the Sable container (for example the console's
 The ExternalSecret is not optional: if `homelab/sable-dns` has not been seeded,
 the Secret never exists and the pod stays in `ContainerCreating`. That is
 deliberate — Sable should not serve DNS without its blocking policy.
-Technitium keeps serving until Sable is verified.
+It stays in `ContainerCreating` until the Vault secret is seeded.
 
 Per-node identity, as shown on the console's **Cluster** page:
 
@@ -148,70 +135,28 @@ the `okd` overlay DNSEndpoint. There are no dedicated `*.dns.*` hostnames:
 clients query the UniFi gateways (`10.101.1.1` / `10.102.1.1`), which forward
 to Sable by IP.
 
-## Cutover (Technitium to Sable)
+## Deploy
 
-The Sable ArgoCD apps are registered but **not** synced (manual sync), and
-Technitium is still the live DNS. Because both use the same LB IPs, they cannot
-both bind the load balancer at once — there is a brief DNS gap during the flip
-(do it in a low-traffic window). Work per cluster:
+Seed `homelab/sable-dns` in Vault (see [Changing the blocking
+policy](#changing-the-blocking-policy)) and sync the ArgoCD apps: replicas
+first (`sable-dns-dc2`, then `sable-dns`), then the primary
+(`sable-dns-microshift`). The pods build `/data/sable.toml` from the core config,
+their `[cluster]` identity and the Vault blocking fragment, and rebind the LB
+IP.
 
-1. **Export Technitium state first** (before touching the cluster): from the
-   Technitium console, export every zone and take a full Technitium backup.
-   Sable stores zones in its own SQLite DB, so this export is the import source.
-2. **Scale Technitium down** and **free the LB IP** (scaling to 0 alone does
-   not release the IP — the LoadBalancer service keeps it):
-   - MicroShift (`10.101.1.4`):
-
-     ```bash
-     export KUBECONFIG=$HOME/.kube/microshift
-     kubectl -n technitium-dns scale statefulset/technitium-dns --replicas=0
-     kubectl -n technitium-dns delete svc technitium-dns-udp-vlan1
-     ```
-
-   - MicroShift dc2 (`10.102.1.4`): same commands with
-     `KUBECONFIG=$HOME/.kube/microshift-dc2` (use the dc2 Technitium service name).
-   - OKD: `kubectl -n technitium-dns scale statefulset/technitium-dns --replicas=0`
-     (its MetalLB service is not active, so `10.101.9.254` is already free).
-     Confirm the IP is released (MetalLB/kube-vip) before continuing.
-     The apps are manual-sync, so ArgoCD will not re-create what you delete — just
-     don't re-sync Technitium while Sable holds the IPs.
-3. **Seed Vault, then deploy Sable.** Seed `homelab/sable-dns` first (see
-   [Changing the blocking policy](#changing-the-blocking-policy)); without it the
-   pods stay in `ContainerCreating`. In ArgoCD, sync the replicas first
-   (`sable-dns-dc2`, then `sable-dns`), then the primary (`sable-dns-microshift`).
-   The pods build `/data/sable.toml` from the core config, their `[cluster]`
-   identity and the Vault blocking fragment, and rebind the LB IP.
-4. **First-run setup (console/API):** open the Sable console
+1. **First-run setup (console/API):** open the Sable console
    (`https://sable.dc1.vardevanyan.com/` on MicroShift site 1,
    `https://sable.dc2.vardevanyan.com/` on dc2,
    `https://sable.okd.homelab.arthurvardevanyan.com/` on OKD).
    Every route redirects to `/setup` until you create the initial administrator.
-   Then **import the Technitium zones** into Sable. Blocking policy comes from
-   Vault. On a fresh cluster, form the Sable cluster from the **Cluster** page
+   On a fresh cluster, form the Sable cluster from the **Cluster** page
    (initialize the primary, then enroll the replicas) and set each node's DNS
    service address.
-5. **Verify:** `dig @10.101.1.4 <name>` / `dig @10.101.9.254 <name>` /
+2. **Verify:** `dig @10.101.1.4 <name>` / `dig @10.101.9.254 <name>` /
    `dig @10.102.1.4 <name>` for a SOA, an A record, a PTR, and a blocked name;
    confirm the console loads.
-6. **Cut clients over:** no client change is needed — the UniFi gateways keep
-   forwarding DNS to the same LB IPs.
-
-To also expose OKD DNS on the load balancer, uncomment `./service.yaml` in
-`overlays/okd/kustomization.yaml` (it is defined but inactive, matching
-Technitium).
-
-## Rollback
-
-Technitium stays in the repo, so rolling back is just reversing the flip:
-
-1. **Free the Sable IP(s)** (per cluster, mirror of step 2 above):
-   - MicroShift (either site): `kubectl -n sable-dns scale statefulset/sable-dns --replicas=0`
-     then `kubectl -n sable-dns delete svc sable-dns-udp-vlan1`.
-   - OKD: scale `sable-dns` to 0 (no active LB service to remove).
-2. **Bring Technitium back:** re-sync the `technitium-dns` /
-   `technitium-dns-microshift` / `technitium-dns-dc2` ArgoCD apps (re-creates
-   the LB services and pods) and restore the Technitium backup if you made
-   changes to Sable.
+3. **OKD DNS (optional):** to also expose OKD DNS on the load balancer,
+   uncomment `./service.yaml` in `overlays/okd/kustomization.yaml`.
 
 ## Debugging
 
@@ -254,16 +199,13 @@ kubectl -n sable-dns logs sable-dns-0 -c debug-read-toml
 - Forwarding uses `forwarder_order = "fastest"` with both site gateways on
   every node (see [Clustering](#clustering)). Client recursion is restricted
   to private sources.
-- The OKD `EgressFirewall` mirrors Technitium's allow-list plus the gateways
-  and blocklist hosts (jsDelivr, raw.githubusercontent.com). If you add other
+- The OKD `EgressFirewall` allows upstream DNS resolvers, Cloudflare IPs,
+  DNS forwarders (UniFi gateways), blocklist CDN hosts (jsDelivr,
+  raw.githubusercontent.com), and internal services. If you add other
   **remote** blocklist subscriptions, add those hosts to the firewall.
-- **Cleanup (later):** once Sable is confirmed, delete the `technitium-dns` /
-  `technitium-dns-microshift` / `technitium-dns-dc2` ArgoCD apps,
-  `kubernetes/technitium-dns/`, and the `technitium.*` DNS records.
 
 ## Links
 
 - [Sable](https://sabledns.io)
 - [GitHub](https://github.com/drudge/sable)
-- [Technitium migration guide](https://sabledns.io/docs/guides/technitium-migration.md)
 - Image: `ghcr.io/drudge/sable` (pinned `1.9.1`)

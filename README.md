@@ -387,7 +387,7 @@ end
   - **Renovate**: Automated dependency management (GitHub App).
   - **Docker Registry**: In-cluster container image registry.
 - **DNS**:
-  - **Technitium DNS**: Primary DNS server (replaced Pi-hole), with multi-node clustering.
+  - **Sable DNS**: Primary DNS server, with multi-node clustering.
   - **External DNS (UniFi)**: Automatic DNS record management for UniFi controller.
 
 ### 4. Tooling (`/containers`, `main.bash`)
