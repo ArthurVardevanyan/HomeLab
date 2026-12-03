@@ -19,3 +19,21 @@ patches:
         path: /spec/ingressClassName
     target:
       kind: Ingress
+  - patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: sable-dns
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: sync-config
+                env:
+                  - name: NODE_NAME
+                    value: sable-dns-microshift-dc1
+                  - name: ADVERTISE_URL
+                    value: https://sable.dc1.vardevanyan.com
+    target:
+      kind: StatefulSet
+      name: sable-dns

@@ -13,3 +13,22 @@ resources:
 components:
   - ../../components/sable-dns
   - ../../components/openshift
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: sable-dns
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: sync-config
+                env:
+                  - name: NODE_NAME
+                    value: sable-dns-okd
+                  - name: ADVERTISE_URL
+                    value: https://sable.okd.homelab.arthurvardevanyan.com
+    target:
+      kind: StatefulSet
+      name: sable-dns

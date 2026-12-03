@@ -7,27 +7,17 @@ metadata:
   labels:
     app.kubernetes.io/instance: sable-dns
   annotations:
+    argocd.argoproj.io/sync-wave: "0"
     externaldns.k8s.io: unifi
     route.openshift.io/termination: edge
 spec:
   ingressClassName: openshift-default
   tls:
     - hosts:
-        - sable.arthurvardevanyan.com
-        - sable.dns.arthurvardevanyan.com
+        - sable.dc1.vardevanyan.com
       secretName: sable-dns-cert
   rules:
-    - host: sable.arthurvardevanyan.com
-      http:
-        paths:
-          - path: ""
-            pathType: ImplementationSpecific
-            backend:
-              service:
-                name: sable-dns-service
-                port:
-                  name: http-console
-    - host: sable.dns.arthurvardevanyan.com
+    - host: sable.dc1.vardevanyan.com
       http:
         paths:
           - path: ""
