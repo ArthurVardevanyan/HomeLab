@@ -1,0 +1,184 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sable-dns
+  namespace: sable-dns
+  labels:
+    app: sable-dns
+    app.kubernetes.io/instance: sable-dns
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  revisionHistoryLimit: 0
+  replicas: 1
+  serviceName: sable-dns-service
+  selector:
+    matchLabels:
+      app: sable-dns
+  template:
+    metadata:
+      labels:
+        app: sable-dns
+      annotations:
+        enable.version-checker.io/sable-dns: "true"
+        # To pin this pod to specific IPs on specific VLANs, add
+        # k8s.v1.cni.cncf.io/networks Multus annotations for VLAN pinning.
+    spec:
+      schedulerName: default-scheduler
+      securityContext:
+        # restricted-v2 assigns the UID from the namespace uid-range; the
+        # init container self-heals any stale /data/sable.key across restarts.
+        runAsNonRoot: true
+        supplementalGroups:
+          - 0
+        seccompProfile:
+          type: RuntimeDefault
+      hostname: sable-dns
+      restartPolicy: Always
+      dnsPolicy: ClusterFirst
+      automountServiceAccountToken: false
+      serviceAccountName: sable-dns-sa
+      initContainers:
+        # Rebuilds /data/sable.toml from core config, [cluster] identity and
+        # blocking Secret on every pod start. The Secret volume is not
+        # optional: without it the pod stays in ContainerCreating.
+        # renovate: datasource=docker depName=docker.io/library/busybox
+        - name: sync-config
+          image: docker.io/library/busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              {
+                cat /config/sable.toml
+                printf '\n[cluster]\ndata_dir = "/data/cluster"\nnode_name = "%s"\nadvertise_url = "%s"\n\n' "$NODE_NAME" "$ADVERTISE_URL"
+                cat /blocking/blocking.toml
+              } > /data/sable.toml.new
+              mv -f /data/sable.toml.new /data/sable.toml
+              if [ -f /data/sable.key ]; then
+                if [ ! -r /data/sable.key ]; then
+                  rm -f /data/sable.key /data/sable.db 2>/dev/null || true
+                  rm -rf /data/tls /data/cluster 2>/dev/null || true
+                else
+                  chmod 600 /data/sable.key 2>/dev/null || {
+                    rm -f /data/sable.key /data/sable.db
+                    rm -rf /data/tls /data/cluster
+                  }
+                fi
+              fi
+          securityContext:
+            privileged: false
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - name: sable-dns-config
+              mountPath: /config
+              readOnly: true
+            - name: sable-dns-blocking
+              mountPath: /blocking
+              readOnly: true
+            - name: sable-dns-data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        # renovate: datasource=docker depName=ghcr.io/drudge/sable
+        - image: ghcr.io/drudge/sable:1.9.1@sha256:043e9fb4ae1afe6c76e0d1388b196f89c9b002ef1d7adfd7494355c1d80ef069
+          imagePullPolicy: IfNotPresent
+          name: sable-dns
+          securityContext:
+            privileged: false
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - containerPort: 5380
+              name: http-console
+              protocol: TCP
+            - containerPort: 53443
+              name: https-console
+              protocol: TCP
+            - containerPort: 8053
+              name: dns-tcp
+              protocol: TCP
+            - containerPort: 8053
+              name: dns-udp
+              protocol: UDP
+          resizePolicy:
+            - resourceName: cpu
+              restartPolicy: NotRequired
+            - resourceName: memory
+              restartPolicy: NotRequired
+          resources:
+            requests:
+              memory: "1Gi"
+              cpu: "100m"
+            limits:
+              memory: "2Gi"
+              cpu: "400m"
+          volumeMounts:
+            - name: sable-dns-data
+              mountPath: /data
+            - name: sable-dns-cert
+              mountPath: /etc/tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            tcpSocket:
+              port: http-console
+            initialDelaySeconds: 15
+            periodSeconds: 60
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http-console
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+      volumes:
+        - name: sable-dns-data
+          persistentVolumeClaim:
+            claimName: sable-dns-data
+        - name: sable-dns-cert
+          secret:
+            secretName: sable-dns-cert
+        - name: sable-dns-config
+          configMap:
+            # Rewritten by kustomize to the generated (hash-suffixed) name.
+            name: sable-dns-config
+            items:
+              - key: sable.toml
+                path: sable.toml
+        - name: sable-dns-blocking
+          secret:
+            secretName: sable-dns-blocking
+            items:
+              - key: blocking.toml
+                path: blocking.toml
+        - name: tmp
+          emptyDir: {}
+      enableServiceLinks: false

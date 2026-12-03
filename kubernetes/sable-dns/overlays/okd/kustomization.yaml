@@ -1,0 +1,34 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ./dns.yaml
+  - ./http-route.yaml
+  - ./certificate.yaml
+  - ./probe.yaml
+  - ./service.yaml
+  - ./listenerset.yaml
+  - ../../base
+  - ./vpa.yaml
+components:
+  - ../../components/sable-dns
+  - ../../components/openshift
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: sable-dns
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: sync-config
+                env:
+                  - name: NODE_NAME
+                    value: sable-dns-okd
+                  - name: ADVERTISE_URL
+                    value: https://sable.okd.homelab.arthurvardevanyan.com
+    target:
+      kind: StatefulSet
+      name: sable-dns

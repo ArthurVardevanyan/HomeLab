@@ -1,0 +1,86 @@
+# Sable DNS core configuration, shared by every cluster (okd, microshift,
+# microshift-dc2) — GitOps source of truth.
+#
+# /data/sable.toml is assembled by the sync-config init container on every
+# pod start from three parts, in this order:
+#
+#   1. this file                    (ConfigMap sable-dns-config, from Git)
+#   2. a [cluster] table            (built from the NODE_NAME / ADVERTISE_URL
+#                                    env vars set by each overlay)
+#   3. blocking.toml                (Secret sable-dns-blocking, from Vault via
+#                                    ExternalSecret: [blocking], rule sets,
+#                                    allowlists and [[clients]])
+#
+# So this file must NOT contain [cluster], [blocking], [[blocking.*]] or
+# [[clients]] — TOML forbids a table appearing twice, and Sable has no
+# include mechanism. Edits made in the Sable console only last until the
+# next pod recreation, when the file is rebuilt from the parts above.
+#
+# The sable-dns nodes form one Sable cluster. Replicas are read-only and
+# apply the primary's resolver, blocking and client settings through
+# replication, so the primary's copy of this file is the one that matters;
+# every node still carries the same one.
+#
+# NOTE: the parser is strict (unknown keys are rejected) — this file must
+# match the pinned image (Sable 1.9.1).
+
+[server]
+http_listen = "0.0.0.0:5380"
+dns_listen = ["0.0.0.0:8053"]
+shutdown_timeout = "15s"
+
+[database]
+driver = "sqlite"
+dsn = "/data/sable.db"
+
+[resolver]
+# Recursion is restricted even when DNS listeners bind all interfaces.
+recursion = "private"
+mode = "forward"
+# Both site gateways are listed identically on every node. With "fastest"
+# each query starts at the forwarder with the lowest smoothed response
+# time on that node (the local site's gateway), and every 32nd query goes
+# first to the forwarder that has gone longest without one, so a faster
+# path is noticed. A failing forwarder is moved behind the healthy ones.
+forwarders = [
+  "10.101.1.1:53",
+  "10.102.1.1:53"
+]
+forwarder_order = "fastest"
+timeout = "3s"
+cache_size = 65536
+cache_minimum_ttl = 10
+cache_maximum_ttl = 604800
+max_concurrent = 4096
+max_concurrent_per_client = 256
+serve_stale = true
+save_cache = true
+# DNSSEC is disabled on the forwarders. Sable has no
+# per-forwarder DNSSEC toggle — validation is a resolver-level setting —
+# so it is turned off entirely: all recursive queries are forwarded to
+# the UniFi gateways, which forward on without validating DNSSEC.
+dnssec_validation = false
+dnssec_trust_anchor_updates = false
+
+[query_log]
+enabled = true
+
+[encrypted_dns]
+dot_listen = []
+doh_listen = ["0.0.0.0:53443"]
+certificate_mode = "manual"
+certificate_file = "/etc/tls/tls.crt"
+private_key_file = "/etc/tls/tls.key"
+minimum_tls_version = "1.3"
+
+[encrypted_dns.acme]
+storage_dir = "/data/tls/acme"
+
+[security]
+enabled = true
+secure_cookies = true
+secret_key_file = "/data/sable.key"
+
+[config]
+watch = true
+debounce = "250ms"

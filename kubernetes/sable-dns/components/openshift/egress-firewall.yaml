@@ -1,0 +1,117 @@
+---
+apiVersion: k8s.ovn.org/v1
+kind: EgressFirewall
+metadata:
+  name: default
+  namespace: sable-dns
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  egress:
+    # Upstream DNS resolvers (Cloudflare, Google, Quad9, ISC root)
+    - type: Allow
+      to:
+        cidrSelector: 1.1.1.1/32
+    - type: Allow
+      to:
+        cidrSelector: 1.0.0.1/32
+    - type: Allow
+      to:
+        cidrSelector: 8.8.8.8/32
+    - type: Allow
+      to:
+        cidrSelector: 8.8.4.4/32
+    - type: Allow
+      to:
+        cidrSelector: 9.9.9.9/32
+    - type: Allow
+      to:
+        cidrSelector: 149.112.112.112/32
+    - type: Allow
+      to:
+        cidrSelector: 192.5.5.241/32
+    - type: Allow
+      to:
+        cidrSelector: 198.41.0.4/32
+    - type: Allow
+      to:
+        cidrSelector: 199.7.91.13/32
+    - type: Allow
+      to:
+        cidrSelector: 192.33.4.12/32
+    - type: Allow
+      to:
+        cidrSelector: 192.203.230.10/32
+    - type: Allow
+      to:
+        cidrSelector: 192.112.36.4/32
+    # Cloudflare IPs
+    - type: Allow
+      to:
+        cidrSelector: 104.16.0.0/13
+    - type: Allow
+      to:
+        cidrSelector: 104.24.0.0/14
+    - type: Allow
+      to:
+        cidrSelector: 172.64.0.0/13
+    # DNS forwarders (UniFi gateways)
+    - type: Allow
+      to:
+        cidrSelector: 10.101.1.1/32
+    - type: Allow
+      to:
+        cidrSelector: 10.102.1.1/32
+    # Block list downloads (GitHub, jsDelivr, Cloudflare)
+    - type: Allow
+      to:
+        cidrSelector: 185.199.108.0/22
+    - type: Allow
+      to:
+        dnsName: cdn.jsdelivr.net
+    - type: Allow
+      to:
+        cidrSelector: 184.24.56.0/20
+    - type: Allow
+      to:
+        cidrSelector: 184.24.76.0/20
+    - type: Allow
+      to:
+        cidrSelector: 172.178.200.0/20
+    - type: Allow
+      to:
+        cidrSelector: 184.24.162.0/24
+    - type: Allow
+      to:
+        cidrSelector: 184.24.163.0/24
+    - type: Allow
+      to:
+        cidrSelector: 103.151.132.0/24
+    - type: Allow
+      to:
+        cidrSelector: 103.151.133.0/24
+    # Internal services
+    - type: Allow
+      to:
+        dnsName: router-apps.app.okd.homelab.arthurvardevanyan.com
+    - type: Allow
+      to:
+        dnsName: api.okd.homelab.arthurvardevanyan.com
+    - type: Allow
+      to:
+        cidrSelector: 10.101.1.7/32
+    - type: Allow
+      to:
+        cidrSelector: 10.102.1.7/32
+    - type: Allow
+      to:
+        dnsName: sable.okd.homelab.arthurvardevanyan.com
+    - type: Allow
+      to:
+        dnsName: sable.dc1.vardevanyan.com
+    - type: Allow
+      to:
+        dnsName: sable.dc2.vardevanyan.com
+    - type: Deny
+      to:
+        cidrSelector: 0.0.0.0/0

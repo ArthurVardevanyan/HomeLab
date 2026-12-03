@@ -1,0 +1,22 @@
+---
+apiVersion: externaldns.k8s.io/v1alpha1
+kind: DNSEndpoint
+metadata:
+  name: sable-dns
+  namespace: sable-dns
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    externaldns.k8s.io: unifi
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  endpoints:
+    - dnsName: sable.dc1.vardevanyan.com
+      recordTTL: 60
+      recordType: CNAME
+      targets:
+        - microshift.arthurvardevanyan.com
+    - dnsName: sable.dc2.vardevanyan.com
+      recordTTL: 60
+      recordType: CNAME
+      targets:
+        - microshift.dc2.vardevanyan.com

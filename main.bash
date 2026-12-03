@@ -151,7 +151,7 @@ stateful_workload_stop() {
   kubectl scale --replicas=0 -n vault statefulset/vault
 
   kubectl scale --replicas=0 -n pihole statefulset/pihole
-  kubectl scale --replicas=0 -n technitium-dns statefulset/technitium-dns
+  kubectl scale --replicas=0 -n sable-dns statefulset/sable-dns
 
   kubectl scale --replicas=0 -n external-dns deployment/external-dns-microshift
   kubectl scale --replicas=0 -n external-dns deployment/external-dns-microshift-vlan3
@@ -266,7 +266,6 @@ stateful_workload_start_pre() {
   kubectl annotate cluster -n zitadel zitadel --overwrite cnpg.io/hibernation=off
 
   kubectl scale --replicas=1 -n pihole statefulset/pihole
-  kubectl scale --replicas=1 -n technitium-dns statefulset/technitium-dns
 
   kubectl scale --replicas=2 -n ntp deployment/ntp-rootless
 }
@@ -274,7 +273,7 @@ stateful_workload_start_pre() {
 stateful_workload_start() {
 
   kubectl scale --replicas=1 -n pihole statefulset/pihole
-  kubectl scale --replicas=1 -n technitium-dns statefulset/technitium-dns
+  kubectl scale --replicas=1 -n sable-dns statefulset/sable-dns
 
   kubectl scale --replicas=2 -n external-dns deployment/external-dns-microshift
   kubectl scale --replicas=2 -n external-dns deployment/external-dns-microshift-vlan3
@@ -1914,6 +1913,18 @@ approve_install_plans() {
   done <<< "${PENDING}"
 
   echo -e "\n${BLUE}Done approving InstallPlans!${NC}"
+}
+
+# Roll out a changed Sable blocking policy (Vault homelab/sable-dns). Replicas
+# take the policy from the primary through replication, so only the primary
+# (microshift, sable-dns-microshift-dc1) needs to restart. Check the Cluster
+# page afterwards: all nodes should be In sync at the same generation.
+sable_blocking_rollout() {
+  export KUBECONFIG="${HOME}/.kube/microshift"
+  kubectl -n sable-dns annotate externalsecret sable-dns-blocking "force-sync=$(date +%s || true)" --overwrite
+  kubectl -n sable-dns wait --for=condition=Ready externalsecret/sable-dns-blocking --timeout=60s || exit $?
+  kubectl -n sable-dns rollout restart statefulset/sable-dns
+  kubectl -n sable-dns rollout status statefulset/sable-dns --timeout=300s
 }
 
 "$@"
