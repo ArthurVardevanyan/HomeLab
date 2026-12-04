@@ -305,9 +305,17 @@ multi-select, default `All`).
 ### Current: vLLM XPU + MTP3 (2026-09-10)
 
 Chat models run on vLLM XPU with MTP (Multi-Token Prediction) speculative
-decoding: 27B dense achieves **~40–44 tok/s** clean decode, 35B-A3B MoE
-achieves **~55–72 tok/s** (peak 112.2). See the llama-swap README's
-[Measured Performance (2026-09-10)](components/llama-swap/README.md#measured-performance-2026-09-10)
+decoding. The **default model is now Qwen4-35B-A3B** (FP8, TP=2 on both GPUs)
+with **524K context and 55–72 tok/s decode**, double the 35B's session cap.
+The 35B-A3B MoE runs at ~55–72 tok/s, the 27B at ~40–44 tok/s.
+
+| Model         | Backend       | Context | Decode       |
+| ------------- | ------------- | ------- | ------------ |
+| qwen4-35b-a3b | vLLM FP8 TP=2 | 524K    | ~55–72 tok/s |
+| 35b-gpu0      | vLLM GPTQ     | 256K    | ~55–72 tok/s |
+| 27b-gpu1      | vLLM GPTQ     | 168K    | ~40–44 tok/s |
+
+See the llama-swap README's [Measured Performance](components/llama-swap/README.md#measured-performance-2026-09-10)
 for the full session-level breakdown, MTP acceptance-rate analysis, and
 known gaps (position-4 acceptance tuning, long-running decay test,
 concurrency, etc.).
