@@ -211,9 +211,10 @@ models:
   #
   #    Single-session context: 524,288 (2× the 35B's 262,144)
   #    Concurrent sessions: 8 (2× the 35B's 4)
+  #    KV pool: ~1M tokens (estimate — unverified, see vllm#54595)
   # ==========================================
   qwen4-35b-a3b:
-    cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --tensor-parallel-size 2 --max-model-len 524288 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 8 --max-num-batched-tokens 8192 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 1073741824'
+    cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --tensor-parallel-size 2 --max-model-len 524288 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 8 --max-num-batched-tokens 8192 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 6979329546'
     env:
       - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
       - "ZE_AFFINITY_MASK=0,1"
