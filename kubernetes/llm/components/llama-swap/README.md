@@ -59,6 +59,7 @@ spillover.
 
 | Model id                | Backend   | Model                                          | Context |
 | ----------------------- | --------- | ---------------------------------------------- | ------- |
+| `qwen4-35b-a3b`         | vLLM      | Qwen4-35B-A3B (MoE, FP8, both GPUs)            | 524K    |
 | `35b-gpu0` / `35b-gpu1` | vLLM      | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision)  | 256K    |
 | `27b-gpu0` / `27b-gpu1` | vLLM      | Qwen3.8-27B (dense, GPTQ-Int4, with vision)    | 131K    |
 | `embed-spread`          | llama.cpp | Qwen3-Embedding-0.6B (Q8_0 GGUF)               | 120K    |
@@ -82,9 +83,11 @@ The **matrix** uses sets that pick exactly one model per GPU. The solver picks
 a set, guaranteeing at most one model per GPU. **Only
 `dual_35b0-27b1-spread` and `flash_next` (`flash-next` + `embed-spread`, both
 GPUs) are currently active**; the others below are commented out in
-`llama-swap.yaml` and listed for reference. A model in no active set
-(`35b-gpu1`, `27b-gpu0`) can only run alone, so requesting it evicts every
-other model.
+`llama-swap.yaml` and listed for reference. `qwen4-35b-a3b` is loaded as a
+draft entry (TP=2, both GPUs) and waits for vLLM XPU support to land — see
+[PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881). A model in
+no active set (`35b-gpu1`, `27b-gpu0`) can only run alone, so requesting it
+evicts every other model.
 
 - **Dual** (same model on both GPUs): `dual_35b`, `dual_27b`
   — requires both GPUs, provides redundancy and doubles throughput for
