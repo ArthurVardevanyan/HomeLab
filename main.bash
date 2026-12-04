@@ -120,12 +120,16 @@ ansible() {
 }
 
 stateful_workload_stop() {
-  # kubectl patch cronjobs -n netbox netbox-housekeeping -p '{"spec" : {"suspend" : true }}'
-  kubectl patch cronjobs -n immich immich-cron -p '{"spec" : {"suspend" : true }}'
-  kubectl patch cronjobs -n nextcloud nextcloud-preview -p '{"spec" : {"suspend" : true }}'
-  kubectl patch cronjobs -n nextcloud nextcloud-rsync -p '{"spec" : {"suspend" : true }}'
-  kubectl patch cronjobs -n nextcloud nextcloud-cron -p '{"spec" : {"suspend" : true }}'
+  # Cronjob patches — ArgoCD does not apply JSON patches, so these must
+  # remain manual (or use ArgoCD ApplicationSet/external-sync).
+  kubectl patch cronjobs -n immich immich-nextcloud-cron -p '{"spec" : {"suspend" : true }}'
+  kubectl patch cronjobs -n nextcloud-fpm nextcloud-preview -p '{"spec" : {"suspend" : true }}'
+  kubectl patch cronjobs -n nextcloud-fpm s3-cron -p '{"spec" : {"suspend" : true }}'
+  kubectl patch cronjobs -n nextcloud-fpm unas-cron -p '{"spec" : {"suspend" : true }}'
+  kubectl patch cronjobs -n nextcloud-fpm nextcloud-cron -p '{"spec" : {"suspend" : true }}'
 
+  # Scale down general workloads (ArgoCD-managed but useful for immediate
+  # stop; ArgoCD will restore replicas on next sync).
   kubectl scale --replicas=0 -n openshift-monitoring deployment/cluster-monitoring-operator
   kubectl scale --replicas=0 -n openshift-monitoring deployment/prometheus-operator
   kubectl scale --replicas=0 -n openshift-monitoring statefulset/alertmanager-main
@@ -141,22 +145,14 @@ stateful_workload_stop() {
   kubectl scale --replicas=0 -n heimdall statefulset/heimdall
   kubectl scale --replicas=0 -n homeassistant statefulset/homeassistant
   # kubectl scale --replicas=0 -n loki statefulset/loki
-  kubectl scale --replicas=0 -n nextcloud deployment/nextcloud
-  kubectl scale --replicas=0 -n immich statefulset/immich
-  kubectl scale --replicas=0 -n prometheus statefulset/prometheus
-  kubectl scale --replicas=0 -n prometheus statefulset/thanos-store-gateway
-  kubectl scale --replicas=0 -n prometheus statefulset/prometheus-truenas
-  kubectl scale --replicas=0 -n prometheus statefulset/thanos-truenas-store-gateway
-  kubectl scale --replicas=0 -n uptime-kuma statefulset/uptime-kuma
+  kubectl scale --replicas=0 -n nextcloud-fpm deployment/nextcloud
+  kubectl scale --replicas=0 -n immich statefulset/immich-machine-learning
   kubectl scale --replicas=0 -n vault statefulset/vault
 
-  kubectl scale --replicas=0 -n pihole statefulset/pihole
   kubectl scale --replicas=0 -n sable-dns statefulset/sable-dns
 
   kubectl scale --replicas=0 -n external-dns deployment/external-dns-microshift
-  kubectl scale --replicas=0 -n external-dns deployment/external-dns-microshift-vlan3
   kubectl scale --replicas=0 -n external-dns deployment/external-dns-okd
-  kubectl scale --replicas=0 -n external-dns deployment/external-dns-okd-vlan3
 
   kubectl scale --replicas=0 -n ntp deployment/ntp-rootless
 
@@ -173,7 +169,6 @@ stateful_workload_stop() {
   # kubectl scale --replicas=0 -n unifi-network-application statefulset/unifi-network-application
   # kubectl scale --replicas=0 -n unifi-network-application statefulset/mongo-unifi-network-application
 
-  kubectl annotate cluster -n awx awx --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=on
@@ -182,15 +177,13 @@ stateful_workload_stop() {
   kubectl annotate cluster -n grafana grafana --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n homeassistant homeassistant --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n immich immich --overwrite cnpg.io/hibernation=on
-  kubectl annotate cluster -n netbox netbox --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n nextcloud-fpm nextcloud --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n quay quay --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n analytics-for-spotify spotify --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n analytics-for-spotify-ext spotify --overwrite cnpg.io/hibernation=on
-  kubectl annotate cluster -n stackrox stackrox --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n zitadel zitadel --overwrite cnpg.io/hibernation=on
 
-  kubectl scale --replicas=0 -n argocd deployment/argocd-operator-controller-manager
+  kubectl scale --replicas=0 -n argocd deployment/argocd-dragonfly
   kubectl scale --replicas=0 -n argocd statefulset/argocd-application-controller
   kubectl scale --replicas=0 -n argocd deployment/argocd-notifications-controller
   kubectl scale --replicas=0 -n argocd deployment/argocd-repo-server
@@ -198,35 +191,22 @@ stateful_workload_stop() {
   kubectl scale --replicas=0 -n argocd deployment/argocd-server
 
   kubectl scale --replicas=0 -n argocd-apps statefulset/argocd-apps-application-controller
-  kubectl scale --replicas=0 -n argocd-apps deployment/argocd-apps-dex-server
+  kubectl scale --replicas=0 -n argocd-apps deployment/argocd-apps-notifications-controller
   kubectl scale --replicas=0 -n argocd-apps deployment/argocd-apps-repo-server
   kubectl scale --replicas=0 -n argocd-apps deployment/argocd-apps-server
 
-  kubectl scale --replicas=0 -n stackrox deployment/central
-  kubectl scale --replicas=0 -n stackrox deployment/scanner-db
-
   kubectl scale --replicas=0 -n dragonfly-operator-system deployment/dragonfly-operator-controller-manager
-  kubectl scale --replicas=0 -n nextcloud statefulset/nextcloud-dragonfly
+  kubectl scale --replicas=0 -n nextcloud-fpm statefulset/nextcloud-dragonfly
   kubectl scale --replicas=0 -n gitea statefulset/gitea-dragonfly
   kubectl scale --replicas=0 -n quay statefulset/quay-dragonfly
   # kubectl scale --replicas=0 -n netbox statefulset/netbox-dragonfly
 
-  kubectl scale --replicas=0 -n loki-operator deployment/loki-operator-controller-manager
-  kubectl scale --replicas=0 -n openshift-netobserv-loki statefulset/netobserv-compactor
-  kubectl scale --replicas=0 -n openshift-netobserv-loki statefulset/netobserv-index-gateway
-  kubectl scale --replicas=0 -n openshift-netobserv-loki statefulset/netobserv-ingester
-  kubectl scale --replicas=0 -n openshift-netobserv-loki deployment/netobserv-distributor
-  kubectl scale --replicas=0 -n openshift-netobserv-loki deployment/netobserv-gateway
-  kubectl scale --replicas=0 -n openshift-netobserv-loki deployment/netobserv-querier
-  kubectl scale --replicas=0 -n openshift-netobserv-loki deployment/netobserv-query-frontend
-
-  kubectl scale --replicas=0 -n openshift-logging statefulset/logging-loki-compactor
-  kubectl scale --replicas=0 -n openshift-logging statefulset/logging-loki-index-gateway
-  kubectl scale --replicas=0 -n openshift-logging statefulset/logging-loki-ingester
-  kubectl scale --replicas=0 -n openshift-logging deployment/logging-loki-distributor
-  kubectl scale --replicas=0 -n openshift-logging deployment/logging-loki-gateway
-  kubectl scale --replicas=0 -n openshift-logging deployment/logging-loki-querier
-  kubectl scale --replicas=0 -n openshift-logging deployment/logging-loki-query-frontend
+  # Reference sub-functions for stackrox, logging/observability scaling and
+  # Prometheus CR storage switching.  Each handles its own `|| true` guards
+  # so a single missing resource doesn't abort the whole function.
+  stackrox_stop
+  logging_stop
+  prometheus_stop
 
   # kubectl scale --replicas=0 -n awx deployment/awx-operator-controller-manager
   # kubectl scale --replicas=0 -n awx deployment/awx-task
@@ -239,19 +219,149 @@ stateful_workload_stop() {
   kubectl delete pipelineruns -A --all
 }
 
+
+# prometheus_stop: Scale down prometheus namespace workloads and remove
+# volumeClaimTemplate from the Cluster/User monitoring CRs so the PVCs are
+# detached on reconcile.
+#
+# To restore: sync ArgoCD (it will restore volumeClaimTemplate on the CRs
+# and re-claim the PVCs, and restore workload replicas).
+prometheus_stop() {
+  # Phase A — scale down prometheus namespace workloads
+  kubectl scale --replicas=0 -n prometheus \
+    statefulset/prometheus \
+    statefulset/prometheus-ceph \
+    statefulset/thanos-store-gateway \
+    statefulset/thanos-nas-store-gateway \
+    statefulset/thanos-compactor-ceph \
+    statefulset/thanos-compactor-nas \
+    deployment/thanos-querier \
+    daemonset/node-exporter 2>/dev/null || true
+
+  # Phase B — remove volumeClaimTemplate from the Cluster/User monitoring CRs
+  # (PVCs stay on disk, just unclaimed; ArgoCD re-claims them on next sync)
+  kubectl patch cluster.monitoring.arthurvardevanyan.com cluster-monitoring-config \
+    --type=merge \
+    -p '{"spec":{"alertmanagerMain":{"volumeClaimTemplate":null},"prometheusK8s":{"volumeClaimTemplate":null}}}' \
+    2>/dev/null || true
+
+  kubectl patch user.monitoring.arthurvardevanyan.com user-workload-monitoring-config \
+    --type=merge \
+    -p '{"spec":{"prometheus":{"volumeClaimTemplate":null}}}' \
+    2>/dev/null || true
+}
+
+# prometheus_start: No-op — ArgoCD restores the Prometheus CRs to
+# volumeClaimTemplate when synced.
+prometheus_start() {
+  :
+}
+
+
+# stackrox_stop: Hibernate the StackRox CNPG cluster and scale down the
+# StackRox control plane (central, scanner, sensor, admission-control,
+# collector) so the stack can be stopped for a cluster move.
+# To restore: run stackrox_start (or let ArgoCD restore replicas on sync).
+stackrox_stop() {
+  kubectl annotate cluster -n stackrox stackrox --overwrite cnpg.io/hibernation=on 2>/dev/null || true
+  kubectl scale --replicas=0 -n stackrox \
+    deployment/central \
+    deployment/scanner-v4-db \
+    deployment/scanner-v4-indexer \
+    deployment/scanner-v4-matcher \
+    deployment/admission-control \
+    deployment/config-controller \
+    deployment/sensor \
+    daemonset/collector 2>/dev/null || true
+}
+
+# stackrox_start: Wake the StackRox CNPG cluster.  ArgoCD restores the
+# workload replicas on the next sync.
+stackrox_start() {
+  kubectl annotate cluster -n stackrox stackrox --overwrite cnpg.io/hibernation=off 2>/dev/null || true
+}
+
+
+# logging_stop: Scale down logging/observability workloads (operators first,
+# then data paths) so they can't re-replicate during a cluster move.
+# To restore: run logging_start (reverse order — data paths first, operators last).
+logging_stop() {
+  # Phase A — stop operators first so they can't re-replicate
+  # Note: netobserv-controller-manager may not exist on older clusters
+  kubectl scale --replicas=0 -n openshift-logging deployment/cluster-logging-operator 2>/dev/null || true
+  kubectl scale --replicas=0 -n openshift-netobserv deployment/netobserv-controller-manager 2>/dev/null || true
+  kubectl scale --replicas=0 -n loki-operator deployment/loki-operator-controller-manager 2>/dev/null || true
+  kubectl scale --replicas=0 -n victoria-metrics deployment/operator 2>/dev/null || true
+
+  # Phase B — stop the data paths
+  kubectl scale --replicas=0 -n openshift-logging \
+    deployment/logging-loki-distributor \
+    deployment/logging-loki-gateway \
+    deployment/logging-loki-querier \
+    deployment/logging-loki-query-frontend \
+    statefulset/logging-loki-compactor \
+    statefulset/logging-loki-index-gateway \
+    statefulset/logging-loki-ingester 2>/dev/null || true
+
+  kubectl scale --replicas=0 -n openshift-netobserv-loki \
+    deployment/netobserv-distributor \
+    deployment/netobserv-gateway \
+    deployment/netobserv-querier \
+    deployment/netobserv-query-frontend \
+    statefulset/netobserv-compactor \
+    statefulset/netobserv-index-gateway \
+    statefulset/netobserv-ingester 2>/dev/null || true
+
+  kubectl scale --replicas=0 -n openshift-netobserv deployment/flowlogs-pipeline 2>/dev/null || true
+  kubectl scale --replicas=0 -n loki statefulset/loki 2>/dev/null || true
+  kubectl scale --replicas=0 -n openshift-ingress-logs \
+    deployment/vlinsert-ingress-logs \
+    deployment/vlselect-ingress-logs \
+    statefulset/vlstorage-ingress-logs 2>/dev/null || true
+}
+
+# logging_start: Reverse of logging_stop — data paths first, operators last.
+logging_start() {
+  # Phase A — bring data paths back
+  kubectl scale --replicas=2 -n openshift-logging \
+    deployment/logging-loki-distributor \
+    deployment/logging-loki-gateway \
+    deployment/logging-loki-querier \
+    deployment/logging-loki-query-frontend 2>/dev/null || true
+  kubectl scale --replicas=1 -n openshift-logging statefulset/logging-loki-compactor 2>/dev/null || true
+  kubectl scale --replicas=2 -n openshift-logging \
+    statefulset/logging-loki-index-gateway \
+    statefulset/logging-loki-ingester 2>/dev/null || true
+
+  kubectl scale --replicas=2 -n openshift-netobserv-loki \
+    deployment/netobserv-distributor \
+    deployment/netobserv-gateway \
+    deployment/netobserv-querier \
+    deployment/netobserv-query-frontend 2>/dev/null || true
+  kubectl scale --replicas=1 -n openshift-netobserv-loki statefulset/netobserv-compactor 2>/dev/null || true
+  kubectl scale --replicas=2 -n openshift-netobserv-loki \
+    statefulset/netobserv-index-gateway \
+    statefulset/netobserv-ingester 2>/dev/null || true
+
+  kubectl scale --replicas=2 -n openshift-netobserv deployment/flowlogs-pipeline 2>/dev/null || true
+  kubectl scale --replicas=1 -n loki statefulset/loki 2>/dev/null || true
+  kubectl scale --replicas=2 -n openshift-ingress-logs \
+    deployment/vlinsert-ingress-logs \
+    deployment/vlselect-ingress-logs 2>/dev/null || true
+  kubectl scale --replicas=2 -n openshift-ingress-logs statefulset/vlstorage-ingress-logs 2>/dev/null || true
+
+  # Phase B — bring operators back
+  kubectl scale --replicas=1 -n openshift-logging deployment/cluster-logging-operator 2>/dev/null || true
+  kubectl scale --replicas=1 -n openshift-netobserv deployment/netobserv-controller-manager 2>/dev/null || true
+  kubectl scale --replicas=1 -n loki-operator deployment/loki-operator-controller-manager 2>/dev/null || true
+  kubectl scale --replicas=1 -n victoria-metrics deployment/operator 2>/dev/null || true
+}
+
 stateful_workload_start_pre() {
-  # kubectl scale --replicas=1 -n cockroach-operator-system deployments/cockroach-operator-manager
-  # kubectl scale --replicas=3 -n zitadel statefulset/crdb
+  # NOTE: All resources below are ArgoCD-managed — ArgoCD sync restores
+  # replicas to the values declared in the manifests.  Only non-ArgoCD
+  # items (CNPG hibernation annotations) are left here.
 
-  # kubectl scale --replicas=1 -n mongodb-operator deployments/mongodb-kubernetes-operator
-  # kubectl scale --replicas=3 -n unifi-network-application statefulset/mongo-unifi-network-application
-
-  # kubectl scale --replicas=1 -n loki statefulset/loki
-  kubectl scale --replicas=1 -n prometheus statefulset/prometheus
-  kubectl scale --replicas=1 -n prometheus statefulset/thanos-store-gateway
-  kubectl scale --replicas=1 -n quay deployment/quay-operator-tng
-
-  kubectl annotate cluster -n awx awx --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=off
@@ -260,108 +370,63 @@ stateful_workload_start_pre() {
   kubectl annotate cluster -n grafana grafana --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n homeassistant homeassistant --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n immich immich --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n netbox netbox --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n nextcloud-fpm nextcloud --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n quay quay --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n analytics-for-spotify spotify --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n analytics-for-spotify-ext spotify --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n stackrox stackrox --overwrite cnpg.io/hibernation=off
+  stackrox_start
   kubectl annotate cluster -n zitadel zitadel --overwrite cnpg.io/hibernation=off
-
-  kubectl scale --replicas=1 -n pihole statefulset/pihole
-
-  kubectl scale --replicas=2 -n ntp deployment/ntp-rootless
 }
 
 stateful_workload_start() {
 
-  kubectl scale --replicas=1 -n pihole statefulset/pihole
-  kubectl scale --replicas=1 -n sable-dns statefulset/sable-dns
+  # Cronjob patches — ArgoCD does not apply JSON patches, so these must
+  # remain manual (or use ArgoCD ApplicationSet/external-sync).
+  kubectl patch cronjobs -n immich immich-nextcloud-cron -p '{"spec" : {"suspend" : false }}'
+  kubectl patch cronjobs -n nextcloud-fpm nextcloud-preview -p '{"spec" : {"suspend" : false }}'
+  kubectl patch cronjobs -n nextcloud-fpm s3-cron -p '{"spec" : {"suspend" : false }}'
+  kubectl patch cronjobs -n nextcloud-fpm unas-cron -p '{"spec" : {"suspend" : false }}'
+  kubectl patch cronjobs -n nextcloud-fpm nextcloud-cron -p '{"spec" : {"suspend" : false }}'
 
-  kubectl scale --replicas=2 -n external-dns deployment/external-dns-microshift
-  kubectl scale --replicas=2 -n external-dns deployment/external-dns-microshift-vlan3
-  kubectl scale --replicas=2 -n external-dns deployment/external-dns-okd
-  kubectl scale --replicas=2 -n external-dns deployment/external-dns-okd-vlan3
-
-  # kubectl patch cronjobs -n netbox netbox-housekeeping -p '{"spec" : {"suspend" : false }}'
-  kubectl patch cronjobs -n immich immich-cron -p '{"spec" : {"suspend" : false }}'
-  kubectl patch cronjobs -n nextcloud nextcloud-preview -p '{"spec" : {"suspend" : false }}'
-  kubectl patch cronjobs -n nextcloud nextcloud-rsync -p '{"spec" : {"suspend" : false }}'
-  kubectl patch cronjobs -n nextcloud nextcloud-cron -p '{"spec" : {"suspend" : false }}'
-
+  # cluster-monitoring-operator is an OpenShift system operator — not
+  # ArgoCD-managed.  Scale it so the rest of the monitoring stack can
+  # reconcile.
   kubectl scale --replicas=1 -n openshift-monitoring deployment/cluster-monitoring-operator
 
+  # Scale up the ArgoCD operator (argocd-dragonfly) so ArgoCD can sync
+  # all its managed workloads (dragonfly-operator, dragonfly instances,
+  # argocd apps, prometheus, gitea, grafana, nextcloud, immich, etc.).
   kubectl scale --replicas=1 -n dragonfly-operator-system deployment/dragonfly-operator-controller-manager
-  kubectl scale --replicas=2 -n nextcloud statefulset/nextcloud-dragonfly
-  kubectl scale --replicas=2 -n gitea statefulset/gitea-dragonfly
-  kubectl scale --replicas=2 -n quay statefulset/quay-dragonfly
-  # kubectl scale --replicas=2 -n netbox statefulset/netbox-dragonfly
 
-  # kubectl scale --replicas=1 -n cockroach-operator-system deployments/cockroach-operator-manager
-  # kubectl scale --replicas=3 -n zitadel statefulset/crdb
-  kubectl scale --replicas=2 -n zitadel deployment/zitadel
-
-  # kubectl scale --replicas=1 -n mongodb-operator deployments/mongodb-kubernetes-operator
-  # kubectl scale --replicas=3 -n unifi-network-application statefulset/mongo-unifi-network-application
-  # kubectl scale --replicas=1 -n unifi-network-application statefulset/unifi-network-application
-
-  kubectl scale --replicas=1 -n bitwarden statefulset/bitwarden
-  kubectl scale --replicas=2 -n gitea deployment/gitea
-  kubectl scale --replicas=2 -n grafana deployment/grafana
-  kubectl scale --replicas=1 -n heimdall statefulset/heimdall
-  kubectl scale --replicas=1 -n homeassistant statefulset/homeassistant
-  kubectl scale --replicas=1 -n loki statefulset/loki
-  kubectl scale --replicas=2 -n nextcloud deployment/nextcloud
-  kubectl scale --replicas=1 -n immich statefulset/immich
-  kubectl scale --replicas=1 -n prometheus statefulset/prometheus
-  kubectl scale --replicas=1 -n prometheus statefulset/thanos-store-gateway
-  kubectl scale --replicas=1 -n prometheus statefulset/prometheus-truenas
-  kubectl scale --replicas=1 -n prometheus statefulset/thanos-truenas-store-gateway
-  kubectl scale --replicas=1 -n uptime-kuma statefulset/uptime-kuma
-  kubectl scale --replicas=3 -n vault statefulset/vault
-  kubectl scale --replicas=1 -n quay deployment/quay-operator-tng
-  kubectl scale --replicas=2 -n quay deployment/quay-quay-app
-  kubectl scale --replicas=2 -n quay deployment/quay-clair-app
-  kubectl scale --replicas=2 -n quay deployment/quay-quay-mirror
-
-  kubectl annotate cluster -n awx awx --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n finance-tracker finance --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n gitea gitea --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n grafana grafana --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n homeassistant homeassistant --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n immich immich --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n netbox netbox --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n nextcloud-fpm nextcloud --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n quay quay --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n analytics-for-spotify spotify --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n analytics-for-spotify-ext spotify --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n stackrox stackrox --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n zitadel zitadel --overwrite cnpg.io/hibernation=off
-
-  kubectl scale --replicas=1 -n argocd deployment/argocd-operator-controller-manager
+  # Scale up ArgoCD workloads — these are ArgoCD-managed but we need
+  # them available to reconcile their child resources (e.g. Dragonfly).
+  # Scaling them here is transient; ArgoCD will enforce the replicas
+  # declared in the Git manifests on every sync cycle.
+  kubectl scale --replicas=1 -n argocd deployment/argocd-dragonfly
   kubectl scale --replicas=1 -n argocd statefulset/argocd-application-controller
   kubectl scale --replicas=1 -n argocd deployment/argocd-repo-server
   kubectl scale --replicas=1 -n argocd deployment/argocd-dex-server
   kubectl scale --replicas=1 -n argocd deployment/argocd-server
 
   kubectl scale --replicas=1 -n argocd-apps statefulset/argocd-apps-application-controller
-  kubectl scale --replicas=1 -n argocd-apps deployment/argocd-apps-dex-server
+  kubectl scale --replicas=1 -n argocd-apps deployment/argocd-apps-notifications-controller
   kubectl scale --replicas=1 -n argocd-apps deployment/argocd-apps-repo-server
   kubectl scale --replicas=1 -n argocd-apps deployment/argocd-apps-server
 
-  kubectl scale --replicas=1 -n stackrox deployment/central
-  kubectl scale --replicas=1 -n stackrox deployment/scanner-db
-
-  kubectl scale --replicas=1 -n loki-operator deployment/loki-operator-controller-manager
-  # kubectl scale --replicas=1 -n awx deployment/awx-operator-controller-manager
-
-  # kubectl scale --replicas=1 -n awx deployment/netbox
-  # kubectl scale --replicas=1 -n awx deployment/netbox-worker
-
-  # echo -e "\nkubectl exec -it vault-0 -n vault -- vault operator unseal --tls-skip-verify"
+  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n finance-tracker finance --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n gitea gitea --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n grafana grafana --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n homeassistant homeassistant --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n immich immich --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n nextcloud-fpm nextcloud --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n quay quay --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n analytics-for-spotify spotify --overwrite cnpg.io/hibernation=off
+  kubectl annotate cluster -n analytics-for-spotify-ext spotify --overwrite cnpg.io/hibernation=off
+  stackrox_start
+  kubectl annotate cluster -n zitadel zitadel --overwrite cnpg.io/hibernation=off
 }
 
 kvm-infra() {
@@ -758,13 +823,6 @@ install_addons_optional() {
   kubectl scale --replicas=1 statefulSet/heimdall -n heimdall
 
   echo -e "\n${BLUE}Uptime Kuma:${NC}"
-  kubectl apply -f /tmp/kubernetes/uptime-kuma/uptime-kuma-namespace.yaml
-  sed -i "s/<URL>/${URL}/g" /tmp/kubernetes/uptime-kuma/uptime-kuma-traefik.yaml
-  sed -i "s/replicas: 1/replicas: 0/g" /tmp/kubernetes/uptime-kuma/uptime-kuma-statefulSet.yaml
-  kubectl apply -f /tmp/kubernetes/uptime-kuma
-  kubectl patch statefulset -n uptime-kuma uptime-kuma --type=json -p='[{"op": "remove", "path": "/spec/template/spec/affinity"}]'
-  kubectl patch statefulset -n uptime-kuma uptime-kuma --type=json -p='[{"op": "remove", "path": "/spec/template/spec/tolerations"}]'
-  kubectl scale --replicas=1 statefulSet/uptime-kuma -n uptime-kuma
 }
 
 get_dashboard_secret() {
