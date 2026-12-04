@@ -13,13 +13,14 @@ upstream:
 hooks:
   on_startup:
     preload:
-      # Preload 35B MoE on GPU 0 + 27B dense on GPU 1
+      # Preload 35B MoE on GPU 0 + 27B dense on GPU 1 + Qwen4-35B-A3B on both GPUs
       # embed-spread is also preloaded — 0.6B Q8_0 uses ~2 GB across both GPUs,
       # fitting alongside any dual chat config without pressure.
       # flash-next is disabled (commented out) - see its comment block below.
       - embed-spread
       - 35b-gpu0
       - 27b-gpu1
+      - qwen4-35b-a3b
 
 macros:
   # vllm-wrapper with level-2 sleep (PVC-backed, weights discarded on sleep).
@@ -52,6 +53,7 @@ macros:
   cmd_base_vllm_35b_gpu1: "/app/vllm-wrapper serve --sleep-level 2 --wait-timeout 600s --vllm-url http://127.0.0.1:8001 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
   cmd_base_vllm_27b_gpu0: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8002 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
   cmd_base_vllm_27b_gpu1: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8003 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
+  cmd_base_vllm_qwen4: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8004 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
   cmd_base_llama: "/app/llama-device-wrapper.sh --port ${PORT} --host 127.0.0.1 --cont-batching -ngl 99 --flash-attn on --cache-type-k f16 --cache-type-v f16 --ubatch-size 2048 --jinja --poll 0 -t 12 --threads-http 4 --cache-reuse 256 --load-mode none --metrics"
 
 models:
@@ -107,7 +109,7 @@ models:
     sleepLevel: 0
 
   # ==========================================
-  # 2. Qwen 3.8 27B (dense) — with vision, 131K ctx
+  # 3. Qwen 3.8 27B (dense) — with vision, 131K ctx
   #    Source: SergiioB/Qwen3.8-27B-GPTQ-Int4-sym-G128-MTP-BF16 @9d189a60
   #
   #    vLLM XPU startup memory check is a known false-positive on UMA systems:
@@ -196,7 +198,30 @@ models:
     sleepLevel: 0
 
   # ==========================================
-  # 3. Qwen3 Embedding 0.6B (spread across both GPUs)
+  # 4. Qwen 4 35B-A3B (MoE) — FP8 vLLM path, tensor parallel on both GPUs
+  #    Source: Qwen/Qwen4-35B-A3B-FP8
+  #
+  #    NOTE: This entry is a draft — Qwen4 XPU support requires vLLM
+  #    PRs #61607 (XPU model arch) and #64925 (QSA ops) to be merged.
+  #    The qwen4_exp gate (`vllm/models/qwen4_exp/__init__.py:31`) raises
+  #    `NotImplementedError("Qwen4Exp currently supports CUDA and ROCm only")`
+  #    on vLLM v0.33.0/v0.34.0 XPU images. See vllm#54595.
+  #    This model uses --tensor-parallel-size 2 and will only work once
+  #    XPU support is upstreamed.
+  #
+  #    Single-session context: 524,288 (2× the 35B's 262,144)
+  #    Concurrent sessions: 8 (2× the 35B's 4)
+  # ==========================================
+  qwen4-35b-a3b:
+    cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --tensor-parallel-size 2 --max-model-len 524288 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 8 --max-num-batched-tokens 8192 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 1073741824'
+    env:
+      - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
+      - "ZE_AFFINITY_MASK=0,1"
+    ttl: 0
+    sleepLevel: 0
+
+  # ==========================================
+  # 5. Qwen3 Embedding 0.6B (spread across both GPUs)
   #    Root cause of the earlier failure (fixed via llama-device-wrapper.sh
   #    + the hermetic /app/rt runtime — see containerfile): this image's
   #    default LD_LIBRARY_PATH puts /opt/venv/lib (vLLM's SYCL 9 stack)
