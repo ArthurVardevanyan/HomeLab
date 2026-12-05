@@ -169,8 +169,6 @@ stateful_workload_stop() {
   # kubectl scale --replicas=0 -n unifi-network-application statefulset/unifi-network-application
   # kubectl scale --replicas=0 -n unifi-network-application statefulset/mongo-unifi-network-application
 
-  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=on
-  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n finance-tracker finance --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n gitea gitea --overwrite cnpg.io/hibernation=on
@@ -207,6 +205,7 @@ stateful_workload_stop() {
   stackrox_stop
   logging_stop
   prometheus_stop
+  llm_stop
 
   # kubectl scale --replicas=0 -n awx deployment/awx-operator-controller-manager
   # kubectl scale --replicas=0 -n awx deployment/awx-task
@@ -279,6 +278,81 @@ stackrox_stop() {
 # workload replicas on the next sync.
 stackrox_start() {
   kubectl annotate cluster -n stackrox stackrox --overwrite cnpg.io/hibernation=off 2>/dev/null || true
+}
+
+# llm_stop: Scale down all LLM workloads and hibernate CNPG clusters in the
+# llm namespace (litellm, open-webui, llama-swap, oikb, searxng, and
+# dragonfly instances), plus the pr-agent deployment and everything in the
+# openshift-lightspeed namespace.
+# To restore: run llm_start (reverse order — Dragonfly and CNPG first,
+# workloads last, so they don't re-replicate).
+llm_stop() {
+  # Phase A — hibernate CNPG clusters first so they can't serve DB connections
+  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=on 2>/dev/null || true
+  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=on 2>/dev/null || true
+
+  # Phase B — scale down workloads (CNPG pods are StatefulSets too, but they
+  # are CNPG-managed; Dragonfly instances need to stop first to release CNPG
+  # connections, then user-facing workloads).
+  kubectl scale --replicas=0 -n llm \
+    statefulset/litellm-dragonfly \
+    statefulset/open-webui-dragonfly 2>/dev/null || true
+
+  kubectl scale --replicas=0 -n llm \
+    deployment/litellm \
+    deployment/llama-swap \
+    deployment/oikb \
+    deployment/open-webui \
+    deployment/open-webui-collector \
+    deployment/searxng 2>/dev/null || true
+
+  kubectl scale --replicas=0 -n pr-agent deployment/pr-agent 2>/dev/null || true
+  kubectl scale --replicas=0 -n media-ingest deployment/media-ingest 2>/dev/null || true
+
+  # Phase C — lightspeed (OpenShift LLM service): operators first so they
+  # can't re-replicate their managed workloads
+  kubectl scale --replicas=0 -n openshift-lightspeed \
+    deployment/lightspeed-operator-controller-manager \
+    deployment/lightspeed-agentic-operator-controller-manager 2>/dev/null || true
+
+  kubectl scale --replicas=0 -n openshift-lightspeed \
+    deployment/lightspeed-agentic-alerts-adapter \
+    deployment/lightspeed-agentic-console-plugin \
+    deployment/lightspeed-app-server \
+    deployment/lightspeed-console-plugin \
+    deployment/lightspeed-otel-collector \
+    deployment/lightspeed-postgres-server \
+    deployment/lightspeed-rhokp \
+    deployment/openshift-mcp-server 2>/dev/null || true
+}
+
+# llm_start: Wake LLM CNPG clusters and restore workloads that ArgoCD does
+# not manage replicas for (oikb, llama-swap) plus the openshift-lightspeed
+# stack (operator-managed, not in Git).
+llm_start() {
+  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=off 2>/dev/null || true
+  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=off 2>/dev/null || true
+
+  # oikb and llama-swap replicas are not managed in Git — restore explicitly
+  kubectl scale --replicas=1 -n llm deployment/oikb 2>/dev/null || true
+  kubectl scale --replicas=1 -n llm deployment/llama-swap 2>/dev/null || true
+  kubectl scale --replicas=1 -n media-ingest deployment/media-ingest 2>/dev/null || true
+
+  # lightspeed operators first so they can reconcile their managed workloads
+  kubectl scale --replicas=1 -n openshift-lightspeed \
+    deployment/lightspeed-operator-controller-manager \
+    deployment/lightspeed-agentic-operator-controller-manager 2>/dev/null || true
+
+  kubectl scale --replicas=1 -n openshift-lightspeed \
+    deployment/lightspeed-agentic-alerts-adapter \
+    deployment/lightspeed-agentic-console-plugin \
+    deployment/lightspeed-console-plugin \
+    deployment/lightspeed-otel-collector \
+    deployment/lightspeed-postgres-server \
+    deployment/lightspeed-rhokp \
+    deployment/openshift-mcp-server 2>/dev/null || true
+
+  kubectl scale --replicas=2 -n openshift-lightspeed deployment/lightspeed-app-server 2>/dev/null || true
 }
 
 
@@ -362,8 +436,8 @@ stateful_workload_start_pre() {
   # replicas to the values declared in the manifests.  Only non-ArgoCD
   # items (CNPG hibernation annotations) are left here.
 
-  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=off
+  llm_start
+
   kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n finance-tracker finance --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n gitea gitea --overwrite cnpg.io/hibernation=off
@@ -413,8 +487,7 @@ stateful_workload_start() {
   kubectl scale --replicas=1 -n argocd-apps deployment/argocd-apps-repo-server
   kubectl scale --replicas=1 -n argocd-apps deployment/argocd-apps-server
 
-  kubectl annotate cluster -n llm open-webui --overwrite cnpg.io/hibernation=off
-  kubectl annotate cluster -n llm litellm --overwrite cnpg.io/hibernation=off
+  llm_start
   kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n finance-tracker finance --overwrite cnpg.io/hibernation=off
   kubectl annotate cluster -n gitea gitea --overwrite cnpg.io/hibernation=off
