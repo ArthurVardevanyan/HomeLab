@@ -1,31 +1,27 @@
 ---
-# Source: external-dns with unifi webhook provider
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: external-dns-unifi
+  name: gw2-unifi-webhook
   annotations:
     checkov.io/skip1: CKV_K8S_40=OpenShift Injects Random UID
-    checkov.io/skip2: CKV_K8S_38= Require Use of Service Account Tokens
   namespace: external-dns
   labels:
-    app.kubernetes.io/name: external-dns-unifi
-    app.kubernetes.io/instance: external-dns-unifi
-    app.kubernetes.io/version: "0.19.0"
-    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: unifi-webhook
+    app.kubernetes.io/instance: gw2-unifi-webhook
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app.kubernetes.io/name: external-dns-unifi
-      app.kubernetes.io/instance: external-dns-unifi
+      app.kubernetes.io/name: unifi-webhook
+      app.kubernetes.io/instance: gw2-unifi-webhook
   strategy:
     type: RollingUpdate
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: external-dns-unifi
-        app.kubernetes.io/instance: external-dns-unifi
+        app.kubernetes.io/name: unifi-webhook
+        app.kubernetes.io/instance: gw2-unifi-webhook
     spec:
       tolerations:
         - key: node-role.kubernetes.io/control-plane
@@ -45,19 +41,18 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
                 matchLabels:
-                  app: external-dns-unifi
+                  app: gw2-unifi-webhook
               topologyKey: "kubernetes.io/hostname"
-      serviceAccountName: external-dns
       securityContext:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-      automountServiceAccountToken: true
+      automountServiceAccountToken: false
       dnsPolicy: ClusterFirst
       restartPolicy: Always
       schedulerName: default-scheduler
       containers:
-        - name: external-dns
+        - name: unifi-webhook
           securityContext:
             runAsNonRoot: true
             privileged: false
@@ -76,37 +71,41 @@ spec:
           resources:
             limits:
               cpu: 50m
-              memory: 192Mi
+              memory: 128Mi
             requests:
               cpu: 5m
-              memory: 96Mi
-          # renovate: datasource=docker depName=registry.k8s.io/external-dns/external-dns
-          image: registry.k8s.io/external-dns/external-dns:v0.24.0@sha256:a80a146d2540fa138565e404f0625157271071a06093021f27ae19d8316d10f9
+              memory: 64Mi
+          # renovate: datasource=docker depName=ghcr.io/home-operations/external-dns-unifi-webhook
+          image: ghcr.io/home-operations/external-dns-unifi-webhook:0.11.0@sha256:663442f116d7b45546782bdf7ace50d05ac15cc630c7236d443d69593845e992
           imagePullPolicy: IfNotPresent
-          args:
-            - --log-level=info
-            - --log-format=text
-            - --interval=1m
-            - --source=service
-            - --source=openshift-route
-            - --source=gateway-httproute
-            - --source=crd
-            - --crd-source-apiversion=externaldns.k8s.io/v1alpha1
-            - --crd-source-kind=DNSEndpoint
-            - --registry=noop
-            - --provider=webhook
-            - --webhook-provider-url=http://unifi-webhook.external-dns.svc.cluster.local:8888
-            - --annotation-filter=externaldns.k8s.io in (pihole, unifi)
-            - --policy=upsert-only
+          env:
+            - name: UNIFI_HOST
+              value: "https://10.102.1.1"
+            - name: UNIFI_REQUEST_TIMEOUT
+              value: "4s"
+            - name: UNIFI_SKIP_TLS_VERIFY
+              value: "true"
+            - name: LOG_LEVEL
+              value: "info"
+            - name: SERVER_HOST
+              value: "0.0.0.0"
+            - name: UNIFI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: gw2-unifi-api-key
+                  key: UNIFI_API_KEY
           ports:
-            - name: http
+            - name: http-webhook
               protocol: TCP
-              containerPort: 7979
+              containerPort: 8888
+            - name: http-health
+              protocol: TCP
+              containerPort: 8080
           livenessProbe:
             failureThreshold: 2
             httpGet:
               path: /healthz
-              port: http
+              port: http-health
             initialDelaySeconds: 10
             periodSeconds: 10
             successThreshold: 1
@@ -114,18 +113,9 @@ spec:
           readinessProbe:
             failureThreshold: 6
             httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 5
-            periodSeconds: 10
-            successThreshold: 1
-            timeoutSeconds: 5
-          startupProbe:
-            failureThreshold: 6
-            httpGet:
-              path: /healthz
-              port: http
-            initialDelaySeconds: 65
+              path: /readyz
+              port: http-health
+            initialDelaySeconds: 10
             periodSeconds: 10
             successThreshold: 1
             timeoutSeconds: 5
