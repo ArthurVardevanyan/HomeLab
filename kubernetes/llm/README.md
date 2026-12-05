@@ -305,13 +305,32 @@ multi-select, default `All`).
 ### Current: vLLM XPU + MTP3 (2026-09-10)
 
 Chat models run on vLLM XPU with MTP (Multi-Token Prediction) speculative
-decoding: 27B dense achieves **~40–44 tok/s** clean decode, 35B-A3B MoE
-achieves **~55–72 tok/s** (peak 112.2). See the llama-swap README's
-[Measured Performance (2026-09-10)](components/llama-swap/README.md#measured-performance-2026-09-10)
+decoding. The **default model is now Qwen4-35B-A3B** (FP8, TP=2 on both GPUs)
+with **vLLM --max-model-len 524K, working context 393K**.
+The 35B-A3B MoE runs at ~55–72 tok/s, the 27B at ~40–44 tok/s.
+
+| Model         | Backend       | Context             | Decode       |
+| ------------- | ------------- | ------------------- | ------------ |
+| qwen4-35b-a3b | vLLM FP8 TP=2 | 524K (393K working) | ~55–72 tok/s |
+| 35b-gpu0      | vLLM GPTQ     | 256K                | ~55–72 tok/s |
+| 27b-gpu1      | vLLM GPTQ     | 168K                | ~40–44 tok/s |
+
+See the llama-swap README's [Measured Performance](components/llama-swap/README.md#measured-performance-2026-09-10)
 for the full session-level breakdown, MTP acceptance-rate analysis, and
 known gaps (position-4 acceptance tuning, long-running decay test,
 concurrency, etc.).
 
+> **Working context vs vLLM limit.** The `--max-model-len 524288` is the
+> server-side hard cap. The _working context_ is **393216** (midpoint of
+> 256K and 512K), chosen to stay well below the RULER/MRCR accuracy cliff
+> for models with this architecture at 512K+ tokens — multi-fact recall
+> drops from ~93 to ~26 on 8-needle MRCR past 512K. OpenCode compacts at
+> 360448, Open WebUI's threshold sits at 458752 as a backstop for UI-only
+> chats, and OpenCode's context cap is 393216. The ~65K gap between Open
+> WebUI threshold and the 524K server cap accommodates summarization requests.
+> See [vLLM draft PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
+> for the full config.
+>
 > **Sleep mode disabled.** With the matrix commented out, all models remain
 > resident 24/7. The `--enable-sleep-mode`, `cmdStop`, and `unloadTimeout`
 > settings on 27B models have been disabled. See

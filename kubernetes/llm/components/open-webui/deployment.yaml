@@ -148,7 +148,7 @@ spec:
             # Global model defaults: apply to all models as a baseline.
             # function_calling=native enables the 8 memory tools
             # (add_memory, update_memory, search_memories, etc.) across
-            # all 3 models: qwen3.6-35b-a3b,
+            # all 4 models: qwen4-35b-a3b, qwen3.6-35b-a3b,
             # qwen3.6-35b-a3b-spread, qwen3.8-27b.
             - name: DEFAULT_MODEL_PARAMS
               value: '{"function_calling":"native"}'
@@ -167,12 +167,12 @@ spec:
               value: '{"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}}'
             # Per-model capability overrides (takes precedence over DEFAULT_MODEL_METADATA).
             # Explicitly enables web_search, vision, file_context, and code_interpreter
-            # for all 3 chat models so settings persist across ENABLE_PERSISTENT_CONFIG=false.
+            # for all 4 chat models so settings persist across ENABLE_PERSISTENT_CONFIG=false.
             - name: MODEL_CONFIGS
-              value: '{"qwen3.6-35b-a3b":{"name":"Qwen 3.6 35B-A3B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.6-35b-a3b-spread":{"name":"Qwen 3.6 35B-A3B Spread","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.8-27b":{"name":"Qwen 3.8 27B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}}}'
+              value: '{"qwen4-35b-a3b":{"name":"Qwen 4 35B-A3B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.6-35b-a3b":{"name":"Qwen 3.6 35B-A3B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.6-35b-a3b-spread":{"name":"Qwen 3.6 35B-A3B Spread","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.8-27b":{"name":"Qwen 3.8 27B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}}}'
             # Model display/priority order in the Open WebUI UI.
             - name: DEFAULT_MODEL_ORDER
-              value: "qwen3.6-35b-a3b,qwen3.6-35b-a3b-spread,qwen3.8-27b"
+              value: "qwen4-35b-a3b,qwen3.6-35b-a3b,qwen3.6-35b-a3b-spread,qwen3.8-27b"
             # The AnyIO default of 40 causes app-wide freezes under load.
             # 2000+ is recommended for production servers; idle high
             # ceiling costs nothing (it's a concurrency limit, not a pool).
@@ -181,23 +181,22 @@ spec:
             - name: THREAD_POOL_SIZE
               value: "2000"
             # Open WebUI ships its own context compaction (auto history-summarization).
-            # Enabled here at 128K to match the OpenCode client's context cap, so long agent
-            # sessions get summarized rather than dropped. Threshold is a soft trigger for
-            # the summarization sub-request, not a hard cap. Authoritative because
+            # Enabled here at ~458K, midway between the qwen4-35b-a3b context cap
+            # (393216) and the vLLM server cap (524288). For chats made in the
+            # Open WebUI UI, this is the backstop. Requests from OpenCode compact
+            # at 360448 and never reach 393216, so Open WebUI only sees them if
+            # a UI session exceeds 458K. Threshold is a soft trigger for the
+            # summarization sub-request, not a hard cap. Authoritative because
             # ENABLE_PERSISTENT_CONFIG=false.
             #
-            # CAVEAT - threshold equal to the client cap: at 128K both OpenCode and
-            # Open WebUI are at their ceilings simultaneously. If history is already too
-            # large to summarise at that moment, the "too large to compact" error can still
-            # recur. Escape hatches if needed:
-            #   - Raise toward ~200K (below llama's 256K) so compaction only fires after
-            #     OpenCode has its own headroom, or
-            #   - Disable entirely (ENABLE_CONTEXT_COMPACTION=false) so OpenCode manages
-            #     context alone like the direct llama.cpp path.
+            # CAVEAT - if history is already too large to summarise at ~458K, the
+            # "too large to compact" error can recur. Escape hatches if needed:
+            #   - Disable entirely (ENABLE_CONTEXT_COMPACTION=false) so OpenCode
+            #     manages context alone like the direct llama.cpp path.
             - name: ENABLE_CONTEXT_COMPACTION
               value: "true"
             - name: CONTEXT_COMPACTION_TOKEN_THRESHOLD
-              value: "158000" # 172032
+              value: "458752" # 524288
             - name: ENABLE_API_KEYS
               value: "true"
             - name: ENABLE_USER_WEBHOOKS
