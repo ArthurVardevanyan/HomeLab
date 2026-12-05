@@ -1,8 +1,64 @@
 # ArgoCD
 
+## Table of Contents
+
+- [ArgoCD](#argocd)
+  - [Table of Contents](#table-of-contents)
+  - [DC2 Cluster](#dc2-cluster)
+  - [REF](#ref)
+
 ```bash
 kubectl kustomize kubernetes/argocd/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
 ```
+
+## DC2 Cluster
+
+ArgoCD runs on OKD and manages the DC2 MicroShift cluster via a registered
+cluster secret named `dc2` (server `https://microshift.dc2.vardevanyan.com:6443`).
+
+Wiring:
+
+- `argocd/dc2-ca` — ExternalSecret syncing the DC2 API CA from Vault
+  (`secret/microshift-dc2`, property `ca`).
+- `argocd/dc2` — ArgoCD cluster secret (bearer token + CA). Created and
+  rotated hourly by the `dc2-credential-rotation` CronJob, which exchanges the
+  OKD `argocd` ServiceAccount token with DC2's KFCA
+  (`https://kfca.dc2.vardevanyan.com/exchangeToken`).
+- `argocd` namespace `EgressFirewall` — allows DC2 API (`10.102.1.7/32`,
+  `microshift.dc2.vardevanyan.com`) and the KFCA endpoint
+  (`kfca.dc2.vardevanyan.com`).
+- `k8s-federated-credential-dc2` app — KFCA on DC2; the central DNS record
+  `kfca.dc2.vardevanyan.com` (CNAME → `microshift.dc2.vardevanyan.com`) is
+  published by the OKD `kfca` app so OKD pods can resolve it.
+- `argocd-sa-dc2` app — creates the `argocd` namespace/ServiceAccount on DC2
+  (see [kubernetes/argocd-sa](../../argocd-sa/)). Vault's `microshift-dc2`
+  Kubernetes auth method binds this ServiceAccount.
+- `vault` namespace `EgressFirewall` — allows Vault to reach the DC2 API for
+  token review (needed by the DC2 External Secrets store).
+- The 17 `*-dc2` Application CRs under `components/applications/microshift-dc2/`
+  deploy the DC2 workloads.
+
+### Bootstrap order
+
+1. One-time Vault setup: store the DC2 CA at `secret/microshift-dc2` (see
+   [kubernetes/vault/README.md](../../vault/README.md#dc2-vault-setup)).
+2. Merge/apply this app — the CronJob creates the `dc2` cluster secret at the
+   next hour boundary. To trigger it immediately:
+
+   ```bash
+   kubectl get cronjob dc2-credential-rotation -n argocd -o jsonpath='{.spec.jobTemplate}' |
+     jq '{apiVersion: "batch/v1", kind: "Job", metadata: {name: "dc2-credential-rotation-manual", namespace: "argocd"}, spec: .}' |
+     kubectl create -f -
+   ```
+
+   The `argocd-sa-dc2` app creates the `argocd` ServiceAccount on DC2 and the
+   DC2 apps start syncing.
+
+3. One-time Vault setup (needs the ServiceAccount from step 2): create the
+   `microshift-dc2` auth method + role with a long-lived token minted from the
+   `argocd` ServiceAccount on DC2 (see the Vault README).
+4. The DC2 External Secrets `vault` store then validates and syncs
+   (`cert-manager`, `sable-dns`, ...).
 
 ## REF
 
