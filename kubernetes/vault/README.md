@@ -1,8 +1,13 @@
-# Uptime Kuma
+# Vault
 
-```bash
-kubectl kustomize kubernetes/uptime-kuma/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
-```
+## Table of Contents
+
+- [Vault](#vault)
+  - [Table of Contents](#table-of-contents)
+  - [HA Setup](#ha-setup)
+  - [Vault Kubernetes Integration](#vault-kubernetes-integration)
+  - [DC2 Vault Setup](#dc2-vault-setup)
+  - [REF](#ref)
 
 ## HA Setup
 
@@ -11,7 +16,7 @@ helm template vault hashicorp/vault \
   --set='server.ha.enabled=true' \
   --set='server.ha.raft.enabled=true' \
   --set='csi.agent.enabled=false' \
-  --namespace vault-ha > vault-ha.yaml
+  --namespace vault > vault-ha.yaml
 ```
 
 ```bash
@@ -88,28 +93,60 @@ export VAULT_TOKEN=$(vault login --tls-skip-verify -address=https://vault.arthur
 
 ## DC2 Vault Setup
 
-DC2 cluster requires Vault integration for External Secrets Operator. Due to the one-way tunnel setup, Vault on OKD cannot call back to DC2 cluster to verify Kubernetes tokens until the tunnel becomes bidirectional.
+DC2 requires Vault integration for its External Secrets Operator. The OKD side
+is fully GitOps-managed (see
+[kubernetes/argocd/README.md](../argocd/README.md#dc2-cluster)): the
+`argocd/dc2-ca` ExternalSecret reads the CA below, the `argocd/dc2` cluster
+secret is rotated hourly by the `dc2-credential-rotation` CronJob via KFCA,
+and the `argocd` ServiceAccount on DC2 is managed by the `argocd-sa-dc2`
+ArgoCD app (see [kubernetes/argocd-sa](../argocd-sa/)).
 
-```bash
-# Microshift DC2 (external cluster) requires CA cert and token reviewer JWT
-MICROSHIFT_DC2_CA=$(KUBECONFIG=~/.kube/microshift kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d)
-MICROSHIFT_DC2_JWT=$(KUBECONFIG=~/.kube/microshift kubectl create token argocd -n argocd --duration=87600h)
+Two one-time manual steps remain:
 
-vault write auth/microshift-dc2/config \
-  kubernetes_host="https://microshift.dc2.vardevanyan.com:6443" \
-  kubernetes_ca_cert="${MICROSHIFT_DC2_CA}" \
-  token_reviewer_jwt="${MICROSHIFT_DC2_JWT}" \
-  disable_iss_validation=true
+1. Store the DC2 API CA in Vault (can be done any time):
 
-vault write auth/microshift-dc2/login role=argocd jwt=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+   ```bash
+   export VAULT_ADDR=https://vault.arthurvardevanyan.com
+   VAULT_TOKEN=$(vault login --tls-skip-verify -method=userpass -token-only username=arthur)
 
-# Create role for DC2 argocd service account
-vault write auth/microshift-dc2/role/dc2-argocd \
-    bound_service_account_names=argocd \
-    bound_service_account_namespaces=argocd \
-    policies=argocd \
-    ttl=1h
-```
+   DC2_CA=$(KUBECONFIG=~/.kube/microshift-dc2 kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d)
+   vault kv put secret/microshift-dc2 ca="${DC2_CA}"
+   ```
+
+2. Create the `microshift-dc2` auth method **after** the `argocd`
+   ServiceAccount exists on DC2 (i.e. after the `dc2` cluster secret is
+   registered and the `argocd-sa-dc2` app has synced):
+
+   ```bash
+   export VAULT_ADDR=https://vault.arthurvardevanyan.com
+   VAULT_TOKEN=$(vault login --tls-skip-verify -method=userpass -token-only username=arthur)
+   DC2_CA=$(KUBECONFIG=~/.kube/microshift-dc2 kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d)
+   DC2_JWT=$(KUBECONFIG=~/.kube/microshift-dc2 kubectl create token argocd -n argocd --duration=87600h)
+
+   [ -z "$(vault list auth/ | grep '^microshift-dc2/')" ] && vault auth enable --path=microshift-dc2 kubernetes
+   vault write auth/microshift-dc2/config \
+     kubernetes_host="https://microshift.dc2.vardevanyan.com:6443" \
+     kubernetes_ca_cert="${DC2_CA}" \
+     token_reviewer_jwt="${DC2_JWT}" \
+     disable_iss_validation=true
+
+   vault write auth/microshift-dc2/role/microshift-dc2 \
+       bound_service_account_names=argocd \
+       bound_service_account_namespaces=argocd \
+       policies=argocd \
+       ttl=1h
+   ```
+
+   The role must be named `microshift-dc2` to match the `role` in the DC2
+   External Secrets `vault` ClusterSecretStore (the older runbook named it
+   `dc2-argocd`, which does not match the store).
+
+The site-to-site tunnel is bidirectional (verified: the DC2 API is reachable
+from OKD), so once step 2 is done and the `vault` namespace EgressFirewall
+allows the DC2 API (managed in
+[kubernetes/vault/components/openshift/egress-firewall.yaml](components/openshift/egress-firewall.yaml)),
+the DC2 External Secrets store goes `Ready` without any further manual
+intervention.
 
 ## REF
 

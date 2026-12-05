@@ -2,6 +2,29 @@
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
+  name: dc2-ca
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: vault
+    kind: ClusterSecretStore
+  target:
+    name: dc2-ca
+  data:
+    - secretKey: caData
+      remoteRef: # checkov:skip=CKV_SECRET_6 PlaceHolder Values
+        conversionStrategy: Default
+        decodingStrategy: None
+        key: microshift-dc2
+        property: ca
+        metadataPolicy: None
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
   name: microshift-ca
   namespace: argocd
   annotations:
