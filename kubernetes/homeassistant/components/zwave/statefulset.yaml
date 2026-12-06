@@ -1,0 +1,121 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zwave-js-ui
+  namespace: homeassistant
+  labels:
+    app: zwave-js-ui
+    app.kubernetes.io/instance: homeassistant
+spec:
+  replicas: 1
+  serviceName: zwave-js-ui
+  revisionHistoryLimit: 0
+  selector:
+    matchLabels:
+      app: zwave-js-ui
+  template:
+    metadata:
+      labels:
+        app: zwave-js-ui
+      annotations:
+        enable.version-checker.io/zwave-js-ui: "true"
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+      serviceAccountName: zwave-js-ui-sa
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      volumes:
+        - name: store
+          persistentVolumeClaim:
+            claimName: zwave-js-ui
+        - name: tmp
+          emptyDir:
+            sizeLimit: 50Mi
+      containers:
+        - name: zwave-js-ui
+          # renovate: datasource=docker depName=docker.io/zwavejs/zwave-js-ui
+          image: docker.io/zwavejs/zwave-js-ui:11.27.1@sha256:c4c3e29af722a16cfd36fae01df83083fffa47e41c17236fa55ea257d6d3f3ec
+          securityContext:
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          env:
+            # Must be the FQDN: EgressFirewall dnsName rules only match flows
+            # to names the pod actually resolved, not the bare IP.
+            - name: ZWAVE_PORT
+              value: tcp://zwave.home.arthurvardevanyan.com:6638
+            - name: ZWAVEJS_EXTERNAL_CONFIG
+              value: /usr/src/app/store/.config-db
+            - name: TZ
+              value: America/Detroit
+          ports:
+            - containerPort: 8091
+              name: http
+              protocol: TCP
+            - containerPort: 3000
+              name: ws
+              protocol: TCP
+          resizePolicy:
+            - resourceName: cpu
+              restartPolicy: NotRequired
+            - resourceName: memory
+              restartPolicy: NotRequired
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 10m
+              memory: 128Mi
+          volumeMounts:
+            - name: store
+              mountPath: /usr/src/app/store
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            timeoutSeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            initialDelaySeconds: 3
+            failureThreshold: 30
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          imagePullPolicy: IfNotPresent
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30
+      dnsPolicy: ClusterFirst
+      automountServiceAccountToken: false
+      schedulerName: default-scheduler
+      enableServiceLinks: false
