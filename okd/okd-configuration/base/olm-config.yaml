@@ -1,0 +1,19 @@
+---
+# Stops OLM from copying every all-namespaces operator CSV into every
+# namespace (~2,268 copied CSVs across 163 namespaces). Each status change on
+# an operator fans out into one etcd write per namespace, which adds
+# significant write load on the control-plane etcd disks.
+apiVersion: operators.coreos.com/v1
+kind: OLMConfig
+metadata:
+  annotations:
+    include.release.openshift.io/hypershift: "true"
+    include.release.openshift.io/ibm-cloud-managed: "true"
+    include.release.openshift.io/self-managed-high-availability: "true"
+    release.openshift.io/create-only: "true"
+  labels:
+    app.kubernetes.io/instance: okd-configuration
+  name: cluster
+spec:
+  features:
+    disableCopiedCSVs: true
