@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Guarda contra copias de estado mamba HACIA ATRAS (vllm#53505).
+"""[Adapted for vLLM main after f3698f2c: the V1 host path
+``collect_mamba_copy_meta``/``batch_memcpy`` no longer exists upstream, so only
+the two fused-kernel sites (postprocess + precopy) are guarded and the
+self-copy invariant is 1 instead of 2.]
+
+Guarda contra copias de estado mamba HACIA ATRAS (vllm#53505).
 
 POR QUE LA COPIA HACIA ATRAS ES DESTRUCTIVA
 -------------------------------------------
@@ -54,7 +59,7 @@ Como se alcanza el caso (verificado en el arbol 0.28.1rc1.dev199):
 
 COMO SE HACE EL PARCHE
 ----------------------
-Inserta ``if src > dest: return`` en los TRES sitios de copia, cada uno con su
+Inserta ``if src > dest: return`` en los DOS sitios vigentes (antes tres) de copia, cada uno con su
 propia ancla contextual unica, su propio expected-count y su propio marcador de
 idempotencia. La guarda es estrictamente mayor: deja intacto el caso legitimo
 ``src == dest`` (deslizamiento dentro del mismo bloque) y no toca el reset de
@@ -136,28 +141,6 @@ SITES: list[tuple[str, str, str, str, int]] = [
         return""",
         1,
     ),
-    (
-        # mamba_utils.py:1344 - collect_mamba_copy_meta (ruta host, V1/
-        # spec-decode escalares). Ancla extendida por la firma de la funcion
-        # para no confundirse con la del kernel (texto identico).
-        "collect_mamba_copy_meta",
-        "B70_BACKWARD_COPY_GUARD_COPY_META",
-        """    forward_context: dict[str, Any],
-) -> None:
-    if src_block_idx == dest_block_idx and accept_token_bias == 0:
-        return""",
-        """    forward_context: dict[str, Any],
-) -> None:
-    # B70_BACKWARD_COPY_GUARD_COPY_META (vllm#53505): mismo criterio que en los
-    # kernels; aqui ademas cleanup_mamba_state_idx documenta que un entry
-    # obsoleto puede apuntar mas alla de la asignacion nueva (src > dest).
-    if src_block_idx > dest_block_idx:
-        return
-
-    if src_block_idx == dest_block_idx and accept_token_bias == 0:
-        return""",
-        1,
-    ),
 ]
 
 # Invariantes globales del fichero: si upstream anade quita sitios de copia,
@@ -167,13 +150,9 @@ FILE_INVARIANTS: list[tuple[str, re.Pattern[str], int]] = [
     ("llamadas a _copy_mamba_state_block",
      re.compile(r"^    _copy_mamba_state_block\(", re.M), 2),
     ("guardas de self-copy (src == dest)",
-     re.compile(r"^    if src_block_idx == dest_block_idx and accept_token_bias == 0:$", re.M), 2),
+     re.compile(r"^    if src_block_idx == dest_block_idx and accept_token_bias == 0:$", re.M), 1),
     ("guardas del precopy (src_col/dst_col)",
      re.compile(r"^    if src_col < 0 or src_col == dst_col:$", re.M), 1),
-    # Ruta host (collect_mamba_copy_meta): cada entrada de memcpy se resuelve
-    # contra esta linea; si aparece una segunda, hay otro sitio que cubrir.
-    ("destinos de memcpy host",
-     re.compile(r"^        dest_block_id = block_ids\[dest_block_idx\]$", re.M), 1),
 ]
 
 
@@ -286,7 +265,7 @@ def main() -> int:
         return 1
     print(f"[backward-copy] OK: {done} arbol(es) x {total_sites} sitios de copia "
           f"cubiertos ({covered_sites} en total: postprocess_mamba_fused_kernel "
-          f"+ precopy_mamba_align_fused_kernel [V2 LIVE] + collect_mamba_copy_meta)")
+          f"+ precopy_mamba_align_fused_kernel)")
     return 0
 
 

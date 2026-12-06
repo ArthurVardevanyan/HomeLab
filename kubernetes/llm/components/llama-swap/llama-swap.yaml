@@ -13,13 +13,13 @@ upstream:
 hooks:
   on_startup:
     preload:
-      # Preload 35B MoE on GPU 0 + 27B dense on GPU 1 + Qwen4-35B-A3B on both GPUs
+      # Preload Qwen4-35B-A3B (TP=2, both GPUs) — the default chat model.
       # embed-spread is also preloaded — 0.6B Q8_0 uses ~2 GB across both GPUs,
-      # fitting alongside any dual chat config without pressure.
+      # fitting alongside Qwen4 (--gpu-memory-utilization 0.86 leaves headroom).
+      # 35b-gpu0 / 27b-gpu1 are on demand: requesting either evicts Qwen4 (they
+      # cannot share the GPUs), and requesting Qwen4 evicts them.
       # flash-next is disabled (commented out) - see its comment block below.
       - embed-spread
-      - 35b-gpu0
-      - 27b-gpu1
       - qwen4-35b-a3b
 
 macros:
@@ -205,17 +205,15 @@ models:
   # 4. Qwen 4 35B-A3B (MoE) — FP8 vLLM path, tensor parallel on both GPUs
   #    Source: Qwen/Qwen4-35B-A3B-FP8
   #
-  #    NOTE: This entry is a draft — Qwen4 XPU support requires vLLM
-  #    PRs #61607 (XPU model arch) and #64925 (QSA ops) to be merged.
-  #    The qwen4_exp gate (`vllm/models/qwen4_exp/__init__.py:31`) raises
-  #    `NotImplementedError("Qwen4Exp currently supports CUDA and ROCm only")`
-  #    on vLLM v0.33.0/v0.34.0 XPU images. See vllm#54595.
-  #    This model uses --tensor-parallel-size 2 and will only work once
-  #    XPU support is upstreamed.
+  #    Needs a vLLM XPU build that includes vllm#71866 (Qwen4 MoE on XPU,
+  #    merged 2026-12-05); the llama-swap image is based on that nightly.
+  #    Tensor parallel across both GPUs, so it evicts every other model
+  #    (including embed-spread's co-residents) when requested.
   #
   #    Single-session context: 524,288 (2× the 35B's 262,144)
   #    Concurrent sessions: 8 (2× the 35B's 4)
-  #    KV pool: ~1M tokens (estimate — unverified, see vllm#54595)
+  #    KV pool: ~1M tokens (--kv-cache-memory-bytes is an estimate; check the
+  #    "GPU KV cache size" log line on first load and adjust)
   # ==========================================
   qwen4-35b-a3b:
     cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --tensor-parallel-size 2 --max-model-len 524288 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 8 --max-num-batched-tokens 8192 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 6979329546'
@@ -263,8 +261,8 @@ models:
   #    (~190 tok/s prefill, ~10.6 tok/s decode vs ~40-70 tok/s decode) and a
   #    4-bit quant is the smallest that keeps its quality lead (Unsloth top-1
   #    agreement: IQ4_XS 89.6%, Q2_K_XL 82.7%). Use it for hard agentic jobs.
-  #    vLLM XPU is not an option (qwen4_exp raises NotImplementedError on
-  #    XPU). See notes/qwen3.8-flash-next.md.
+  #    The vLLM XPU path for the same architecture is now the qwen4-35b-a3b
+  #    entry above. See notes/qwen3.8-flash-next.md.
   #
   #    Layers: the whole model does NOT fit in 2x32 GB VRAM with the KV pool.
   #    --fit on places layers/experts to fit the free VRAM on each GPU, with
@@ -321,6 +319,8 @@ matrix:
     M27-1: 27b-gpu1
     # Spread models
     S35-e: embed-spread
+    # Both-GPU vLLM chat model (TP=2)
+    MQ4: qwen4-35b-a3b
     # Both-GPU llama.cpp chat model (see flash-next above)
     # MFLASH: flash-next
   #
@@ -352,6 +352,11 @@ matrix:
     # --- Dual with embed spread (35B + 27B mixed + embed on both) ---
     dual_35b0-27b1-spread: M35-0 & M27-1 & S35-e
     # dual_27b0-35b1-spread: M27-0 & M35-1 & S35-e
+
+    # --- Qwen4-35B-A3B (TP=2 on both GPUs) + embed on both ---
+    # Requesting qwen4 evicts 35b-gpu0/27b-gpu1 (keeps embed-spread);
+    # requesting either of those evicts qwen4.
+    qwen4_spread: MQ4 & S35-e
 
     # --- Flash-Next on both GPUs + embed on both ---
     # Requesting flash-next evicts 35b-gpu0/27b-gpu1 (keeps embed-spread);

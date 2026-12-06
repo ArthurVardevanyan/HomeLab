@@ -27,6 +27,9 @@ v5 uses ``None`` for the idle optional side (binding is ``Tensor?``).
 Applies to the import path the f01e24f6 image actually uses
 (``/workspace/vllm/vllm/_xpu_ops.py``), then site-packages as fallback.
 Idempotent (``B70_GDN_MIXED_SPLIT_V5``).
+
+Anchor tracks vLLM main after f3698f2c (adds ``**checkpoint_kwargs``, which
+only belongs to the non-spec group, so it is forwarded to that call alone).
 """
 from __future__ import annotations
 
@@ -41,11 +44,7 @@ CANDIDATES = (
     Path("/opt/vllm/vllm/_xpu_ops.py"),
 )
 
-OLD = """    conv_weights = self.conv1d.weight.view(
-        self.conv1d.weight.size(0), self.conv1d.weight.size(2)
-    )
-
-    torch.ops._xpu_C.gdn_attention(
+OLD = """    torch.ops._xpu_C.gdn_attention(
         core_attn_out,
         z,
         projected_states_qkvz,
@@ -75,14 +74,11 @@ OLD = """    conv_weights = self.conv1d.weight.view(
         num_actual_tokens=num_actual_tokens,  # type: ignore[attr-defined]
         tp_size=self.tp_size,
         reorder_input=not self.gqa_interleaved_layout,
+        **checkpoint_kwargs,
     )
 """
 
-NEW = '''    conv_weights = self.conv1d.weight.view(
-        self.conv1d.weight.size(0), self.conv1d.weight.size(2)
-    )
-
-    # B70_GDN_MIXED_SPLIT_V5: fused XPU causal_conv1d is exclusive
+NEW = '''    # B70_GDN_MIXED_SPLIT_V5: fused XPU causal_conv1d is exclusive
     # (spec XOR non-spec). Compact + two fused calls + scatter z/out.
     # Homogeneous batches keep the single call (C1 MTP / no-spec).
     _mixed = (
@@ -111,6 +107,7 @@ NEW = '''    conv_weights = self.conv1d.weight.view(
         sp_idx,
         sp_state,
         n_acc,
+        ckpt=None,
     ):
         torch.ops._xpu_C.gdn_attention(
             _out,
@@ -142,6 +139,7 @@ NEW = '''    conv_weights = self.conv1d.weight.view(
             num_actual_tokens=n_tok,
             tp_size=self.tp_size,
             reorder_input=_reorder,
+            **(ckpt or {}),
         )
 
     if not _mixed:
@@ -162,6 +160,7 @@ NEW = '''    conv_weights = self.conv1d.weight.view(
             sp_idx=spec_token_indx,
             sp_state=spec_state_indices_tensor,
             n_acc=num_accepted_tokens,
+            ckpt=checkpoint_kwargs,
         )
         return
 
@@ -214,6 +213,7 @@ NEW = '''    conv_weights = self.conv1d.weight.view(
             sp_idx=None,
             sp_state=None,
             n_acc=None,
+            ckpt=checkpoint_kwargs,
         )
         core_attn_out.index_copy_(0, _nsti.to(torch.long), _out_ns)
         z.index_copy_(0, _nsti.to(torch.long), _z_ns)

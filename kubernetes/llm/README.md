@@ -307,11 +307,12 @@ multi-select, default `All`).
 Chat models run on vLLM XPU with MTP (Multi-Token Prediction) speculative
 decoding. The **default model is now Qwen4-35B-A3B** (FP8, TP=2 on both GPUs)
 with **vLLM --max-model-len 524K, working context 393K**.
-The 35B-A3B MoE runs at ~55–72 tok/s, the 27B at ~40–44 tok/s.
+The 35B-A3B MoE runs at ~55–72 tok/s, the 27B at ~40–44 tok/s. Qwen4 has not
+been benchmarked on XPU yet.
 
 | Model         | Backend       | Context             | Decode       |
 | ------------- | ------------- | ------------------- | ------------ |
-| qwen4-35b-a3b | vLLM FP8 TP=2 | 524K (393K working) | ~55–72 tok/s |
+| qwen4-35b-a3b | vLLM FP8 TP=2 | 524K (393K working) | not measured |
 | 35b-gpu0      | vLLM GPTQ     | 256K                | ~55–72 tok/s |
 | 27b-gpu1      | vLLM GPTQ     | 168K                | ~40–44 tok/s |
 
@@ -328,7 +329,7 @@ concurrency, etc.).
 > 360448, Open WebUI's threshold sits at 458752 as a backstop for UI-only
 > chats, and OpenCode's context cap is 393216. The ~65K gap between Open
 > WebUI threshold and the 524K server cap accommodates summarization requests.
-> See [vLLM draft PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
+> See [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
 > for the full config.
 >
 > **Sleep mode disabled.** With the matrix commented out, all models remain

@@ -83,8 +83,9 @@ The **matrix** uses sets that pick exactly one model per GPU. The solver picks
 a set, guaranteeing at most one model per GPU. **Only
 `dual_35b0-27b1-spread` and `flash_next` (`flash-next` + `embed-spread`, both
 GPUs) are currently active**; the others below are commented out in
-`llama-swap.yaml` and listed for reference. `qwen4-35b-a3b` is loaded as a
-draft entry (TP=2, both GPUs) and waits for vLLM XPU support to land — see
+`llama-swap.yaml` and listed for reference. `qwen4-35b-a3b` (TP=2, both GPUs)
+is preloaded with `embed-spread` via the `qwen4_spread` set; requesting
+`35b-gpu0` or `27b-gpu1` evicts it. See
 [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881). A model in
 no active set (`35b-gpu1`, `27b-gpu0`) can only run alone, so requesting it
 evicts every other model.
@@ -173,12 +174,14 @@ Per-model specifics:
 MTP replaces the old llama.cpp n-gram speculation. The cookbook's
 `patch_mtp_nightly.py` gates unquantized draft MoE/linear layer construction
 on `B70_MTP_BF16_DRAFT=1`. The image (`containers/llama-swap/containerfile`)
-applies these patches to vLLM v0.33.0 at build time; each is idempotent and
+applies these patches to the vLLM XPU nightly (0.35.0rc1.dev342, Python 3.14)
+at build time; each is idempotent and
 fails the build if its anchor no longer matches:
 
 Applied:
 
-- `patch_mtp_nightly.py` — BF16 draft layers behind `B70_MTP_BF16_DRAFT=1`
+- `patch_mtp_nightly.py` — BF16 draft layers (and `mtp.fc`) behind
+  `B70_MTP_BF16_DRAFT=1`
 - `patch_mtp_boundary.py` — reclassifies a partial final speculative group
   (a request that reaches exactly `max-model-len`) as stateful non-spec
   prefill, because the XPU GDN kernel needs complete groups
@@ -187,10 +190,8 @@ Applied:
 - `patch_fix_accepted_sync.py` — ports vllm#53919 (num_accepted_tokens D2H
   race condition, fail-closed)
 - `patch_fix_backward_copy.py` — guards against destructive Mamba state
-  backward copies (vllm#53505, fail-closed)
-- `patch_fix_eagle_drop.py` — ports vllm#48375 (EAGLE/MTP cache pollution,
-  fails closed; v0.33.0 still ignores `drop_eagle_block` in
-  `MambaManager.find_longest_cache_hit`)
+  backward copies (vllm#53505, fail-closed; the two fused-kernel sites only —
+  upstream removed the V1 host path)
 - `patch_fix_xpu_sleep.py` — flips `expandable_segments` off only for the
   duration of the sleep-mode pool context (pytorch#147851, see
   [SYCL / Level Zero env](#sycl--level-zero-env) below). Self-gating: inert
@@ -203,7 +204,12 @@ Applied:
   INT4 draft head (`B70_DRAFT_LMHEAD_INT4=1` / `B70_DRAFT_MTP_INT4=1`), see
   [INT4 draft head A/B](#int4-draft-head-ab-2026-10-21) below
 
-v0.33.0 anchor notes: `patch_mtp_boundary.py` was re-anchored (upstream
+Nightly anchor notes: `patch_mtp_nightly.py` is rewritten (upstream dropped the
+GPTQ `-:mtp` block it extended); `patch_gdn_mixed_split_v5.py` anchors on the
+`gdn_attention(` call and forwards `**checkpoint_kwargs`;
+`patch_fix_eagle_drop.py` is removed (upstream replaced `drop_eagle_block` with
+lookahead hashes — not verified as an equivalent fix for vllm#48375).
+Earlier v0.33.0 notes: `patch_mtp_boundary.py` was re-anchored (upstream
 switched the pure-spec state gather to a slice and split the finalize into
 pure-spec/mixed branches); `patch_fix_xpu_sleep.py` was re-anchored onto the
 new pool-retention body of `use_memory_pool`;
@@ -214,7 +220,7 @@ target's `lm_head`, while the MTP drafter builds its own fp16 head.
 
 See the [Cookbook image patch matrix](https://github.com/SergiioB/intel-arc-pro-b70-inference-cookbook)
 for SHA-256 hashes of each patch against the f01e24f6 vllm source (that is the
-older base the patches were written for, not v0.33.0).
+older base the patches were written for, not the current nightly).
 
 > Measured acceptance rates and decode throughput from this MTP configuration
 > are in [Measured Performance (2026-09-10)](#measured-performance-2026-09-10)
