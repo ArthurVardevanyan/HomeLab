@@ -62,6 +62,13 @@ ELIDED_NOTE = (
 # hold the whole run until AgentTimeout, so cap every agentic request.
 MAX_COMPLETION_TOKENS = 8192
 
+# Qwen4 thinks by default, so agentic runs set reasoning_effort=low instead of
+# disabling thinking. Reasoning counts against the completion budget, so give
+# those turns more room to finish thinking and still emit the tool call.
+QWEN4_MARKER = "qwen4"
+QWEN4_MAX_COMPLETION_TOKENS = 16384
+QWEN4_DEFAULT_EFFORT = "low"
+
 # Turn steering. The sandbox's own max-turns cap just fails the run, and the
 # model tends to keep calling skill scripts instead of concluding. Count the
 # tool-calling turns so far, ask the model to wrap up, and past a point remove
@@ -543,18 +550,28 @@ class StripAgenticParams(CustomLogger):
         if not model.endswith(AGENTIC_SUFFIX) or not tools:
             return data
 
+        is_qwen4 = QWEN4_MARKER in model
+        completion_cap = QWEN4_MAX_COMPLETION_TOKENS if is_qwen4 else MAX_COMPLETION_TOKENS
         for key in ("max_tokens", "max_completion_tokens"):
             value = data.get(key)
-            if isinstance(value, int) and value > MAX_COMPLETION_TOKENS:
-                data[key] = MAX_COMPLETION_TOKENS
+            if isinstance(value, int) and value > completion_cap:
+                data[key] = completion_cap
         if not data.get("max_tokens") and not data.get("max_completion_tokens"):
-            data["max_tokens"] = MAX_COMPLETION_TOKENS
+            data["max_tokens"] = completion_cap
 
         extra_body = data.get("extra_body")
         if not isinstance(extra_body, dict):
             extra_body = {}
             data["extra_body"] = extra_body
-        extra_body.setdefault("chat_template_kwargs", {}).setdefault("enable_thinking", False)
+        template_kwargs = extra_body.setdefault("chat_template_kwargs", {})
+        if is_qwen4:
+            # Qwen4 rejects enable_thinking=False combined with an effort other
+            # than "off", so only default the effort when the client set neither.
+            if "enable_thinking" not in template_kwargs and "reasoning_effort" not in template_kwargs:
+                template_kwargs["reasoning_effort"] = QWEN4_DEFAULT_EFFORT
+            template_kwargs.setdefault("preserve_thinking", True)
+        else:
+            template_kwargs.setdefault("enable_thinking", False)
 
         response_format = data.pop("response_format", None)
         if isinstance(response_format, dict) and response_format.get("type") == "json_schema":

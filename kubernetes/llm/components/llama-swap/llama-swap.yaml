@@ -230,6 +230,11 @@ models:
       # falls back to staging device buffers through libfabric, which
       # segfaults in ofi_copy_from_mr_iov.
       - "CCL_ZE_IPC_EXCHANGE=pidfd"
+      # oneCCL reports only PCIe between the two B70s and takes a libfabric
+      # send path that segfaults in ofi_copy_from_mr_iov. Skipping the vertex
+      # check makes it assume XeLink and use the Level Zero path. Untested
+      # guess; drop it if it does not help.
+      - "CCL_TOPO_FABRIC_VERTEX_CONNECTION_CHECK=0"
     ttl: 0
     sleepLevel: 0
 
