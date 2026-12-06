@@ -316,6 +316,26 @@ been benchmarked on XPU yet.
 | 35b-gpu0      | vLLM GPTQ     | 256K                | ~55–72 tok/s |
 | 27b-gpu1      | vLLM GPTQ     | 168K                | ~40–44 tok/s |
 
+**Qwen4 thinking modes.** Qwen4 has no Jinja chat template; vLLM's `qwen4`
+renderer calls the checkpoint's native encoder. Thinking is on by default
+(`reasoning_effort: high`, `preserve_thinking: true`). Clients steer it with
+`chat_template_kwargs`:
+
+| Setting                                             | Effect                        |
+| --------------------------------------------------- | ----------------------------- |
+| `reasoning_effort`: `low`, `high`, `xhigh`          | Thinking depth                |
+| `reasoning_effort: off` or `enable_thinking: false` | Thinking disabled             |
+| `preserve_thinking: true`                           | Keep earlier turns' reasoning |
+
+`medium`, `minimal` and `max` are not valid for Qwen4, and `enable_thinking:
+false` combined with an effort other than `off` is rejected. OpenCode exposes
+these as the `low`, `high`, `xhigh` and `fast` (off) variants. LiteLLM passes
+`chat_template_kwargs` through for `qwen4-35b-a3b`; the `-agentic` alias
+defaults to thinking off unless the client sets it. Open WebUI and pr-agent use
+the model default (`high`). Recommended sampling is temperature 1.0, top_p
+0.95, top_k 20 for thinking and temperature 0.7, top_p 0.8, top_k 20,
+presence_penalty 1.5 for non-thinking.
+
 See the llama-swap README's [Measured Performance](components/llama-swap/README.md#measured-performance-2026-09-10)
 for the full session-level breakdown, MTP acceptance-rate analysis, and
 known gaps (position-4 acceptance tuning, long-running decay test,

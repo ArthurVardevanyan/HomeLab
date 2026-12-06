@@ -225,6 +225,11 @@ models:
       # (same-host TP only, as in vllm#58388).
       - "FI_PROVIDER=shm"
       - "CCL_ATL_SHM=1"
+      # Exchange Level Zero IPC handles via pidfd_getfd. Verified to work in
+      # this restricted-v2 pod (same UID, no extra caps). Without it oneCCL
+      # falls back to staging device buffers through libfabric, which
+      # segfaults in ofi_copy_from_mr_iov.
+      - "CCL_ZE_IPC_EXCHANGE=pidfd"
     ttl: 0
     sleepLevel: 0
 
