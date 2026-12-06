@@ -119,6 +119,8 @@ spec:
               mountPath: /var/lib/llama-swap
             - name: vllm-cache
               mountPath: /var/lib/vllm-cache
+            - name: dshm
+              mountPath: /dev/shm
         # metrics-exporter sidecar: scrapes /metrics from each dynamically-
         # assigned child process (supports llama.cpp, vLLM, and other
         # backends), then exposes aggregated, backend-neutral metrics
@@ -165,5 +167,11 @@ spec:
         - name: vllm-cache
           persistentVolumeClaim:
             claimName: llm-vllm-cache
+        # TP=2 vLLM workers exchange data through shared memory; the 64Mi
+        # container default is too small for Qwen4.
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 4Gi
         - name: metrics-cache
           emptyDir: {}
