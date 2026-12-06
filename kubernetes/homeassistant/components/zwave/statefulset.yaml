@@ -37,6 +37,9 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 50Mi
+        - name: settings
+          configMap:
+            name: zwave-js-ui-settings
       containers:
         - name: zwave-js-ui
           # renovate: datasource=docker depName=docker.io/zwavejs/zwave-js-ui
@@ -56,10 +59,15 @@ spec:
             # to names the pod actually resolved, not the bare IP.
             - name: ZWAVE_PORT
               value: tcp://zwave.home.arthurvardevanyan.com:6638
+            - name: ZWAVE_EXTERNAL_SETTINGS
+              value: /config/settings.json
             - name: ZWAVEJS_EXTERNAL_CONFIG
               value: /usr/src/app/store/.config-db
             - name: TZ
               value: America/Detroit
+          envFrom:
+            - secretRef:
+                name: zwave-js-ui-keys
           ports:
             - containerPort: 8091
               name: http
@@ -84,6 +92,9 @@ spec:
               mountPath: /usr/src/app/store
             - name: tmp
               mountPath: /tmp
+            - name: settings
+              mountPath: /config
+              readOnly: true
           livenessProbe:
             httpGet:
               path: /health
