@@ -1,0 +1,48 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-homeassistant-to-matter-egress
+  namespace: homeassistant
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/instance: homeassistant
+spec:
+  policyTypes:
+    - Egress
+  podSelector:
+    matchLabels:
+      app: homeassistant
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: matter-server
+      ports:
+        - port: 5580
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-homeassistant-to-matter-ingress
+  namespace: homeassistant
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/instance: homeassistant
+spec:
+  policyTypes:
+    - Ingress
+  podSelector:
+    matchLabels:
+      app: matter-server
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: homeassistant
+      ports:
+        - port: 5580
+          protocol: TCP
