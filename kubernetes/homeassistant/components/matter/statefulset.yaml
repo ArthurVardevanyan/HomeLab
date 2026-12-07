@@ -1,0 +1,124 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: matter-server
+  namespace: homeassistant
+  labels:
+    app: matter-server
+    app.kubernetes.io/instance: homeassistant
+spec:
+  replicas: 1
+  serviceName: matter-server
+  revisionHistoryLimit: 0
+  selector:
+    matchLabels:
+      app: matter-server
+  template:
+    metadata:
+      labels:
+        app: matter-server
+      annotations:
+        enable.version-checker.io/matter-server: "true"
+        # Matter discovery needs mDNS and IPv6 multicast on the same L2 as
+        # the devices, so attach to VLAN3 (net1) like Home Assistant.
+        k8s.v1.cni.cncf.io/networks: |
+          [{
+            "name": "bond4-nad-vlan3",
+            "namespace": "default",
+            "mac": "10:01:02:00:30:09",
+            "ips": ["10.101.3.9/24"]
+          }]
+    spec:
+      securityContext:
+        sysctls:
+          - name: net.ipv4.ping_group_range
+            value: "0 2147483647"
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+      serviceAccountName: matter-server-sa
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: matter-server
+        - name: tmp
+          emptyDir:
+            sizeLimit: 50Mi
+      containers:
+        - name: matter-server
+          # renovate: datasource=docker depName=ghcr.io/matter-js/matterjs-server
+          image: ghcr.io/matter-js/matterjs-server:1.6.1@sha256:5591f9f65926ca4b13b34cfd9c9888cb9d9ee9f147fe0b04c8e025cbeeee0eb7
+          securityContext:
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          env:
+            - name: STORAGE_PATH
+              value: /data
+            - name: PRIMARY_INTERFACE
+              value: net1
+            - name: TZ
+              value: America/Detroit
+          ports:
+            - containerPort: 5580
+              name: ws
+              protocol: TCP
+          resizePolicy:
+            - resourceName: cpu
+              restartPolicy: NotRequired
+            - resourceName: memory
+              restartPolicy: NotRequired
+          resources:
+            limits:
+              cpu: 500m
+              memory: 1Gi
+            requests:
+              cpu: 10m
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            tcpSocket:
+              port: ws
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket:
+              port: ws
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            tcpSocket:
+              port: ws
+            timeoutSeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            initialDelaySeconds: 3
+            failureThreshold: 60
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          imagePullPolicy: IfNotPresent
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30
+      dnsPolicy: ClusterFirst
+      automountServiceAccountToken: false
+      schedulerName: default-scheduler
+      enableServiceLinks: false
