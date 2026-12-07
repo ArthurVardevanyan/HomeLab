@@ -2,12 +2,10 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: argocd-sa-dc2
+  name: okd-configuration-microshift-dc2
   namespace: argocd
   annotations:
-    # No sync-wave on purpose: this app must land before the wave-1 apps so
-    # the argocd ServiceAccount exists before external-secrets-operator-dc2
-    # (wave 1, store at wave 2) references it.
+    argocd.argoproj.io/sync-wave: "1"
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
     notifications.argoproj.io/subscribe.on-sync-succeeded.gh-cluster: ""
     notifications.argoproj.io/subscribe.on-sync-failed.gh-cluster: ""
@@ -20,10 +18,11 @@ spec:
     server: https://microshift.dc2.vardevanyan.com:6443
   project: default
   source:
-    path: kubernetes/argocd-sa/overlays/microshift-dc2
+    path: okd/okd-configuration/overlays/microshift-dc2
     repoURL: https://git.arthurvardevanyan.com/ArthurVardevanyan/HomeLab
     targetRevision: HEAD
+    plugin:
+      name: argocd-vault-plugin-kustomize
   syncPolicy:
     syncOptions:
-      - CreateNamespace=true
       - ServerSideApply=true

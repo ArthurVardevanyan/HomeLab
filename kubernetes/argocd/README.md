@@ -40,10 +40,19 @@ Wiring:
 
 ### Bootstrap order
 
-1. One-time Vault setup: store the DC2 CA at `secret/microshift-dc2` (see
+1. Merge/apply this app — ArgoCD syncs all DC2 Application CRs to the DC2
+   cluster (wave 0). The `okd-configuration-microshift-dc2` app (wave 1)
+   creates the `argocd` namespace + `argocd` ServiceAccount on DC2, carrying
+   the `kfca_1` federation annotation that binds the SA to the OKD
+   `argocd-creds` SA via the GCS-bucket OIDC issuer. It also syncs the
+   `argocd-cluster-admin` ClusterRoleBinding and the `anyuid` SCC.
+2. One-time Vault setup: store the DC2 CA at `secret/microshift-dc2` (see
    [kubernetes/vault/README.md](../../vault/README.md#dc2-vault-setup)).
-2. Merge/apply this app — the CronJob creates the `dc2` cluster secret at the
-   next hour boundary. To trigger it immediately:
+3. The `dc2-credential-rotation` CronJob runs hourly — the `argocd-creds` SA
+   token is minted on OKD, POSTed to DC2's KFCA, verified against the
+   GCS-bucket JWKS, and a 1h DC2 token is minted. The `dc2` cluster secret is
+   created and ArgoCD's remote cluster registration completes. To trigger it
+   immediately:
 
    ```bash
    kubectl get cronjob dc2-credential-rotation -n argocd -o jsonpath='{.spec.jobTemplate}' |
@@ -51,13 +60,10 @@ Wiring:
      kubectl create -f -
    ```
 
-   The `argocd-sa-dc2` app creates the `argocd` ServiceAccount on DC2 and the
-   DC2 apps start syncing.
-
-3. One-time Vault setup (needs the ServiceAccount from step 2): create the
-   `microshift-dc2` auth method + role with a long-lived token minted from the
-   `argocd` ServiceAccount on DC2 (see the Vault README).
-4. The DC2 External Secrets `vault` store then validates and syncs
+4. One-time Vault setup (needs the SA from step 1): create the `microshift-dc2`
+   auth method + role with a long-lived token minted from the `argocd` SA on
+   DC2 (see the Vault README).
+5. The DC2 External Secrets `vault` store then validates and syncs
    (`cert-manager`, `sable-dns`, ...).
 
 ## REF
