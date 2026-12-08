@@ -156,7 +156,7 @@ spec:
                     [ "${FORCE_REVALIDATE}" = "true" ] || [ -f "${sentinel}" ] && { echo "HF dir present: ${local_dir}"; return 0; }
                     echo "Downloading HF dir: ${repo}@${revision} -> ${local_dir} ..."
                     local files
-                    files=$(curl -sL "https://huggingface.co/api/models/${repo}/tree/${revision}" | jq -r '.[].path')
+                    files=$(curl -sfL "https://huggingface.co/api/models/${repo}/tree/${revision}?recursive=true" | jq -r '.[] | select(.type == "file") | .path')
                     mkdir -p "${local_dir}"
                     while IFS= read -r filepath; do
                       [ -z "${filepath}" ] && continue
@@ -173,6 +173,8 @@ spec:
                   mkdir -p /data/models
                   dl_hf_dir_aria2 "rcs1000/Qwen3.6-35B-A3B-MTP-Preserved-GPTQ-Int4" "4b2e1978673b1287fcf974974a506f353de06b63" "/data/models/Qwen3.6-35B-A3B-GPTQ-Int4"
                   dl_hf_dir_aria2 "SergiioB/Qwen3.8-27B-GPTQ-Int4-sym-G128-MTP-BF16" "main" "/data/models/Qwen3.8-27B-GPTQ-Int4"
+                  # Qwen4-35B-A3B FP8 (vLLM, TP=2): ~60 GB, includes tokenizer-compat/
+                  dl_hf_dir_aria2 "Qwen/Qwen4-35B-A3B-FP8" "4d35041fcd017a5608bd83bb65388757919d029c" "/data/models/Qwen4-35B-A3B-FP8"
               resources:
                 requests:
                   cpu: "100m"

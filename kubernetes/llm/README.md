@@ -305,13 +305,50 @@ multi-select, default `All`).
 ### Current: vLLM XPU + MTP3 (2026-09-10)
 
 Chat models run on vLLM XPU with MTP (Multi-Token Prediction) speculative
-decoding: 27B dense achieves **~40–44 tok/s** clean decode, 35B-A3B MoE
-achieves **~55–72 tok/s** (peak 112.2). See the llama-swap README's
-[Measured Performance (2026-09-10)](components/llama-swap/README.md#measured-performance-2026-09-10)
+decoding. The **default model is now Qwen4-35B-A3B** (FP8, TP=2 on both GPUs)
+with **vLLM --max-model-len 229376 (224K)**.
+The 35B-A3B MoE runs at ~55–72 tok/s, the 27B at ~40–44 tok/s. Qwen4 has not
+been benchmarked on XPU yet.
+
+| Model         | Backend       | Context | Decode       |
+| ------------- | ------------- | ------- | ------------ |
+| qwen4-35b-a3b | vLLM FP8 TP=2 | 224K    | not measured |
+| 35b-gpu0      | vLLM GPTQ     | 256K    | ~55–72 tok/s |
+| 27b-gpu1      | vLLM GPTQ     | 168K    | ~40–44 tok/s |
+
+**Qwen4 thinking modes.** Qwen4 has no Jinja chat template; vLLM's `qwen4`
+renderer calls the checkpoint's native encoder. Thinking is on by default
+(`reasoning_effort: high`, `preserve_thinking: true`). Clients steer it with
+`chat_template_kwargs`:
+
+| Setting                                             | Effect                        |
+| --------------------------------------------------- | ----------------------------- |
+| `reasoning_effort`: `low`, `high`, `xhigh`          | Thinking depth                |
+| `reasoning_effort: off` or `enable_thinking: false` | Thinking disabled             |
+| `preserve_thinking: true`                           | Keep earlier turns' reasoning |
+
+`medium`, `minimal` and `max` are not valid for Qwen4, and `enable_thinking:
+false` combined with an effort other than `off` is rejected. OpenCode exposes
+these as the `low`, `high`, `xhigh` and `fast` (off) variants. LiteLLM passes
+`chat_template_kwargs` through for `qwen4-35b-a3b`; the `-agentic` alias
+defaults to thinking off unless the client sets it. Open WebUI and pr-agent use
+the model default (`high`). Recommended sampling is temperature 1.0, top_p
+0.95, top_k 20 for thinking and temperature 0.7, top_p 0.8, top_k 20,
+presence_penalty 1.5 for non-thinking.
+
+See the llama-swap README's [Measured Performance](components/llama-swap/README.md#measured-performance-2026-09-10)
 for the full session-level breakdown, MTP acceptance-rate analysis, and
 known gaps (position-4 acceptance tuning, long-running decay test,
 concurrency, etc.).
 
+> **Context limits.** `--max-model-len 229376` is the vLLM hard cap, chosen so
+> the KV pool (462,253 tokens measured at 3.4 GiB/GPU) backs it with 2.02x
+> full-context concurrency. OpenCode's context cap is 229376 (input 196608 +
+> output 32768), and Open WebUI's compaction threshold sits at 196608 so its
+> summarization sub-request still fits under the cap. See
+> [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
+> for the full config.
+>
 > **Sleep mode disabled.** With the matrix commented out, all models remain
 > resident 24/7. The `--enable-sleep-mode`, `cmdStop`, and `unloadTimeout`
 > settings on 27B models have been disabled. See

@@ -45,11 +45,9 @@ spec:
       nodeSelector:
         feature.node.kubernetes.io/custom-intel.xe.gpu: "true"
       containers:
-        # Custom image = llama-swap v271 + vLLM XPU v0.33.0 + cookbook patches
+        # Custom image = llama-swap v271 + vLLM XPU nightly (0.35.0rc1.dev342) + cookbook patches
         # renovate: datasource=docker depName=registry.arthurvardevanyan.com/homelab/llama-swap versioning=loose
-        # TODO: Update image digest after rebuilding the Intel B70 v271 image
-        # image: registry.arthurvardevanyan.com/homelab/llama-swap:v271-intel-b11749-<GIT_COMMIT>@sha256:<DIGEST>
-        - image: registry.arthurvardevanyan.com/homelab/llama-swap:v271-intel-b12199-e998538f@sha256:f7d03a76beb31f3a55d103df085ef6f7d2bf4bbadbc3cf66e957c2594cd5ce98
+        - image: registry.arthurvardevanyan.com/homelab/llama-swap:v271-intel-b12199-6c09c773@sha256:dc67e1c8ad48fb51180b1e2349d53240fb46af90802b54050d169b4219db457c
           imagePullPolicy: IfNotPresent
           name: llama-swap
           command: ["/app/llama-swap"]
@@ -121,6 +119,8 @@ spec:
               mountPath: /var/lib/llama-swap
             - name: vllm-cache
               mountPath: /var/lib/vllm-cache
+            - name: dshm
+              mountPath: /dev/shm
         # metrics-exporter sidecar: scrapes /metrics from each dynamically-
         # assigned child process (supports llama.cpp, vLLM, and other
         # backends), then exposes aggregated, backend-neutral metrics
@@ -167,5 +167,11 @@ spec:
         - name: vllm-cache
           persistentVolumeClaim:
             claimName: llm-vllm-cache
+        # TP=2 vLLM workers exchange data through shared memory; the 64Mi
+        # container default is too small for Qwen4.
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 4Gi
         - name: metrics-cache
           emptyDir: {}

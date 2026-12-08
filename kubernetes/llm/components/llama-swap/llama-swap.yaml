@@ -13,13 +13,14 @@ upstream:
 hooks:
   on_startup:
     preload:
-      # Preload 35B MoE on GPU 0 + 27B dense on GPU 1
+      # Preload Qwen4-35B-A3B (TP=2, both GPUs) — the default chat model.
       # embed-spread is also preloaded — 0.6B Q8_0 uses ~2 GB across both GPUs,
-      # fitting alongside any dual chat config without pressure.
+      # fitting alongside Qwen4 (--gpu-memory-utilization 0.86 leaves headroom).
+      # 35b-gpu0 / 27b-gpu1 are on demand: requesting either evicts Qwen4 (they
+      # cannot share the GPUs), and requesting Qwen4 evicts them.
       # flash-next is disabled (commented out) - see its comment block below.
       - embed-spread
-      - 35b-gpu0
-      - 27b-gpu1
+      - qwen4-35b-a3b
 
 macros:
   # vllm-wrapper with level-2 sleep (PVC-backed, weights discarded on sleep).
@@ -52,6 +53,7 @@ macros:
   cmd_base_vllm_35b_gpu1: "/app/vllm-wrapper serve --sleep-level 2 --wait-timeout 600s --vllm-url http://127.0.0.1:8001 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
   cmd_base_vllm_27b_gpu0: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8002 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
   cmd_base_vllm_27b_gpu1: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8003 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
+  cmd_base_vllm_qwen4: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8004 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
   cmd_base_llama: "/app/llama-device-wrapper.sh --port ${PORT} --host 127.0.0.1 --cont-batching -ngl 99 --flash-attn on --cache-type-k f16 --cache-type-v f16 --ubatch-size 2048 --jinja --poll 0 -t 12 --threads-http 4 --cache-reuse 256 --load-mode none --metrics"
 
 models:
@@ -81,10 +83,10 @@ models:
       # actually needs to be set here.
       - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
       - "ZE_AFFINITY_MASK=0"
-      - "CCL_TOPO_P2P_ACCESS=0"
       # Draft-only INT4 lm_head (image patch_draft_lmhead_int4.py): ~+24% decode
       # on this model, acceptance unchanged. See README "INT4 draft head A/B".
       - "B70_DRAFT_LMHEAD_INT4=1"
+    unlisted: true
     ttl: 0
     sleepLevel: 0
 
@@ -102,14 +104,13 @@ models:
       # See 35b-gpu0 above re: ONEAPI_DEVICE_SELECTOR removal.
       - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
       - "ZE_AFFINITY_MASK=1"
-      - "CCL_TOPO_P2P_ACCESS=0"
       # Draft-only INT4 lm_head, same as 35b-gpu0 above.
       - "B70_DRAFT_LMHEAD_INT4=1"
     ttl: 0
     sleepLevel: 0
 
   # ==========================================
-  # 2. Qwen 3.8 27B (dense) — with vision, 131K ctx
+  # 3. Qwen 3.8 27B (dense) — with vision, 131K ctx
   #    Source: SergiioB/Qwen3.8-27B-GPTQ-Int4-sym-G128-MTP-BF16 @9d189a60
   #
   #    vLLM XPU startup memory check is a known false-positive on UMA systems:
@@ -163,7 +164,6 @@ models:
       # MiB chunks, causing a Level Zero CAT error / device-lost crash).
       - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
       - "ZE_AFFINITY_MASK=0"
-      - "CCL_TOPO_P2P_ACCESS=0"
       # Draft-only INT4 lm_head + MTP layer, same as 27b-gpu1 below (see its
       # comment for the compile-cache reason behind VLLM_CACHE_ROOT; the two
       # 27B models can share that directory because both have the flag on).
@@ -186,7 +186,6 @@ models:
       # See 27b-gpu0 above re: ONEAPI_DEVICE_SELECTOR removal and sleep mode.
       - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
       - "ZE_AFFINITY_MASK=1"
-      - "CCL_TOPO_P2P_ACCESS=0"
       # Draft-only INT4 lm_head + MTP layer (image patches): +35% decode, MTP
       # acceptance within 0.01 of baseline. B70_DRAFT_MTP_INT4 empties the
       # draft's BF16 weights at load time, and vLLM's torch.compile cache key
@@ -196,11 +195,62 @@ models:
       - "B70_DRAFT_LMHEAD_INT4=1"
       - "B70_DRAFT_MTP_INT4=1"
       - "VLLM_CACHE_ROOT=/var/lib/vllm-cache/mtp-int4"
+    unlisted: true
     ttl: 0
     sleepLevel: 0
 
   # ==========================================
-  # 3. Qwen3 Embedding 0.6B (spread across both GPUs)
+  # 4. Qwen 4 35B-A3B (MoE) — FP8 vLLM path, tensor parallel on both GPUs
+  #    Source: Qwen/Qwen4-35B-A3B-FP8
+  #
+  #    Needs a vLLM XPU build that includes vllm#71866 (Qwen4 MoE on XPU,
+  #    merged 2026-12-05); the llama-swap image is based on that nightly.
+  #    Tensor parallel across both GPUs, so it evicts every other model
+  #    (including embed-spread's co-residents) when requested.
+  #
+  #    Single-session context: 229,376 (224K) — chosen so the KV pool gives
+  #    at least 2.0x full-context concurrency (pool 462,253 tokens at 3.4 GiB)
+  #    Concurrent sessions: 8 (2× the 35B's 4)
+  #    Per GPU: ~20 GiB weights + KV pool + the QSA indexer's fp32 logits
+  #    scratch; the original 6.5 GiB KV / 524K / 8192 overcommit spilled
+  #    into host RAM, so KV, ctx and batch were all shrunk.
+  #    KV pool: --kv-cache-memory-bytes skips memory profiling, so 3.4 GiB
+  #    (was 2.5 GiB = 348,328 tokens) is manual; measured at 3.4 GiB:
+  #    462,253 tokens, 2.02x concurrency at 229,376;
+  #    ~29.7 GiB was free per GPU at KV allocation on the last load. Refine
+  #    max-model-len only if KV memory changes.
+  # ==========================================
+  qwen4-35b-a3b:
+    cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --trust-remote-code --tensor-parallel-size 2 --max-model-len 229376 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 8 --max-num-batched-tokens 4096 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 3650722202'
+    env:
+      - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
+      - "ZE_AFFINITY_MASK=0,1"
+      # Image patch_vllm_worker_affinity.py narrows the mask to one GPU per
+      # TP worker at spawn time (needs an image rebuilt with that patch).
+      - "B70_WORKER_AFFINITY=1"
+      # The image-wide expandable_segments:True makes oneCCL 2022.1.2 treat
+      # device buffers as host pointers and segfault in libfabric
+      # (ofi_copy_iov_buf) on the first all-reduce. Disabled for this TP entry
+      # only; each GPU holds half the weights, unlike the single-GPU 35B where
+      # this fragmented allocations (see README "SYCL / Level Zero env").
+      - "PYTORCH_ALLOC_CONF=expandable_segments:False"
+      # Dual B70s have no PCIe P2P. Above a small message size oneCCL's SYCL
+      # collectives open peer device-memory IPC handles, which fails
+      # (zeMemOpenIpcHandle) or segfaults in the libfabric staging path.
+      # Force host-staged / tmp-buffer algorithms (intel/llm-scaler#594).
+      # Do NOT set FI_PROVIDER, CCL_ATL_SHM, CCL_ZE_IPC_EXCHANGE or
+      # CCL_TOPO_FABRIC_VERTEX_CONNECTION_CHECK: they select the handle
+      # exchange, not the algorithm, and returned us to the failing path.
+      - "CCL_TOPO_P2P_ACCESS=0"
+      - "CCL_SYCL_ALLREDUCE_SIMPLE_THRESHOLD=4294967296"
+      - "CCL_SYCL_REDUCE_SCATTER_SIMPLE_THRESHOLD=4294967296"
+      - "CCL_SYCL_ALLGATHERV_SIMPLE_THRESHOLD=4294967296"
+      - "CCL_SYCL_ALLTOALL_TMP_BUF=1"
+    ttl: 0
+    sleepLevel: 0
+
+  # ==========================================
+  # 5. Qwen3 Embedding 0.6B (spread across both GPUs)
   #    Root cause of the earlier failure (fixed via llama-device-wrapper.sh
   #    + the hermetic /app/rt runtime — see containerfile): this image's
   #    default LD_LIBRARY_PATH puts /opt/venv/lib (vLLM's SYCL 9 stack)
@@ -237,8 +287,8 @@ models:
   #    (~190 tok/s prefill, ~10.6 tok/s decode vs ~40-70 tok/s decode) and a
   #    4-bit quant is the smallest that keeps its quality lead (Unsloth top-1
   #    agreement: IQ4_XS 89.6%, Q2_K_XL 82.7%). Use it for hard agentic jobs.
-  #    vLLM XPU is not an option (qwen4_exp raises NotImplementedError on
-  #    XPU). See notes/qwen3.8-flash-next.md.
+  #    The vLLM XPU path for the same architecture is now the qwen4-35b-a3b
+  #    entry above. See notes/qwen3.8-flash-next.md.
   #
   #    Layers: the whole model does NOT fit in 2x32 GB VRAM with the KV pool.
   #    --fit on places layers/experts to fit the free VRAM on each GPU, with
@@ -295,6 +345,8 @@ matrix:
     M27-1: 27b-gpu1
     # Spread models
     S35-e: embed-spread
+    # Both-GPU vLLM chat model (TP=2)
+    MQ4: qwen4-35b-a3b
     # Both-GPU llama.cpp chat model (see flash-next above)
     # MFLASH: flash-next
   #
@@ -326,6 +378,11 @@ matrix:
     # --- Dual with embed spread (35B + 27B mixed + embed on both) ---
     dual_35b0-27b1-spread: M35-0 & M27-1 & S35-e
     # dual_27b0-35b1-spread: M27-0 & M35-1 & S35-e
+
+    # --- Qwen4-35B-A3B (TP=2 on both GPUs) + embed on both ---
+    # Requesting qwen4 evicts 35b-gpu0/27b-gpu1 (keeps embed-spread);
+    # requesting either of those evicts qwen4.
+    qwen4_spread: MQ4 & S35-e
 
     # --- Flash-Next on both GPUs + embed on both ---
     # Requesting flash-next evicts 35b-gpu0/27b-gpu1 (keeps embed-spread);

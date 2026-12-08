@@ -1,14 +1,19 @@
 # llama-swap orchestrator for Intel Arc Pro B70 (Battlemage / Xe2) with SYCL
 #
-# Base: vLLM XPU (v0.33.0 + SYCL 9) + llama-swap v271 SYCL binaries
-#       + cookbook MTP + APC + GDN + backward-copy + eagle-drop patches
+# Base: vLLM XPU nightly (0.35.0rc1.dev342+gc0e35334b, Python 3.14; includes the
+#       Qwen4 XPU enablement vllm#71866) + llama-swap v271 SYCL binaries
+#       + cookbook MTP + APC + GDN + backward-copy patches
+#
+# Qwen4-35B-A3B needs this base: v0.33.0/v0.34.0 XPU images gate qwen4_exp off
+# (NotImplementedError). Switch back to a tagged release once one at or after
+# vllm commit f3698f2c (2026-12-05) is published for vllm-openai-xpu.
 #
 # Note: The full Intel oneAPI toolkit (~9.5 GB) from llama-swap-bin is
 # intentionally NOT present in the final image. llama.cpp uses the vendored
 # /app/rt runtime; vLLM uses its own Intel runtime wheels from /opt/venv/lib.
 #
 # renovate: datasource=docker depName=vllm/vllm-openai-xpu versioning=loose
-FROM docker.io/vllm/vllm-openai-xpu:v0.33.0@sha256:be3a9aea234be64ffc2816ac561c597e0f0b1f44a61a7f4912780e4d77450086 AS vllm-base
+FROM docker.io/vllm/vllm-openai-xpu:nightly@sha256:acaf2024cdc07df6e8ea653141c198c4a571beb1f3f55041c051549c9ad628cb AS vllm-base
 # TODO: Update sha256 digest after rebuilding the Intel B70 v271 image
 # FROM ghcr.io/mostlygeek/llama-swap:v271-intel-b12199@sha256:<REPLACE> AS llama-swap-bin
 FROM ghcr.io/mostlygeek/llama-swap:v271-intel-b12199@sha256:a3103f61c6224499c2e659fc764b1db8bf1c1a01ae3256b10c3eb119dfdf4303 AS llama-swap-bin
@@ -64,7 +69,7 @@ FROM vllm-base
 # renovate: datasource=github-releases depName=SergiioB/intel-arc-pro-b70-inference-cookbook
 COPY patches/ /tmp/patches/
 RUN set -eux; \
-  echo "Patching vllm at: $(python3 -c "import vllm; print(vllm.__file__.replace('__init__.py',''))" 2>/dev/null || echo '/opt/venv/lib/python3.12/site-packages/vllm')"; \
+  echo "Patching vllm at: $(python3 -c "import vllm; print(vllm.__file__.replace('__init__.py',''))" 2>/dev/null || echo '/opt/venv/lib/python3.14/site-packages/vllm')"; \
   echo "=== patch_mtp_nightly ===" && \
   python3 /tmp/patches/patch_mtp_nightly.py; \
   echo "=== patch_mtp_boundary ===" && \
@@ -75,8 +80,6 @@ RUN set -eux; \
   python3 /tmp/patches/patch_fix_accepted_sync.py; \
   echo "=== patch_fix_backward_copy ===" && \
   python3 /tmp/patches/patch_fix_backward_copy.py; \
-  echo "=== patch_fix_eagle_drop ===" && \
-  python3 /tmp/patches/patch_fix_eagle_drop.py; \
   echo "=== patch_fix_xpu_sleep ===" && \
   python3 /tmp/patches/patch_fix_xpu_sleep.py; \
   echo "=== patch_qwen_triton_warmup_xpu ===" && \
@@ -85,6 +88,10 @@ RUN set -eux; \
   python3 /tmp/patches/patch_draft_lmhead_int4.py; \
   echo "=== patch_draft_mtp_int4 (runtime-gated: B70_DRAFT_MTP_INT4=1) ===" && \
   python3 /tmp/patches/patch_draft_mtp_int4.py; \
+  echo "=== patch_vllm_worker_affinity (runtime-gated: B70_WORKER_AFFINITY=1) ===" && \
+  python3 /tmp/patches/patch_vllm_worker_affinity.py; \
+  echo "=== patch_qsa_indexer_xpu_smem ===" && \
+  python3 /tmp/patches/patch_qsa_indexer_xpu_smem.py; \
   rm -rf /tmp/patches
 
 # llama-swap binary + llama-server (SYCL build) + vllm-wrapper

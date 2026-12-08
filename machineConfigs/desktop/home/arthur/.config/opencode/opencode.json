@@ -2,6 +2,7 @@
   "$schema": "https://opencode.ai/config.json",
   // "plugin": ["opencode-snip@latest"],
   "lsp": true,
+  "model": "llm/qwen4-35b-a3b",
   "policies": [
     {
       "action": "provider.use",
@@ -20,7 +21,67 @@
         "baseURL": "https://ai.arthurvardevanyan.com/api"
       },
       "models": {
-        "qwen3.6-35b-a3b": {
+        "qwen4-35b-a3b": {
+          "name": "Qwen4 35B-A3B MoE",
+          "cost": {
+            "input": 0.013,
+            "output": 0.013
+          },
+          "limit": {
+            "context": 229376,
+            "input": 196608,
+            "output": 32768
+          },
+          "compatibility": {
+            "reasoningField": "reasoning_content"
+          },
+          "body": {
+            "chat_template_kwargs": {
+              "preserve_thinking": true,
+              "reasoning_effort": "high"
+            }
+          },
+          "variants": [
+            {
+              "id": "low",
+              "body": {
+                "chat_template_kwargs": {
+                  "preserve_thinking": true,
+                  "reasoning_effort": "low"
+                }
+              }
+            },
+            {
+              "id": "high",
+              "body": {
+                "chat_template_kwargs": {
+                  "preserve_thinking": true,
+                  "reasoning_effort": "high"
+                }
+              }
+            },
+            {
+              "id": "xhigh",
+              "body": {
+                "chat_template_kwargs": {
+                  "preserve_thinking": true,
+                  "reasoning_effort": "xhigh"
+                }
+              }
+            },
+            {
+              "id": "fast",
+              "body": {
+                "chat_template_kwargs": {
+                  "enable_thinking": false
+                }
+              }
+            }
+          ]
+        },
+        // qwen3 models are unlisted in llama-swap/litellm for now; kept here
+        // commented out for easy re-enable.
+        /*"qwen3.6-35b-a3b": {
           "name": "Qwen3.6 35B-A3B MoE",
           "cost": {
             "input": 0.013,
@@ -111,7 +172,7 @@
               }
             }
           ]
-        },
+        },*/
         "claude-sonnet-5": {
           "name": "Claude Sonnet 5",
           "cost": {
@@ -119,8 +180,8 @@
             "output": 10.0
           },
           "limit": {
-            "context": 172032,
-            "input": 155648,
+            "context": 229376,
+            "input": 165376,
             "output": 64000
           },
           "compatibility": {
@@ -184,8 +245,8 @@
             "output": 25.0
           },
           "limit": {
-            "context": 172032,
-            "input": 155648,
+            "context": 229376,
+            "input": 165376,
             "output": 64000
           },
           "compatibility": {
@@ -300,7 +361,7 @@
   "agents": {
     "plan": {
       "description": "High-level architectural planning.",
-      "model": "llm/qwen3.6-35b-a3b",
+      "model": "llm/qwen4-35b-a3b",
       "request": {
         "body": {
           "temperature": 0.2
@@ -309,7 +370,7 @@
     },
     "build": {
       "description": "Code generation.",
-      "model": "llm/qwen3.6-35b-a3b",
+      "model": "llm/qwen4-35b-a3b",
       "request": {
         "body": {
           "temperature": 0.1
@@ -318,7 +379,7 @@
     },
     "explore": {
       "description": "Fast codebase scouting/diagnostics.",
-      "model": "llm/qwen3.6-35b-a3b",
+      "model": "llm/qwen4-35b-a3b",
       "request": {
         "body": {
           "temperature": 0.55

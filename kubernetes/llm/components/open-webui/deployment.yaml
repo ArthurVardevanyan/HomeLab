@@ -148,8 +148,8 @@ spec:
             # Global model defaults: apply to all models as a baseline.
             # function_calling=native enables the 8 memory tools
             # (add_memory, update_memory, search_memories, etc.) across
-            # all 3 models: qwen3.6-35b-a3b,
-            # qwen3.6-35b-a3b-spread, qwen3.8-27b.
+            # all listed models: qwen4-35b-a3b (default) and
+            # qwen3.8-flash-next (external).
             - name: DEFAULT_MODEL_PARAMS
               value: '{"function_calling":"native"}'
             # orjson provides a faster JSON encoder/decoder than the stdlib
@@ -163,16 +163,21 @@ spec:
             # backend already configured; file_context uses the pgvector RAG;
             # vision enables image analysis; code_interpreter gives the
             # Python sandbox (no-op unless Open Terminal is connected).
+            # defaultFeatureIds turns web search / code interpreter on in every
+            # new chat (native mode only injects search_web/fetch_url when the
+            # capability AND the default feature are both set).
             - name: DEFAULT_MODEL_METADATA
-              value: '{"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}}'
+              value: '{"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true},"defaultFeatureIds":["web_search","code_interpreter"]}'
             # Per-model capability overrides (takes precedence over DEFAULT_MODEL_METADATA).
             # Explicitly enables web_search, vision, file_context, and code_interpreter
-            # for all 3 chat models so settings persist across ENABLE_PERSISTENT_CONFIG=false.
+            # for the listed chat models so settings persist across ENABLE_PERSISTENT_CONFIG=false.
             - name: MODEL_CONFIGS
-              value: '{"qwen3.6-35b-a3b":{"name":"Qwen 3.6 35B-A3B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.6-35b-a3b-spread":{"name":"Qwen 3.6 35B-A3B Spread","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.8-27b":{"name":"Qwen 3.8 27B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}}}'
-            # Model display/priority order in the Open WebUI UI.
+              value: '{"qwen4-35b-a3b":{"name":"Qwen 4 35B-A3B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.8-flash-next":{"name":"Qwen 3.8 Flash Next","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}}}'
+            # Model display/priority order in the Open WebUI UI. The qwen3
+            # models are commented out in litellm, so only the remaining
+            # models belong here.
             - name: DEFAULT_MODEL_ORDER
-              value: "qwen3.6-35b-a3b,qwen3.6-35b-a3b-spread,qwen3.8-27b"
+              value: "qwen4-35b-a3b,qwen3.8-flash-next"
             # The AnyIO default of 40 causes app-wide freezes under load.
             # 2000+ is recommended for production servers; idle high
             # ceiling costs nothing (it's a concurrency limit, not a pool).
@@ -181,23 +186,22 @@ spec:
             - name: THREAD_POOL_SIZE
               value: "2000"
             # Open WebUI ships its own context compaction (auto history-summarization).
-            # Enabled here at 128K to match the OpenCode client's context cap, so long agent
-            # sessions get summarized rather than dropped. Threshold is a soft trigger for
-            # the summarization sub-request, not a hard cap. Authoritative because
-            # ENABLE_PERSISTENT_CONFIG=false.
+            # Enabled here at 196608, just below the qwen4-35b-a3b context cap
+            # (229376), so the summarization sub-request still fits under the cap.
+            # For chats made in the Open WebUI UI, this is the backstop. Requests
+            # from OpenCode compact at 196608 and never reach the cap, so Open
+            # WebUI only sees them if a UI session exceeds 196608. Threshold is a
+            # soft trigger for the summarization sub-request, not a hard cap.
+            # Authoritative because ENABLE_PERSISTENT_CONFIG=false.
             #
-            # CAVEAT - threshold equal to the client cap: at 128K both OpenCode and
-            # Open WebUI are at their ceilings simultaneously. If history is already too
-            # large to summarise at that moment, the "too large to compact" error can still
-            # recur. Escape hatches if needed:
-            #   - Raise toward ~200K (below llama's 256K) so compaction only fires after
-            #     OpenCode has its own headroom, or
-            #   - Disable entirely (ENABLE_CONTEXT_COMPACTION=false) so OpenCode manages
-            #     context alone like the direct llama.cpp path.
+            # CAVEAT - if history is already too large to summarise at 196608, the
+            # "too large to compact" error can recur. Escape hatches if needed:
+            #   - Disable entirely (ENABLE_CONTEXT_COMPACTION=false) so OpenCode
+            #     manages context alone like the direct llama.cpp path.
             - name: ENABLE_CONTEXT_COMPACTION
               value: "true"
             - name: CONTEXT_COMPACTION_TOKEN_THRESHOLD
-              value: "158000" # 172032
+              value: "196608" # 229376 - 32768 output headroom
             - name: ENABLE_API_KEYS
               value: "true"
             - name: ENABLE_USER_WEBHOOKS

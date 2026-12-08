@@ -10,22 +10,26 @@ model_list:
     litellm_params:
       model: claude-opus-5-5
 
+  # --- Qwen3 models disabled: requesting one makes llama-swap evict qwen4
+  # (TP=2 on both GPUs) and load the 35B/27B. Re-enable together with the
+  # llama-swap entries.
   # --- Public Model Alias 3: Qwen 35B
-  - model_name: qwen3.6-35b-a3b
-    model_info:
-      disable_background_health_check: true
-    litellm_params:
-      model: openai/35b-gpu0
-      api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
-      api_key: "dummy"
-      input_cost_per_token: 0.000000013
-      output_cost_per_token: 0.000000013
-      timeout: 900
-      num_retries: 2
-      retry_after: 15
-      # Pass client-sent chat_template_kwargs (enable_thinking toggle,
-      # e.g. the OpenCode #fast variant) through to vLLM as-is.
-      allowed_openai_params: ["chat_template_kwargs"]
+  # - model_name: qwen3.6-35b-a3b
+  #   model_info:
+  #     disable_background_health_check: true
+  #   litellm_params:
+  #     model: openai/35b-gpu0
+  #     api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
+  #     api_key: "dummy"
+  #     input_cost_per_token: 0.000000013
+  #     output_cost_per_token: 0.000000013
+  #     timeout: 900
+  #     num_retries: 2
+  #     retry_after: 15
+  #     # Pass client-sent chat_template_kwargs (reasoning_effort low/high/xhigh/off,
+  #     # enable_thinking, preserve_thinking; e.g. the OpenCode variants) through
+  #     # to vLLM as-is. Qwen4 defaults to thinking on at "high".
+  #     allowed_openai_params: ["chat_template_kwargs"]
   # - model_name: qwen3.6-35b-a3b
   #   litellm_params:
   #     model: openai/35b-gpu1
@@ -38,11 +42,31 @@ model_list:
   # Same backend as qwen3.6-35b-a3b. The "-agentic" suffix makes
   # strip_agentic_params.py drop response_format and tools[].function.strict,
   # which otherwise stop vLLM from emitting tool calls (vllm#39929, vllm#55152).
-  - model_name: qwen3.6-35b-a3b-agentic
+  # - model_name: qwen3.6-35b-a3b-agentic
+  #   model_info:
+  #     disable_background_health_check: true
+  #   litellm_params:
+  #     model: openai/35b-gpu0
+  #     api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
+  #     api_key: "dummy"
+  #     input_cost_per_token: 0.000000013
+  #     output_cost_per_token: 0.000000013
+  #     timeout: 900
+  #     num_retries: 2
+  #     retry_after: 15
+  #     # Client chat_template_kwargs pass-through; strip_agentic_params still
+  #     # defaults enable_thinking=false at send time unless the client sets it.
+  #     allowed_openai_params: ["chat_template_kwargs"]
+
+  # --- Qwen 4 35B-A3B for OpenShift Lightspeed agentic runs ---
+  # Same backend as qwen4-35b-a3b. The "-agentic" suffix makes
+  # strip_agentic_params.py drop response_format and tools[].function.strict,
+  # which otherwise stop vLLM from emitting tool calls (vllm#39929, vllm#55152).
+  - model_name: qwen4-35b-a3b-agentic
     model_info:
       disable_background_health_check: true
     litellm_params:
-      model: openai/35b-gpu0
+      model: openai/qwen4-35b-a3b
       api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
       api_key: "dummy"
       input_cost_per_token: 0.000000013
@@ -50,26 +74,44 @@ model_list:
       timeout: 900
       num_retries: 2
       retry_after: 15
-      # Client chat_template_kwargs pass-through; strip_agentic_params still
-      # wins (its extra_body sets enable_thinking=false at send time).
+      # Client chat_template_kwargs pass-through. strip_agentic_params defaults
+      # Qwen4 to reasoning_effort=low (thinking on) unless the client sets
+      # enable_thinking or reasoning_effort itself.
+      allowed_openai_params: ["chat_template_kwargs"]
+
+  # --- Public Model Alias 5: Qwen 4 35B-A3B (MoE, FP8, TP=2, both GPUs) ---
+  # Default model for Open WebUI, pr-agent and opencode.
+  - model_name: qwen4-35b-a3b
+    model_info:
+      disable_background_health_check: true
+    litellm_params:
+      model: openai/qwen4-35b-a3b
+      api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
+      api_key: "dummy"
+      input_cost_per_token: 0.000000013
+      output_cost_per_token: 0.000000013
+      timeout: 900
+      num_retries: 2
+      retry_after: 15
+      # Pass client-sent chat_template_kwargs (enable_thinking toggle) through to vLLM as-is.
       allowed_openai_params: ["chat_template_kwargs"]
 
   # --- Public Model Alias 4: Qwen 27B
-  - model_name: qwen3.8-27b
-    model_info:
-      disable_background_health_check: true
-    litellm_params:
-      model: openai/27b-gpu1
-      api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
-      api_key: "dummy"
-      input_cost_per_token: 0.000000013
-      output_cost_per_token: 0.000000013
-      timeout: 900
-      num_retries: 2
-      retry_after: 15
-      # Pass client-sent chat_template_kwargs (enable_thinking toggle,
-      # e.g. the OpenCode #fast variant) through to vLLM as-is.
-      allowed_openai_params: ["chat_template_kwargs"]
+  # - model_name: qwen3.8-27b
+  #   model_info:
+  #     disable_background_health_check: true
+  #   litellm_params:
+  #     model: openai/27b-gpu1
+  #     api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
+  #     api_key: "dummy"
+  #     input_cost_per_token: 0.000000013
+  #     output_cost_per_token: 0.000000013
+  #     timeout: 900
+  #     num_retries: 2
+  #     retry_after: 15
+  #     # Pass client-sent chat_template_kwargs (enable_thinking toggle,
+  #     # e.g. the OpenCode #fast variant) through to vLLM as-is.
+  #     allowed_openai_params: ["chat_template_kwargs"]
   # - model_name: qwen3.8-27b
   #   litellm_params:
   #     model: openai/27b-gpu0
@@ -134,7 +176,7 @@ router_general_settings:
   optional_pre_call_checks:
     - enforce_model_rate_limits
 
-  #router_settings:
+  # router_settings:
   #  routing_strategy: least-busy
   #  cache_responses: true
   #  # llama-swap-aware routing plugin. For each request, narrows candidates

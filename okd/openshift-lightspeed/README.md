@@ -42,7 +42,7 @@
 
 ## Overview
 
-OpenShift Lightspeed (OLS) is an AI assistant deployed on OKD 5.x. It provides a chat UI and, as a tech preview, agentic runs that investigate the cluster and propose fixes. Both use LLMs served through LiteLLM (currently qwen3.6-35b-a3b on vLLM).
+OpenShift Lightspeed (OLS) is an AI assistant deployed on OKD 5.x. It provides a chat UI and, as a tech preview, agentic runs that investigate the cluster and propose fixes. Both use LLMs served through LiteLLM (currently qwen4-35b-a3b on vLLM).
 
 ## OIDC Auth Fix
 
@@ -165,7 +165,7 @@ Deployed by the `openshift-lightspeed` ArgoCD Application, registered in `kubern
 
 Agentic runs are provided by the `lightspeed-agentic-operator` (v2.0.0) and configured by the `components/agentic` Kustomize component:
 
-- `LLMProvider` `litellm` points at `http://litellm-svc.llm.svc:4000` (model `qwen3.6-35b-a3b-agentic`, a LiteLLM alias of `qwen3.6-35b-a3b`; see [issue 5](#5-model-never-calls-tools-vllm-bugs-workaround)).
+- `LLMProvider` `litellm` points at `http://litellm-svc.llm.svc:4000` (model `qwen4-35b-a3b-agentic`, a LiteLLM alias of `qwen4-35b-a3b`; see [issue 5](#5-model-never-calls-tools-vllm-bugs-workaround)).
 - `Agent` `default` and `ApprovalPolicy` `cluster` (Analysis: Auto, Execution: Manual, Verification: Auto).
 - `ServiceAccount` `lightspeed-agent` bound to the built-in `cluster-reader` ClusterRole via `cluster-reader-binding`. Without it, the sandbox claim is rejected.
 - Each stage runs in an ephemeral, label-less sandbox pod (`ls-analysis-<uid>`). The `llm` namespace NetworkPolicy (`kubernetes/llm/base/network-policy.yaml`) has a rule allowing any pod from `openshift-lightspeed` to reach LiteLLM on port 4000, because these pods cannot be selected by label.
@@ -295,7 +295,7 @@ Replay results (same captured request, LiteLLM cache disabled):
 
 No vLLM flag fixes this (forcing the xgrammar backend would reject the schema outright), and this is not a model problem.
 
-Workaround: the `qwen3.6-35b-a3b-agentic` model alias in LiteLLM (same backend as `qwen3.6-35b-a3b`) and the hook `kubernetes/llm/components/litellm/strip_agentic_params.py`. `Agent.spec.model` points at the alias. The hook only acts on model names ending in `-agentic` whose request carries tools. Other models and clients are untouched.
+Workaround: the `qwen4-35b-a3b-agentic` model alias in LiteLLM (same backend as `qwen4-35b-a3b`) and the hook `kubernetes/llm/components/litellm/strip_agentic_params.py`. `Agent.spec.model` points at the alias. The hook only acts on model names ending in `-agentic` whose request carries tools. Other models and clients are untouched.
 
 1. **Pre-call:** drops `response_format` and `tools[].function.strict`, so the model can call tools. It also truncates each tool result to 20,000 characters with a note telling the model to narrow its query. The sandbox does not limit tool output: one `execute_instant_query` returned about 1.8 MB and overflowed the 262,144-token context (`ContextWindowExceededError`, 4 of 4 runs).
 2. **Post-call:** buffers the streamed turn. A turn with tool calls is passed through unchanged. A turn without tool calls is the final answer: the hook makes a second, non-streamed call with the original schema and no tools, asking the model to convert its answer, and replays the stream with the JSON in place of the answer text. If that call fails, the original answer is returned.
@@ -335,7 +335,7 @@ Observed quality issues with `qwen3.6-35b-a3b`:
 - One run repeated the same 3 options 3×, producing 9 total options.
 - Some runs suggested deleting InstallPlans. Execution approval is `Manual`, so review every plan before approving.
 
-The LiteLLM key in `lightspeed-llm-credentials` has a model allowlist stored in LiteLLM's database (not in git). The alias must be added to it once, otherwise runs fail with `403 key_model_access_denied`: `POST /key/update` with the master key and `{"key": "<apitoken>", "models": ["qwen3.6-35b-a3b", "qwen3.8-27b", "qwen3.6-35b-a3b-agentic"]}`.
+The LiteLLM key in `lightspeed-llm-credentials` has a model allowlist stored in LiteLLM's database (not in git). The alias must be added to it once, otherwise runs fail with `403 key_model_access_denied`: `POST /key/update` with the master key and `{"key": "<apitoken>", "models": ["qwen4-35b-a3b", "qwen4-35b-a3b-agentic"]}`.
 
 The console cannot add MCP tools (issue 4), so console-started runs still have no MCP tools even with this workaround.
 
@@ -374,7 +374,7 @@ The sandbox logs `Filtered MCP tool server=openshift tool=helm_install ... reaso
 
 ### 12. Chat tool result fails the safety inspection (workaround)
 
-See [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail-disabled). Symptom: a chat query that triggers an MCP tool ends with "Lightspeed stopped the operation because a tool result failed the safety inspection." The classifier's structured output request (`response_format: json_schema`, plain `qwen3.6-35b-a3b`) fails on vLLM, so every tool result is rejected. Workaround: `spec.ols.guardrails.toolResultInspection.enabled: false` in `base/olsconfig.yaml`, which the operator renders into the ConfigMap.
+See [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail-disabled). Symptom: a chat query that triggers an MCP tool ends with "Lightspeed stopped the operation because a tool result failed the safety inspection." The classifier's structured output request (`response_format: json_schema`, plain `qwen4-35b-a3b`) fails on vLLM, so every tool result is rejected. Workaround: `spec.ols.guardrails.toolResultInspection.enabled: false` in `base/olsconfig.yaml`, which the operator renders into the ConfigMap.
 
 ## Troubleshooting
 
