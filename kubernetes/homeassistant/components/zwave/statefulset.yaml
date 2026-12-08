@@ -19,6 +19,15 @@ spec:
       labels:
         app: zwave-js-ui
       annotations:
+        # Attach to IoT VLAN (bond4-nad-vlan3) alongside matter-server, so the
+        # dongle (10.101.3.82) is on the same L2 segment.
+        k8s.v1.cni.cncf.io/networks: |
+          [{
+            "name": "bond4-nad-vlan3",
+            "namespace": "default",
+            "mac": "10:01:02:00:30:0b",
+            "ips": ["10.101.3.6/24"]
+          }]
         enable.version-checker.io/zwave-js-ui: "true"
     spec:
       securityContext:
