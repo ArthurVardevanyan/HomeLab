@@ -2,7 +2,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: minio-unas-dc2
+  name: okd-configuration-microshift-dc2
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "1"
@@ -15,14 +15,14 @@ metadata:
     app.kubernetes.io/instance: argocd
 spec:
   destination:
-    namespace: minio
     server: https://microshift.dc2.vardevanyan.com:6443
   project: default
   source:
-    path: kubernetes/minio/overlays/microshift-dc2
+    path: okd/okd-configuration/overlays/microshift-dc2
     repoURL: https://git.arthurvardevanyan.com/ArthurVardevanyan/HomeLab
     targetRevision: HEAD
+    plugin:
+      name: argocd-vault-plugin-kustomize
   syncPolicy:
     syncOptions:
-      - CreateNamespace=true
       - ServerSideApply=true

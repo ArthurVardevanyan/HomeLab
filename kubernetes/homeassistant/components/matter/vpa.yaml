@@ -2,29 +2,29 @@
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 metadata:
-  name: unifi-webhook
-  namespace: external-dns
+  name: matter-server
+  namespace: homeassistant
   annotations:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
   labels:
-    app: unifi-webhook
+    app: matter-server
 spec:
   targetRef:
     apiVersion: apps/v1
-    kind: Deployment
-    name: unifi-webhook
+    kind: StatefulSet
+    name: matter-server
   updatePolicy:
     updateMode: "InPlaceOrRecreate"
   resourcePolicy:
     containerPolicies:
-      - containerName: unifi-webhook
+      - containerName: matter-server
         minAllowed:
           cpu: 5m
-          memory: 16Mi
+          memory: 32Mi
         maxAllowed:
-          cpu: 50m
-          memory: 128Mi
+          cpu: 500m
+          memory: 1Gi
         controlledResources:
           - cpu
           - memory
-        controlledValues: RequestsAndLimits
+        controlledValues: RequestsOnly # "RequestsAndLimits"

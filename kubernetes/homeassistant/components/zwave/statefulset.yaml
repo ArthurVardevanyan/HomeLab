@@ -1,0 +1,144 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zwave-js-ui
+  namespace: homeassistant
+  labels:
+    app: zwave-js-ui
+    app.kubernetes.io/instance: homeassistant
+spec:
+  replicas: 1
+  serviceName: zwave-js-ui
+  revisionHistoryLimit: 0
+  selector:
+    matchLabels:
+      app: zwave-js-ui
+  template:
+    metadata:
+      labels:
+        app: zwave-js-ui
+      annotations:
+        # Attach to IoT VLAN (bond4-nad-vlan3) alongside matter-server, so the
+        # dongle (10.101.3.82) is on the same L2 segment.
+        k8s.v1.cni.cncf.io/networks: |
+          [{
+            "name": "bond4-nad-vlan3",
+            "namespace": "default",
+            "mac": "10:01:02:00:30:0b",
+            "ips": ["10.101.3.6/24"]
+          }]
+        enable.version-checker.io/zwave-js-ui: "true"
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+      serviceAccountName: zwave-js-ui-sa
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      volumes:
+        - name: store
+          persistentVolumeClaim:
+            claimName: zwave-js-ui
+        - name: tmp
+          emptyDir:
+            sizeLimit: 50Mi
+        - name: settings
+          configMap:
+            name: zwave-js-ui-settings
+      containers:
+        - name: zwave-js-ui
+          # Pinned to a master build containing the KEY_LR_* env fix
+          # (zwave-js/zwave-js-ui#4936). Switch back to a tagged release
+          # (> 11.27.1) once one ships.
+          # renovate: datasource=docker depName=docker.io/zwavejs/zwave-js-ui
+          image: docker.io/zwavejs/zwave-js-ui:sha-ac57461@sha256:eb68081eed7f636c0597ab11089cda3f65dcf0e91b528b42408b78b2981cbfd6
+          securityContext:
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          env:
+            # Must be the FQDN: EgressFirewall dnsName rules only match flows
+            # to names the pod actually resolved, not the bare IP.
+            - name: ZWAVE_PORT
+              value: tcp://zwave.home.arthurvardevanyan.com:6638
+            - name: ZWAVE_EXTERNAL_SETTINGS
+              value: /config/settings.json
+            - name: ZWAVEJS_EXTERNAL_CONFIG
+              value: /usr/src/app/store/.config-db
+            - name: TZ
+              value: America/Detroit
+          envFrom:
+            - secretRef:
+                name: zwave-js-ui-keys
+          ports:
+            - containerPort: 8091
+              name: http
+              protocol: TCP
+            - containerPort: 3000
+              name: ws
+              protocol: TCP
+          resizePolicy:
+            - resourceName: cpu
+              restartPolicy: NotRequired
+            - resourceName: memory
+              restartPolicy: NotRequired
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 10m
+              memory: 128Mi
+          volumeMounts:
+            - name: store
+              mountPath: /usr/src/app/store
+            - name: tmp
+              mountPath: /tmp
+            - name: settings
+              mountPath: /config
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            timeoutSeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            initialDelaySeconds: 3
+            failureThreshold: 30
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          imagePullPolicy: IfNotPresent
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30
+      dnsPolicy: ClusterFirst
+      automountServiceAccountToken: false
+      schedulerName: default-scheduler
+      enableServiceLinks: false

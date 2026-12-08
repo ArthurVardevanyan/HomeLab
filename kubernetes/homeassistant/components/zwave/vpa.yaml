@@ -2,29 +2,29 @@
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 metadata:
-  name: external-dns-unifi
-  namespace: external-dns
+  name: zwave-js-ui
+  namespace: homeassistant
   annotations:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
   labels:
-    app: external-dns-unifi
+    app: zwave-js-ui
 spec:
   targetRef:
     apiVersion: apps/v1
-    kind: Deployment
-    name: external-dns-unifi
+    kind: StatefulSet
+    name: zwave-js-ui
   updatePolicy:
     updateMode: "InPlaceOrRecreate"
   resourcePolicy:
     containerPolicies:
-      - containerName: external-dns
+      - containerName: zwave-js-ui
         minAllowed:
           cpu: 5m
           memory: 16Mi
         maxAllowed:
-          cpu: 50m
+          cpu: 250m
           memory: 512Mi
         controlledResources:
           - cpu
           - memory
-        controlledValues: RequestsAndLimits
+        controlledValues: RequestsOnly # "RequestsAndLimits"
