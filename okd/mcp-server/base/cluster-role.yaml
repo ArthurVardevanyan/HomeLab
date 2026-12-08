@@ -1,0 +1,22 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mcp-server
+  labels:
+    app.kubernetes.io/name: openshift-mcp-server
+    app.kubernetes.io/instance: openshift-mcp-server
+    app.kubernetes.io/managed-by: kustomize
+rules:
+  # KCP workspace polling — required for the "kcp" toolset.
+  # The MCP server polls workspace changes in the background using the
+  # ServiceAccount token (passthrough mode: user tokens handle all API calls).
+  - apiGroups:
+      - workspaces.kcp.dev
+    resources:
+      - workspaces
+      - workspacenames
+    verbs:
+      - get
+      - list
+      - watch

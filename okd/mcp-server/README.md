@@ -15,6 +15,7 @@
     - [Authorization Server Metadata Rewrite](#authorization-server-metadata-rewrite)
     - [opencode.json](#opencodejson)
   - [High Availability](#high-availability)
+  - [RBAC Analysis](#rbac-analysis)
   - [Notes](#notes)
 
 ## Overview
@@ -216,6 +217,34 @@ per pod. True HA would require `extraArgs: [--stateless]` in the chart
 Until a stateless mode is implemented and tested, the server should
 remain a singleton with a single route and no HA.
 
+## RBAC Analysis
+
+### Passthrough Mode ServiceAccount Requirements
+
+The MCP server runs with `cluster_auth_mode = "passthrough"` and `require_oauth = true`,
+meaning **user OAuth tokens** handle all cluster API calls. The ServiceAccount token
+is only used for **background operations** that run without a user context.
+
+Analysis of the upstream [kubernetes-mcp-server](https://github.com/openshift/openshift-mcp-server)
+source code confirms the following:
+
+| Operation                          | RBAC Needed? | Notes                                                       |
+| ---------------------------------- | ------------ | ----------------------------------------------------------- |
+| Discovery (`/api`, `/apis`)        | **No**       | Public endpoints, no auth required                          |
+| SelfSubjectAccessReview pre-checks | **No**       | Any authenticated user can create SARs                      |
+| KCP workspace polling              | **Yes**      | `get`, `list`, `watch` on `workspaces` and `workspacenames` |
+
+All other background polling uses discovery endpoints that don't require RBAC,
+or SAR pre-checks which are per-user. The minimal `mcp-server` ClusterRole
+grants only the KCP workspace permissions needed by the enabled `kcp` toolset.
+
+### Previous Configuration
+
+Previously the `view` ClusterRole was bound via Helm's `rbac.extraClusterRoleBindings`
+value. This granted read access to **hundreds of resource types** cluster-wide —
+far beyond what the ServiceAccount actually needed. The Helm-rendered binding was
+replaced with a custom minimal role in `base/cluster-role.yaml`.
+
 ## Notes
 
 - Separate from the Lightspeed-operator managed `openshift-mcp-server` in
@@ -225,9 +254,8 @@ remain a singleton with a single route and no HA.
   caller's own Zitadel token, so users need their own RBAC bindings.
 - `require_oauth = true`: the route requires a valid Zitadel JWT whose
   audience is the `okd-mcp` client ID.
-- The ServiceAccount token is only used for in-cluster discovery (API URL and
-  CA cert). No ClusterRoleBinding is needed — user permissions govern all API
-  calls.
+- The ServiceAccount is bound to a minimal `mcp-server` ClusterRole granting
+  only KCP workspace permissions (see [RBAC Analysis](#rbac-analysis)).
 - Egress to Zitadel goes through the cluster ingress (`allow-zitadel-egress`).
 
 - Netedge probe tools (`probe_ping`, `probe_tcp`, `probe_http`, `probe_dns`,
