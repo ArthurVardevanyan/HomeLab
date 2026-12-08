@@ -86,6 +86,7 @@ models:
       # Draft-only INT4 lm_head (image patch_draft_lmhead_int4.py): ~+24% decode
       # on this model, acceptance unchanged. See README "INT4 draft head A/B".
       - "B70_DRAFT_LMHEAD_INT4=1"
+    unlisted: true
     ttl: 0
     sleepLevel: 0
 
@@ -194,6 +195,7 @@ models:
       - "B70_DRAFT_LMHEAD_INT4=1"
       - "B70_DRAFT_MTP_INT4=1"
       - "VLLM_CACHE_ROOT=/var/lib/vllm-cache/mtp-int4"
+    unlisted: true
     ttl: 0
     sleepLevel: 0
 
@@ -206,13 +208,17 @@ models:
   #    Tensor parallel across both GPUs, so it evicts every other model
   #    (including embed-spread's co-residents) when requested.
   #
-  #    Single-session context: 524,288 (2× the 35B's 262,144)
+  #    Single-session context: 262,144 (same as the 35B)
   #    Concurrent sessions: 8 (2× the 35B's 4)
-  #    KV pool: ~1M tokens (--kv-cache-memory-bytes is an estimate; check the
+  #    Per GPU: ~20 GiB weights + KV pool + the QSA indexer's fp32 logits
+  #    scratch (~max-num-batched-tokens × max-model-len/4 × 4 B); the 26 GiB
+  #    free per card overcommitted at 6.5 GiB KV / 524K / 8192 and spilled
+  #    into host RAM, so KV, ctx and batch were all shrunk.
+  #    KV pool: smaller than before (--kv-cache-memory-bytes is an estimate; check the
   #    "GPU KV cache size" log line on first load and adjust)
   # ==========================================
   qwen4-35b-a3b:
-    cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --trust-remote-code --tensor-parallel-size 2 --max-model-len 524288 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 8 --max-num-batched-tokens 8192 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 6979329546'
+    cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --trust-remote-code --tensor-parallel-size 2 --max-model-len 262144 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 8 --max-num-batched-tokens 4096 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 2684354560'
     env:
       - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
       - "ZE_AFFINITY_MASK=0,1"
