@@ -6,6 +6,13 @@ metadata:
 spec:
   reinvocationPolicy: Never
   failurePolicy: Fail
+  matchConditions:
+    - expression: >-
+        has(object.spec.template)
+        && has(object.spec.template.spec)
+        && has(object.spec.template.spec.initContainers)
+        && object.spec.template.spec.initContainers.size() > 0
+      name: has-init-containers
   matchConstraints:
     matchPolicy: Equivalent
     namespaceSelector: {}
