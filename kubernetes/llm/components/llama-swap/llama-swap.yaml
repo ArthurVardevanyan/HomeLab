@@ -219,6 +219,12 @@ models:
       # Image patch_vllm_worker_affinity.py narrows the mask to one GPU per
       # TP worker at spawn time (needs an image rebuilt with that patch).
       - "B70_WORKER_AFFINITY=1"
+      # The image-wide expandable_segments:True makes oneCCL 2022.1.2 treat
+      # device buffers as host pointers and segfault in libfabric
+      # (ofi_copy_iov_buf) on the first all-reduce. Disabled for this TP entry
+      # only; each GPU holds half the weights, unlike the single-GPU 35B where
+      # this fragmented allocations (see README "SYCL / Level Zero env").
+      - "PYTORCH_ALLOC_CONF=expandable_segments:False"
       # Dual B70s have no PCIe P2P. Above a small message size oneCCL's SYCL
       # collectives open peer device-memory IPC handles, which fails
       # (zeMemOpenIpcHandle) or segfaults in the libfabric staging path.

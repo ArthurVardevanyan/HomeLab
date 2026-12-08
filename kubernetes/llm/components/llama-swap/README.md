@@ -239,7 +239,11 @@ and restores `True` on exit — the image-wide default is never changed.
 **Do not** set `expandable_segments:False` globally or per-model: an earlier
 attempt at exactly that fragmented every weight allocation into ~20 MiB
 chunks and caused a Level Zero CAT error (device-lost crash) on the 35B MoE
-model at inference time.
+model at inference time. The one exception is `qwen4-35b-a3b` (TP=2): oneCCL
+2022.1.2 segfaults in libfabric on the first all-reduce when buffers come from
+the expandable-segments allocator, so that entry alone sets
+`PYTORCH_ALLOC_CONF=expandable_segments:False`. Watch it for device-lost
+errors at inference time.
 
 `SYCL_CACHE_PERSISTENT=0` — not enabled (causes hard crash at SYCL init,
 bisected: graph-only boots clean, cache-only fails).
