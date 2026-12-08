@@ -342,9 +342,8 @@ known gaps (position-4 acceptance tuning, long-running decay test,
 concurrency, etc.).
 
 > **Context limits.** `--max-model-len 229376` is the vLLM hard cap, chosen so
-> the KV pool (~473K tokens projected at 3.4 GiB/GPU) backs it with at least
-> 2.0x full-context concurrency; refine against the measured `XPU KV cache
-size` line after rollout. OpenCode's context cap is 229376 (input 196608 +
+> the KV pool (462,253 tokens measured at 3.4 GiB/GPU) backs it with 2.02x
+> full-context concurrency. OpenCode's context cap is 229376 (input 196608 +
 > output 32768), and Open WebUI's compaction threshold sits at 196608 so its
 > summarization sub-request still fits under the cap. See
 > [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)

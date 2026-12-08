@@ -209,16 +209,16 @@ models:
   #    (including embed-spread's co-residents) when requested.
   #
   #    Single-session context: 229,376 (224K) — chosen so the KV pool gives
-  #    at least 2.0x full-context concurrency (pool ~473K tokens at 3.4 GiB)
+  #    at least 2.0x full-context concurrency (pool 462,253 tokens at 3.4 GiB)
   #    Concurrent sessions: 8 (2× the 35B's 4)
   #    Per GPU: ~20 GiB weights + KV pool + the QSA indexer's fp32 logits
   #    scratch; the original 6.5 GiB KV / 524K / 8192 overcommit spilled
   #    into host RAM, so KV, ctx and batch were all shrunk.
   #    KV pool: --kv-cache-memory-bytes skips memory profiling, so 3.4 GiB
-  #    (was 2.5 GiB = 348,328 tokens, 1.33x concurrency at 262K) is manual;
+  #    (was 2.5 GiB = 348,328 tokens) is manual; measured at 3.4 GiB:
+  #    462,253 tokens, 2.02x concurrency at 229,376;
   #    ~29.7 GiB was free per GPU at KV allocation on the last load. Refine
-  #    max-model-len against the real "XPU KV cache size" log line after
-  #    rollout (224K is projected, not measured).
+  #    max-model-len only if KV memory changes.
   # ==========================================
   qwen4-35b-a3b:
     cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --trust-remote-code --tensor-parallel-size 2 --max-model-len 229376 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 8 --max-num-batched-tokens 4096 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 3650722202'

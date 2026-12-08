@@ -163,16 +163,19 @@ spec:
             # backend already configured; file_context uses the pgvector RAG;
             # vision enables image analysis; code_interpreter gives the
             # Python sandbox (no-op unless Open Terminal is connected).
+            # defaultFeatureIds turns web search / code interpreter on in every
+            # new chat (native mode only injects search_web/fetch_url when the
+            # capability AND the default feature are both set).
             - name: DEFAULT_MODEL_METADATA
-              value: '{"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}}'
+              value: '{"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true},"defaultFeatureIds":["web_search","code_interpreter"]}'
             # Per-model capability overrides (takes precedence over DEFAULT_MODEL_METADATA).
             # Explicitly enables web_search, vision, file_context, and code_interpreter
             # for the listed chat models so settings persist across ENABLE_PERSISTENT_CONFIG=false.
             - name: MODEL_CONFIGS
               value: '{"qwen4-35b-a3b":{"name":"Qwen 4 35B-A3B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.8-flash-next":{"name":"Qwen 3.8 Flash Next","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}}}'
             # Model display/priority order in the Open WebUI UI. The qwen3
-            # models are unlisted in litellm (hidden from /v1/models), so
-            # only the listed models belong here.
+            # models are commented out in litellm, so only the remaining
+            # models belong here.
             - name: DEFAULT_MODEL_ORDER
               value: "qwen4-35b-a3b,qwen3.8-flash-next"
             # The AnyIO default of 40 causes app-wide freezes under load.
