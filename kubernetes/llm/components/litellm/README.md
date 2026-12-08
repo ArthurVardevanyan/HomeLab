@@ -11,14 +11,15 @@ routing with GPU affinity via a custom `llama_swap_affinity` plugin.
   - [Configuration](#configuration)
     - [`litellm.yaml`](#litellmyaml)
     - [Public model aliases](#public-model-aliases)
+    - [API keys and per-key model allowlists](#api-keys-and-per-key-model-allowlists)
     - [Pricing model](#pricing-model)
       - [Recomputing costs](#recomputing-costs)
     - [Router settings](#router-settings)
     - [Response \& cache](#response--cache)
-  - [GPU affinity plugin](#gpu-affinity-plugin)
-    - [Session recency protection](#session-recency-protection)
-    - [vLLM load balancing](#vllm-load-balancing-option-c--implemented)
-    - [KV cache efficiency](#kv-cache-efficiency)
+    - [GPU affinity plugin](#gpu-affinity-plugin)
+      - [Session recency protection](#session-recency-protection)
+      - [vLLM load balancing (Option C — implemented)](#vllm-load-balancing-option-c--implemented)
+      - [KV cache efficiency](#kv-cache-efficiency)
   - [Deployment](#deployment)
   - [OIDC / SSO](#oidc--sso)
   - [Metrics](#metrics)
@@ -62,19 +63,56 @@ and cost-tracking settings.
 
 ### Public model aliases
 
-Four model names are exposed to clients: three with two deployments (one per GPU) for load-aware routing, and one spread model using both GPUs.
+The local chat surface is `qwen4-35b-a3b` (vLLM FP8, TP=2 on both GPUs) plus
+the Lightspeed agentic alias; the qwen3 entries are commented out because
+requesting one makes llama-swap evict qwen4 and load the old single-GPU models.
 
-| Public alias             | GPU 0 deployment  | GPU 1 deployment  | Input cost/token | Output cost/token |
-| ------------------------ | ----------------- | ----------------- | ---------------- | ----------------- |
-| `qwen3.6-35b-a3b`        | `openai/35b-gpu0` | `openai/35b-gpu1` | 1.3e-8           | 1.3e-8            |
-| `qwen3.8-27b`            | `openai/27b-gpu1` | `openai/27b-gpu0` | 1.3e-8           | 1.3e-8            |
-| `qwen3-embedding-spread` | —                 | —                 | 1e-9             | 1e-9              |
-| `qwen3-embedding-0.6b`   | — (CPU)           | — (CPU)           | 1e-9             | 1e-9              |
+| Public alias                        | Backend                   | Notes                                         |
+| ----------------------------------- | ------------------------- | --------------------------------------------- |
+| `qwen4-35b-a3b`                     | `openai/qwen4-35b-a3b`    | Default for Open WebUI, pr-agent and opencode |
+| `qwen4-35b-a3b-agentic`             | `openai/qwen4-35b-a3b`    | Lightspeed runs; `strip_agentic_params` hook  |
+| `qwen3.8-flash-next`                | external endpoint (Vault) | Not local llama-swap                          |
+| `qwen3-embedding-0.6b`              | `openai/embed-spread`     | RAG embeddings                                |
+| `claude-sonnet-5` / `claude-opus-5` | Anthropic proxy           | External                                      |
 
-All deployments point to `http://llama-swap-svc.llm.svc.cluster.local.:8080/v1`
+Commented out: `qwen3.6-35b-a3b`, `qwen3.6-35b-a3b-agentic`, `qwen3.8-27b`
+(their `unlisted: true` entries became fully commented entries on 2026-12-08 —
+`unlisted` alone still allowed clients to trigger the qwen4 eviction).
+
+All local deployments point to `http://llama-swap-svc.llm.svc.cluster.local.:8080/v1`
 with `api_key: "dummy"`. Cost tracking is enabled via `SPEND_TRACKING: "true"`
 and `store_prompts_in_spend_logs: true` — token usage is stored in the CNPG
 PostgreSQL database.
+
+### API keys and per-key model allowlists
+
+LiteLLM virtual keys each carry a **model allowlist stored in LiteLLM's
+database — not in git**. Changing `model_name` in `litellm.yaml` does not
+update them; clients whose key lacks the model get
+`403 ... model ... is not available for this API key`.
+
+Current allowlists (updated 2026-12-08):
+
+| Key        | Secret                                                         | Allowed models                           |
+| ---------- | -------------------------------------------------------------- | ---------------------------------------- |
+| Lightspeed | `openshift-lightspeed/lightspeed-llm-credentials` (`apitoken`) | `qwen4-35b-a3b`, `qwen4-35b-a3b-agentic` |
+| `pr-agent` | `pr-agent/pr-agent-secret` (`openai_api_key`)                  | `qwen4-35b-a3b`                          |
+
+To update after a model switch, run from inside the litellm pod with the
+master key (`litellm-config/LITELLM_MASTER_KEY`):
+
+```bash
+curl -X POST http://127.0.0.1:4000/key/update \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H "Content-Type: application/json" \
+  -d '{"key": "<apitoken>", "models": ["qwen4-35b-a3b", "qwen4-35b-a3b-agentic"]}'
+```
+
+Incident 2026-12-08: a pr-agent `improve` run on PR #881 failed with
+`APIError: The requested model 'qwen4-35b-a3b' is not available for this API
+key` because the key allowlist still listed `qwen3.6-35b-a3b` after the model
+switch. Two older unnamed keys still allow the nonexistent
+`qwen3-embedding-4b` (leftover from the old embedding setup; harmless until
+something authenticates with them).
 
 ### Pricing model
 

@@ -33,6 +33,7 @@ llama-server (llama.cpp SYCL).
     - [Per-GPU VRAM (static at load)](#per-gpu-vram-static-at-load)
     - [Host RAM](#host-ram)
     - [Summary](#summary)
+  - [PCIe topology and bandwidth (gpu-1)](#pcie-topology-and-bandwidth-gpu-1)
   - [CPU KV Offloading (27b-gpu0/35b-gpu1)](#cpu-kv-offloading-27b-gpu035b-gpu1)
   - [GPU Backend: SYCL (not Vulkan)](#gpu-backend-sycl-not-vulkan)
     - [Image tag](#image-tag)
@@ -605,17 +606,25 @@ SYCL runtime buffers.
 VRAM usage is fixed at load and does not grow with session activity. The total
 includes weights, KV cache, and vLLM engine overhead:
 
-| Model               | Weights   | KV cache (fp8) | Headroom  |
-| ------------------- | --------- | -------------- | --------- |
-| 35B-A3B (256K)      | ~23.4 GiB | ~4.8 GiB       | ~3.8 GiB  |
-| 27B (190K)          | ~18.2 GiB | ~2.9 GiB       | ~9.8 GiB  |
-| embed-spread (120K) | ~0.4 GiB  | ~0.5 GiB       | ~31.1 GiB |
+| Model                | Weights     | KV cache (fp8)               | Headroom     |
+| -------------------- | ----------- | ---------------------------- | ------------ |
+| qwen4-35b-a3b (TP=2) | ~28 GiB/GPU | ~1.7 GiB/GPU (3.4 GiB total) | ~0.3–0.9 GiB |
+| 35B-A3B (256K)       | ~23.4 GiB   | ~4.8 GiB                     | ~3.8 GiB     |
+| 27B (190K)           | ~18.2 GiB   | ~2.9 GiB                     | ~9.8 GiB     |
+| embed-spread (120K)  | ~0.4 GiB    | ~0.5 GiB                     | ~31.1 GiB    |
 
-> Figures are approximate and predate the `--gpu-memory-utilization 0.93`
-> tuning pass; the ratios (weights dominate, KV cache is small relative to
-> weights on both hybrid GDN models) still hold. Query
-> `vllm:cache_config_info` on the model's proxied `/metrics` endpoint for
-> exact live `kv_cache_size_tokens` and `kv_cache_max_concurrency`.
+> qwen4 row measured 2026-12-08 via `xpu-smi` (32.3/32.6 GiB on GPU0,
+> 31.8/32.6 GiB on GPU1): it runs nearly VRAM-full by design
+> (`--kv-cache-memory-bytes` skips profiling). The ~300–900 MiB headroom is
+> enough for MTP scratch and normal prefills, but a fragmentation or
+> long-prefill event could OOM — the lever then is lowering `--max-model-len`
+> or the KV reservation, not adding memory.
+>
+> Figures for the other rows are approximate and predate the
+> `--gpu-memory-utilization 0.93` tuning pass; the ratios (weights dominate,
+> KV cache is small relative to weights on both hybrid GDN models) still
+> hold. Query `vllm:cache_config_info` on the model's proxied `/metrics`
+> endpoint for exact live `kv_cache_size_tokens` and `kv_cache_max_concurrency`.
 
 VRAM headroom accounts for SYCL runtime (~1–2 GB) and vLLM engine overhead
 (tokenizer, scheduler, KV cache manager). If the pod OOMs on model load or
@@ -630,6 +639,19 @@ pushes VRAM over 32 GB, reduce `--gpu-memory-utilization`, `--max-num-batched-to
 | KV offload buffer (pinned host RAM, hidden models only) | ~4–8 GiB   | 35b-gpu1: 4 GiB, 27b-gpu0: 8 GiB (one instance only under current matrix)                     |
 | Freed on unload                                         | yes        | When the child process is killed (model swap), all anonymous memory is returned to the cgroup |
 
+Measured 2026-12-08 for qwen4-35b-a3b (TP=2) idle: pod cgroup 31 GiB =
+**14.2 GiB anon** (2× `VLLM::Worker_TP` 4.6 GiB each, EngineCore 1.8 GiB,
+vLLM frontend 1.8 GiB, llama-server 0.85 GiB, llama-swap 0.2 GiB) +
+**16.6 GiB file cache** (reclaimable page cache from reading the 56 GiB
+checkpoint) + 0.13 GiB slab. The anon figure matches process RSS exactly —
+no hidden SYCL/driver host allocation, and the engram table
+(`cpu_offload=True` in config) is not resident in host RAM.
+
+> **Reading node memory:** the OCP console shows `MemTotal − MemAvailable`
+> (58 GiB on gpu-1 at the time of measurement), while `kubectl top node`
+> shows the working set (21.7 GiB). The gap is mostly reclaimable page cache;
+> real headroom is `MemAvailable` (~20 GiB), not the console figure.
+
 ### Summary
 
 - VRAM: static ~22–24 GiB per GPU for chat models at load. No spillover.
@@ -638,6 +660,39 @@ pushes VRAM over 32 GB, reduce `--gpu-memory-utilization`, `--max-num-batched-to
     35B: 4 GiB per instance, retained while running. Under the current matrix
     only one of these hidden models is resident at a time → ~8 GiB (27B) or
     ~4 GiB (35B) pinned (12 GiB upper bound on the ~76 GiB gpu-1 node).
+
+## PCIe topology and bandwidth (gpu-1)
+
+Measured 2026-12-08 while qwen4-35b-a3b (TP=2) was running. Both Arc Pro B70
+cards sit behind Intel PCIe switches (8086:e2ff upstream / e2f0 downstream
+ports), and the two cards are **not symmetric**:
+
+| GPU | PCI path     | Negotiated link    | Measured H2D / D2H | CPU root port                         |
+| --- | ------------ | ------------------ | ------------------ | ------------------------------------- |
+| 0   | 0000:06:00.0 | Gen3 x4 (8 GT/s)   | 3.3 / 3.6 GB/s     | 00:01.2 — cap Gen4 x8, **downgraded** |
+| 1   | 0000:2d:00.0 | Gen4 x16 (16 GT/s) | 28.0 / 28.4 GB/s   | 00:03.1 — cap Gen4 x16, full speed    |
+
+Method: 10× 64 MiB pinned fp16 `copy_` via torch inside the llama-swap pod
+(`xpu:0` / `xpu:1`), cross-checked against the kernel's dmesg bandwidth lines
+("limited by 8.0 GT/s PCIe x4 link" for the GPU0 chain since boot).
+
+> **Do not trust `lspci`/sysfs link state on this box through the switch.**
+> The GPUs and switch downstream ports report `2.5 GT/s x1` even in their
+> _capability_ registers — impossible for a Gen5 x16 card that moves 28 GB/s.
+> Use dmesg bandwidth lines and real copy benchmarks instead.
+
+**Impact on TP=2:** all-reduces cross host memory (no P2P; hence
+`CCL_TOPO_P2P_ACCESS=0`) and are bound by the slow link. At the current config
+this is _not_ the bottleneck: decode moves ~320 KB/token (hidden 2048 × 40
+layers × 2 all-reduces × 2 B) ≈ 0.1 ms of link time against ~100 ms of
+compute; a 4096-token prefill chunk moves ~1.3 GB ≈ 0.4 s of link time. It
+would matter if `--max-num-batched-tokens` grew well past 4096 or under
+sustained heavy batching.
+
+**Fix (planned):** swap in a board where both slots run x8 — GPU0's chain is
+capped at Gen4 x8 (~15.7 GB/s) by its root port, so expect ~4x on that path
+and a shrunken (not eliminated) asymmetry. Re-run the benchmark above after
+the swap to confirm.
 
 ## CPU KV Offloading (27b-gpu0/35b-gpu1)
 
