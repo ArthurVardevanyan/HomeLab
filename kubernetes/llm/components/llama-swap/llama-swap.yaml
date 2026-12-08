@@ -216,6 +216,9 @@ models:
     env:
       - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
       - "ZE_AFFINITY_MASK=0,1"
+      # Image patch_vllm_worker_affinity.py narrows the mask to one GPU per
+      # TP worker at spawn time (needs an image rebuilt with that patch).
+      - "B70_WORKER_AFFINITY=1"
       # Dual B70s have no PCIe P2P. Above a small message size oneCCL's SYCL
       # collectives open peer device-memory IPC handles, which fails
       # (zeMemOpenIpcHandle) or segfaults in the libfabric staging path.
