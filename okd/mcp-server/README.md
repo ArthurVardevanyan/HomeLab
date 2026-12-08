@@ -225,8 +225,9 @@ remain a singleton with a single route and no HA.
   caller's own Zitadel token, so users need their own RBAC bindings.
 - `require_oauth = true`: the route requires a valid Zitadel JWT whose
   audience is the `okd-mcp` client ID.
-- The ServiceAccount `view` binding is only used for the server's own
-  in-cluster access, not for user requests.
+- The ServiceAccount token is only used for in-cluster discovery (API URL and
+  CA cert). No ClusterRoleBinding is needed — user permissions govern all API
+  calls.
 - Egress to Zitadel goes through the cluster ingress (`allow-zitadel-egress`).
 
 - Netedge probe tools (`probe_ping`, `probe_tcp`, `probe_http`, `probe_dns`,
