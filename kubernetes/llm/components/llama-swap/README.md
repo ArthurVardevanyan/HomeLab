@@ -59,7 +59,7 @@ spillover.
 
 | Model id                | Backend   | Model                                          | Context |
 | ----------------------- | --------- | ---------------------------------------------- | ------- |
-| `qwen4-35b-a3b`         | vLLM      | Qwen4-35B-A3B (MoE, FP8, both GPUs)            | 524K    |
+| `qwen4-35b-a3b`         | vLLM      | Qwen4-35B-A3B (MoE, FP8, both GPUs)            | 224K    |
 | `35b-gpu0` / `35b-gpu1` | vLLM      | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision)  | 256K    |
 | `27b-gpu0` / `27b-gpu1` | vLLM      | Qwen3.8-27B (dense, GPTQ-Int4, with vision)    | 131K    |
 | `embed-spread`          | llama.cpp | Qwen3-Embedding-0.6B (Q8_0 GGUF)               | 120K    |

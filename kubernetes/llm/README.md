@@ -306,15 +306,15 @@ multi-select, default `All`).
 
 Chat models run on vLLM XPU with MTP (Multi-Token Prediction) speculative
 decoding. The **default model is now Qwen4-35B-A3B** (FP8, TP=2 on both GPUs)
-with **vLLM --max-model-len 524K, working context 393K**.
+with **vLLM --max-model-len 229376 (224K)**.
 The 35B-A3B MoE runs at ~55–72 tok/s, the 27B at ~40–44 tok/s. Qwen4 has not
 been benchmarked on XPU yet.
 
-| Model         | Backend       | Context             | Decode       |
-| ------------- | ------------- | ------------------- | ------------ |
-| qwen4-35b-a3b | vLLM FP8 TP=2 | 524K (393K working) | not measured |
-| 35b-gpu0      | vLLM GPTQ     | 256K                | ~55–72 tok/s |
-| 27b-gpu1      | vLLM GPTQ     | 168K                | ~40–44 tok/s |
+| Model         | Backend       | Context | Decode       |
+| ------------- | ------------- | ------- | ------------ |
+| qwen4-35b-a3b | vLLM FP8 TP=2 | 224K    | not measured |
+| 35b-gpu0      | vLLM GPTQ     | 256K    | ~55–72 tok/s |
+| 27b-gpu1      | vLLM GPTQ     | 168K    | ~40–44 tok/s |
 
 **Qwen4 thinking modes.** Qwen4 has no Jinja chat template; vLLM's `qwen4`
 renderer calls the checkpoint's native encoder. Thinking is on by default
@@ -341,15 +341,13 @@ for the full session-level breakdown, MTP acceptance-rate analysis, and
 known gaps (position-4 acceptance tuning, long-running decay test,
 concurrency, etc.).
 
-> **Working context vs vLLM limit.** The `--max-model-len 524288` is the
-> server-side hard cap. The _working context_ is **393216** (midpoint of
-> 256K and 512K), chosen to stay well below the RULER/MRCR accuracy cliff
-> for models with this architecture at 512K+ tokens — multi-fact recall
-> drops from ~93 to ~26 on 8-needle MRCR past 512K. OpenCode compacts at
-> 360448, Open WebUI's threshold sits at 458752 as a backstop for UI-only
-> chats, and OpenCode's context cap is 393216. The ~65K gap between Open
-> WebUI threshold and the 524K server cap accommodates summarization requests.
-> See [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
+> **Context limits.** `--max-model-len 229376` is the vLLM hard cap, chosen so
+> the KV pool (~473K tokens projected at 3.4 GiB/GPU) backs it with at least
+> 2.0x full-context concurrency; refine against the measured `XPU KV cache
+size` line after rollout. OpenCode's context cap is 229376 (input 196608 +
+> output 32768), and Open WebUI's compaction threshold sits at 196608 so its
+> summarization sub-request still fits under the cap. See
+> [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
 > for the full config.
 >
 > **Sleep mode disabled.** With the matrix commented out, all models remain
