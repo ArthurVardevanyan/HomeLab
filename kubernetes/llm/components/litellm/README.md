@@ -11,7 +11,7 @@ routing with GPU affinity via a custom `llama_swap_affinity` plugin.
   - [Configuration](#configuration)
     - [`litellm.yaml`](#litellmyaml)
     - [Public model aliases](#public-model-aliases)
-    - [API keys and per-key model allowlists](#api-keys-and-per-key-model-allowlists)
+    - [API keys, teams, and model allowlists](#api-keys-teams-and-model-allowlists)
     - [Pricing model](#pricing-model)
       - [Recomputing costs](#recomputing-costs)
     - [Router settings](#router-settings)
@@ -84,35 +84,66 @@ with `api_key: "dummy"`. Cost tracking is enabled via `SPEND_TRACKING: "true"`
 and `store_prompts_in_spend_logs: true` — token usage is stored in the CNPG
 PostgreSQL database.
 
-### API keys and per-key model allowlists
+### API keys, teams, and model allowlists
 
 LiteLLM virtual keys each carry a **model allowlist stored in LiteLLM's
 database — not in git**. Changing `model_name` in `litellm.yaml` does not
 update them; clients whose key lacks the model get
 `403 ... model ... is not available for this API key`.
 
-Current allowlists (updated 2026-12-08):
+**Keys attached to a team are checked against BOTH allowlists** — LiteLLM
+intersects the key's `models` with the team's `models`, and a request is
+denied (`403`, `type: team_model_access_denied`) if either layer lacks the
+model. When switching models you must update **both** the key and its team;
+updating only the key still 403s (this is exactly what happened on
+2026-12-09, see the incident note below).
 
-| Key        | Secret                                                         | Allowed models                           |
-| ---------- | -------------------------------------------------------------- | ---------------------------------------- |
-| Lightspeed | `openshift-lightspeed/lightspeed-llm-credentials` (`apitoken`) | `qwen4-35b-a3b`, `qwen4-35b-a3b-agentic` |
-| `pr-agent` | `pr-agent/pr-agent-secret` (`openai_api_key`)                  | `qwen4-35b-a3b`                          |
+Current consumers (updated 2026-12-09):
+
+| Consumer             | Key alias    | Secret (delivery)                                                                        | Team         | Allowed models                                                                                    |
+| -------------------- | ------------ | ---------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
+| OpenShift Lightspeed | `lightspeed` | `openshift-lightspeed/lightspeed-llm-credentials` (`apitoken`)                           | `lightspeed` | `qwen4-35b-a3b`, `qwen4-35b-a3b-agentic`                                                          |
+| pr-agent             | `pr-agent`   | `pr-agent/pr-agent-secret` (`openai_api_key`)                                            | `pr-agent`   | `qwen4-35b-a3b`                                                                                   |
+| Open WebUI           | `open-webui` | `llm/open-webui-config` (`LITELLM_API_KEY`, from Vault `homelab/llm/litellm/open-webui`) | `open-webui` | `claude-sonnet-5`, `claude-opus-5`, `qwen4-35b-a3b`, `qwen3.8-flash-next`, `qwen3-embedding-0.6b` |
+
+Open WebUI used to authenticate with the LiteLLM **master key** (it was the
+gateway's largest consumer by volume); on 2026-12-09 it was migrated to the
+dedicated virtual key above so a web-facing compromise can no longer expose
+full gateway admin. The master key remains for the admin UI and runbook
+operations only.
 
 To update after a model switch, run from inside the litellm pod with the
-master key (`litellm-config/LITELLM_MASTER_KEY`):
+master key (`litellm-config/LITELLM_MASTER_KEY`) — update the key AND its
+team:
 
 ```bash
+# 1. key allowlist (+ alias) — plaintext key comes from the consumer's Secret
 curl -X POST http://127.0.0.1:4000/key/update \
   -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H "Content-Type: application/json" \
-  -d '{"key": "<apitoken>", "models": ["qwen4-35b-a3b", "qwen4-35b-a3b-agentic"]}'
+  -d '{"key": "<apitoken>", "key_alias": "<alias>", "models": ["qwen4-35b-a3b", "qwen4-35b-a3b-agentic"]}'
+
+# 2. team allowlist — team_id from GET /team/list
+curl -X POST http://127.0.0.1:4000/team/update \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H "Content-Type: application/json" \
+  -d '{"team_id": "<team_id>", "models": ["qwen4-35b-a3b", "qwen4-35b-a3b-agentic"]}'
+
+# 3. verify both layers
+curl "http://127.0.0.1:4000/key/info?key=<apitoken>" -H "Authorization: Bearer $LITELLM_MASTER_KEY"
+curl "http://127.0.0.1:4000/team/info?team_id=<team_id>" -H "Authorization: Bearer $LITELLM_MASTER_KEY"
 ```
 
-Incident 2026-12-08: a pr-agent `improve` run on PR #881 failed with
+Key values themselves never rotate during a model switch — only the DB-side
+allowlists change, so consumers' Secrets stay untouched.
+
+Incident 2026-12-08/09: pr-agent review runs failed with
 `APIError: The requested model 'qwen4-35b-a3b' is not available for this API
-key` because the key allowlist still listed `qwen3.6-35b-a3b` after the model
-switch. Two older unnamed keys still allow the nonexistent
-`qwen3-embedding-4b` (leftover from the old embedding setup; harmless until
-something authenticates with them).
+key`. First pass (2026-12-08) updated the **key** allowlist but missed the
+**team** allowlist — team `pr-agent` still listed `qwen3.6-35b-a3b`, so
+requests kept failing with `team_model_access_denied` until 2026-12-09. The
+runbook above now covers both layers. The two older unnamed keys that allowed
+the nonexistent `qwen3-embedding-4b` have since been deleted (they remain in
+`LiteLLM_DeletedVerificationToken` for audit only and can no longer
+authenticate).
 
 ### Pricing model
 
