@@ -40,25 +40,47 @@ The deployment (`components/open-webui/deployment.yaml`) includes:
 
 OpenWebUI strips certain headers from incoming requests when forwarding to
 upstream LLM backends (LiteLLM, Ollama, etc.). Our fork patches three files to
-forward two headers that were previously dropped:
+forward headers that were previously dropped:
 
-| Header            | Purpose                   | Forwarded To         |
-| ----------------- | ------------------------- | -------------------- |
-| `X-Session-ID`    | Session/activity tracking | LiteLLM → llama-swap |
-| `X-Forwarded-For` | Real client IP tracking   | LiteLLM → llama-swap |
+| Header            | Purpose                   | Forwarded To                                   | Patched In                                                 |
+| ----------------- | ------------------------- | ---------------------------------------------- | ---------------------------------------------------------- |
+| `X-Session-ID`    | Session/activity tracking | LiteLLM → llama-swap                           | `routers/openai.py` (all OpenAI-compatible calls)          |
+| `X-Forwarded-For` | Real client IP tracking   | LiteLLM → llama-swap, MCP/OpenAPI tool servers | `routers/openai.py`, `routers/ollama.py`, `utils/tools.py` |
 
-Both are forwarded in `routers/openai.py`, `routers/ollama.py`, and
-`utils/tools.py` using the same pattern as the existing `X-Session-ID` forwarding.
+Implementation (kept intentionally minimal so upstream rebases stay cheap —
+see `Dockerfile.slim` in the fork):
 
-These patches are submitted upstream:
+- `routers/openai.py`: a thin wrapper around upstream `get_headers_and_cookies`
+  that delegates to the real implementation and then adds the two client
+  headers. Upstream changes to the header builder can no longer break the fork.
+- `routers/ollama.py` / `utils/tools.py`: small inline blocks in the request
+  and header-builder functions.
+
+The fork also adds automatic retry (3 attempts, exponential backoff capped at
+5s) for transient upstream failures on the OpenAI-compatible, Ollama, and tool
+server paths: HTTP 429, and HTTP 500 with LiteLLM's `No deployments left after
+routing-plugin filtering` error. Upstream only passes `Retry-After` through to
+the client; it does not retry.
+
+These patches are submitted upstream (still open as of v0.14.0):
 
 - **X-Session-ID**: [Discussion #28931](https://github.com/open-webui/open-webui/discussions/28931) (converted from Issue #28927)
 - **X-Forwarded-For**: [Discussion #28960](https://github.com/open-webui/open-webui/discussions/28960) (Issue [#28959](https://github.com/open-webui/open-webui/issues/28959))
+
+Note: upstream's `{{USER_IP}}` / `{{X_FORWARDED_FOR}}` custom-header
+placeholders (#33833) resolve to the direct peer IP (the router pod), not the
+real client behind the Route, so they are not a substitute for the raw
+`X-Forwarded-For` passthrough.
 
 Without these patches, OpenWebUI acts as a header black hole for API clients
 (e.g. OpenCode, curl) that rely on header propagation through proxies.
 The patches follow the existing pattern of forwarding `X-Session-ID` and
 `X-OpenWebUI-*` headers when `ENABLE_FORWARD_USER_INFO_HEADERS` is set.
+
+The image is built from the fork with `Dockerfile.slim`: it starts `FROM` the
+pinned official image and `COPY`s the three patched files over it (no full
+rebuild). The 429-retry patch for embeddings that existed in the v0.13.x era
+was dropped — it was merged upstream in v0.14.0.
 
 ## OIDC / SSO
 
