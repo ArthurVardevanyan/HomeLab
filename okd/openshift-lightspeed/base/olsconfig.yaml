@@ -15,6 +15,12 @@ spec:
           name: lightspeed-llm-credentials
         models:
           - name: qwen4-35b-a3b
+            # The vLLM backend serves this model with --max-model-len 229376
+            # (kubernetes/llm/components/llama-swap/llama-swap.yaml). Without
+            # this, OLS budgets against its 128k default and long tool-heavy
+            # chats abort with "Tool results exceeded the remaining token
+            # budget" (README issue 13). Keep in lockstep with --max-model-len.
+            contextWindowSize: 229376
             parameters:
               toolBudgetRatio: 0.5
         name: openai
