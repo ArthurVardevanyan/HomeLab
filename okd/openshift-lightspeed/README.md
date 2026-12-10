@@ -33,6 +33,7 @@
     - [10. `disable_auth` patch lost on reconcile (fixed)](#10-disable_auth-patch-lost-on-reconcile-fixed)
     - [11. MCP tools filtered (open, not analyzed)](#11-mcp-tools-filtered-open-not-analyzed)
     - [12. Chat tool result fails the safety inspection (workaround)](#12-chat-tool-result-fails-the-safety-inspection-workaround)
+    - [13. Chat aborts: "Tool results exceeded the remaining token budget" (fixed)](#13-chat-aborts-tool-results-exceeded-the-remaining-token-budget-fixed)
   - [Troubleshooting](#troubleshooting)
     - [Console shows "Loading logs..." forever for an AgenticRun](#console-shows-loading-logs-forever-for-an-agenticrun)
     - [`ValueError: Invalid user ID`](#valueerror-invalid-user-id)
@@ -256,6 +257,7 @@ Findings from bringing up agentic runs on OKD 5.0 (tech preview). Each entry say
 | 10  | `disable_auth` patch lost on OLS operator reconcile | Fixed              | `okd/okd-configuration` uid claim mapping (see [OIDC Auth Fix](#oidc-auth-fix)) |
 | 11  | MCP tools `helm_install` and `pods_run` filtered    | Open, not analyzed | None                                                                            |
 | 12  | Chat tool result fails the safety inspection        | Workaround         | `base/olsconfig.yaml` (`guardrails.toolResultInspection.enabled: false`)        |
+| 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 229376`)                             |
 
 ### 1. Missing `lightspeed-agent` RBAC (fixed)
 
@@ -375,6 +377,22 @@ The sandbox logs `Filtered MCP tool server=openshift tool=helm_install ... reaso
 ### 12. Chat tool result fails the safety inspection (workaround)
 
 See [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail-disabled). Symptom: a chat query that triggers an MCP tool ends with "Lightspeed stopped the operation because a tool result failed the safety inspection." The classifier's structured output request (`response_format: json_schema`, plain `qwen4-35b-a3b`) fails on vLLM, so every tool result is rejected. Workaround: `spec.ols.guardrails.toolResultInspection.enabled: false` in `base/olsconfig.yaml`, which the operator renders into the ConfigMap.
+
+### 13. Chat aborts: "Tool results exceeded the remaining token budget" (fixed)
+
+Symptom: a multi-round chat query ends with "Tool results exceeded the remaining token budget. Please ask a more specific question." The app server logs show the tool loop running out of budget: `outcome=tool_result_budget_exceeded ... tool_remaining=4/64000 tools_exec_budget=0`.
+
+Root cause: OLS budgets tool results at `toolBudgetRatio × contextWindowSize`. The model entry set `toolBudgetRatio: 0.5` but not `contextWindowSize`, so OLS used its 128k default and capped tool results at 64,000 tokens. The backend serves far more: vLLM runs `qwen4-35b-a3b` with `--max-model-len 229376` (see `kubernetes/llm/components/llama-swap/llama-swap.yaml`). A query accumulating ~57K tokens of tool results across 18 rounds exhausted the 64K budget and OLS aborted the turn.
+
+Fix: `contextWindowSize: 229376` on the model in `base/olsconfig.yaml`, matching the backend's `--max-model-len`. The tool budget rises to 0.5 × 229,376 = 114,688 tokens. `toolBudgetRatio` is already at its CRD maximum (0.5), so `contextWindowSize` is the only lever. Keep the two in lockstep: if the vLLM `--max-model-len` changes, update `contextWindowSize` too (higher risks `ContextWindowExceededError` from vLLM; lower needlessly truncates turns).
+
+Verify: after sync, run a query that previously failed and check the app server logs:
+
+```bash
+kubectl logs -l app.kubernetes.io/name=lightspeed-service-api -n openshift-lightspeed --tail=200 | grep "Token budget"
+```
+
+The budget line should read `.../<new total>` (e.g. `total_used=.../229376`) and no `tool_result_budget_exceeded` outcome should appear.
 
 ## Troubleshooting
 
