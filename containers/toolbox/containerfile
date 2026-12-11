@@ -3,7 +3,7 @@
 FROM quay.io/projectquay/clair-action:v0.0.16@sha256:a4f36fc822dd6ae9ea4031fb5cfe642c39f37ddf46043b70433c95d27e5959eb AS clair
 
 # renovate: datasource=docker depName=node
-FROM node:26.14.0-trixie@sha256:6d0ae40489ede3f88e546051a5cfb39e4f84390909f8966590da1956b37ad65c AS node-tools
+FROM node:26.15.0-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS node-tools
 # renovate: datasource=npm depName=markdownlint-cli
 ENV MARKDOWNLINT_CLI_VERSION=0.50.1
 # renovate: datasource=npm depName=prettier
@@ -55,13 +55,13 @@ RUN locale -a | grep -q en_US.utf8 || (echo "ERROR: en_US.utf8 locale not pre-co
 # ansible 15.x requires Python >=3.13, but the CentOS Stream 10 base ships
 # Python 3.12 — stay on the latest 14.x until the base image moves to 3.13.
 # renovate: datasource=pypi depName=ansible
-ENV ANSIBLE_VERSION=14.7.0
+ENV ANSIBLE_VERSION=15.1.0
 RUN pip3 install --no-cache-dir ansible==${ANSIBLE_VERSION} && \
   find /usr -name '*.pyc' -delete
 
 # gh, argocd-vault-plugin, yq, kubeconform
 # renovate: datasource=github-releases depName=cli/cli
-ENV GH_VERSION=2.106.1
+ENV GH_VERSION=2.107.0
 # renovate: datasource=github-releases depName=argoproj-labs/argocd-vault-plugin
 ENV ARGOCD_VAULT_VERSION=1.18.2
 # renovate: custom-github-release depName=yannh/kubeconform
@@ -78,7 +78,7 @@ RUN curl -sSL https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${G
 
 # Google Cloud SDK
 # renovate: datasource=docker depName=google/cloud-sdk
-ENV GCLOUD_VERSION=594.0.1
+ENV GCLOUD_VERSION=595.0.0
 RUN curl -L -o /tmp/google-cloud-cli.tar.gz \
   "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-${GCLOUD_VERSION}-linux-x86_64.tar.gz" && \
   tar -xzf /tmp/google-cloud-cli.tar.gz -C /usr/local && rm -f /tmp/google-cloud-cli.tar.gz && \
@@ -104,7 +104,7 @@ RUN curl -L -o /tmp/google-cloud-cli.tar.gz \
 
 # Go toolchain
 # renovate: datasource=golang-version depName=go
-ENV GO_VERSION=1.27.4
+ENV GO_VERSION=1.27.5
 RUN curl -L -o go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" && \
   tar -xzf go.tar.gz -C /usr/local --no-same-owner && rm -f go.tar.gz && \
   mkdir -p /go && \
@@ -114,7 +114,7 @@ RUN curl -L -o go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" 
 
 # golangci-lint
 # renovate: datasource=github-releases depName=golangci/golangci-lint
-ENV GOLANGCI_LINT_VERSION=2.15.0
+ENV GOLANGCI_LINT_VERSION=2.16.0
 RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64.tar.gz" \
   "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}/golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64.tar.gz" && \
   curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o golangci-lint-checksums.txt \
@@ -126,7 +126,7 @@ RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "golangci-lint-${GO
 # oc/kubectl, ko, vault
 ENV \
   # renovate: custom-github-release depName=okd-project/okd versioning=loose
-  OKD_VERSION=5.0.0-okd-scos.9\
+  OKD_VERSION=5.0.0-okd-scos.10\
   # renovate: custom-github-release depName=ko-build/ko
   KO_VERSION=0.19.1 \
   # renovate: datasource=github-releases depName=hashicorp/vault
@@ -167,7 +167,7 @@ RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "syft_${SYFT_VERSIO
 
 # goreleaser, git-cliff, task, k8s-gitops-ci
 # renovate: datasource=github-releases depName=goreleaser/goreleaser
-ENV GORELEASER_VERSION=2.20.4
+ENV GORELEASER_VERSION=2.20.6
 # renovate: datasource=github-releases depName=orhun/git-cliff
 ENV GIT_CLIFF_VERSION=2.14.2
 # renovate: datasource=github-releases depName=go-task/task
