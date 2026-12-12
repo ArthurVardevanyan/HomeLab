@@ -1,19 +1,21 @@
 # llama-swap orchestrator for Intel Arc Pro B70 (Battlemage / Xe2) with SYCL
 #
-# Base: vLLM XPU nightly (0.35.0rc1.dev342+gc0e35334b, Python 3.14; includes the
-#       Qwen4 XPU enablement vllm#71866) + llama-swap v271 SYCL binaries
+# Base: vLLM XPU nightly (0.35.0rc1.dev866+gc6a0f5563, Python 3.14; includes the
+#       Qwen4 XPU enablement vllm#71866 and the Arc B-series QSA launch
+#       config + NVFP4 KV support vllm#71939) + llama-swap v271 SYCL binaries
 #       + cookbook MTP + APC + GDN + backward-copy patches
 #
-# Qwen4-35B-A3B needs this base: v0.33.0/v0.34.0 XPU images gate qwen4_exp off
-# (NotImplementedError). Switch back to a tagged release once one at or after
-# vllm commit f3698f2c (2026-12-05) is published for vllm-openai-xpu.
+# Qwen4-35B-A3B needs this base: tagged releases gate qwen4_exp off
+# (NotImplementedError) — v0.35.0 (2026-12-08) shipped without the
+# vllm/models/qwen4_exp/xpu/ tree. Switch back to a tagged release once one
+# includes vllm commit f3698f2c (2026-12-05).
 #
 # Note: The full Intel oneAPI toolkit (~9.5 GB) from llama-swap-bin is
 # intentionally NOT present in the final image. llama.cpp uses the vendored
 # /app/rt runtime; vLLM uses its own Intel runtime wheels from /opt/venv/lib.
 #
 # renovate: datasource=docker depName=vllm/vllm-openai-xpu versioning=loose
-FROM docker.io/vllm/vllm-openai-xpu:nightly@sha256:acaf2024cdc07df6e8ea653141c198c4a571beb1f3f55041c051549c9ad628cb AS vllm-base
+FROM docker.io/vllm/vllm-openai-xpu:nightly@sha256:911377d6c24336b6fccc91dea46982df1e27dacdf32c191159cd853d90a223e8 AS vllm-base
 # TODO: Update sha256 digest after rebuilding the Intel B70 v271 image
 # FROM ghcr.io/mostlygeek/llama-swap:v271-intel-b12199@sha256:<REPLACE> AS llama-swap-bin
 FROM ghcr.io/mostlygeek/llama-swap:v271-intel-b12199@sha256:a3103f61c6224499c2e659fc764b1db8bf1c1a01ae3256b10c3eb119dfdf4303 AS llama-swap-bin
