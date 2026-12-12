@@ -175,9 +175,9 @@ Per-model specifics:
 MTP replaces the old llama.cpp n-gram speculation. The cookbook's
 `patch_mtp_nightly.py` gates unquantized draft MoE/linear layer construction
 on `B70_MTP_BF16_DRAFT=1`. The image (`containers/llama-swap/containerfile`)
-applies these patches to the vLLM XPU nightly (0.35.0rc1.dev342, Python 3.14)
-at build time; each is idempotent and
-fails the build if its anchor no longer matches:
+applies these patches to the vLLM XPU nightly
+(0.35.0rc1.dev866+gc6a0f5563, Python 3.14) at build time; each is idempotent
+and fails the build if its anchor no longer matches:
 
 Applied:
 
@@ -205,7 +205,18 @@ Applied:
   INT4 draft head (`B70_DRAFT_LMHEAD_INT4=1` / `B70_DRAFT_MTP_INT4=1`), see
   [INT4 draft head A/B](#int4-draft-head-ab-2026-10-21) below
 
-Nightly anchor notes: `patch_mtp_nightly.py` is rewritten (upstream dropped the
+Nightly anchor notes (2026-12-12 bump to
+0.35.0rc1.dev866+gc6a0f5563): all 11 patch anchors re-verified intact;
+`patch_fix_accepted_sync.py` now degrades to a warning — upstream removed the
+V1 `v1/worker/gpu_model_runner.py` (runner code moved under `v1/worker/gpu/`)
+and the V2 runner keeps the accepted-token counters GPU-resident, so the
+vllm#53919 race does not exist in the running tree. The image carries two
+vllm trees (the `/vllm-workspace/vllm` source checkout and the installed
+`site-packages/vllm` copy); the patches target the latter and runtime
+launches go through the `/opt/venv/bin/vllm` console script, which resolves
+the same tree, so the workspace copy is never imported at runtime.
+
+Earlier anchor notes: `patch_mtp_nightly.py` is rewritten (upstream dropped the
 GPTQ `-:mtp` block it extended); `patch_gdn_mixed_split_v5.py` anchors on the
 `gdn_attention(` call and forwards `**checkpoint_kwargs`;
 `patch_fix_eagle_drop.py` is removed (upstream replaced `drop_eagle_block` with
