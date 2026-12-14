@@ -10,7 +10,13 @@ spec:
   llmProvider:
     name: litellm
   model: qwen4-35b-a3b-agentic
-  maxTurns: 40
+  # The DeepAgents harness (sandbox v2.0.2) maps maxTurns 1:1 to LangGraph's
+  # recursion_limit, counted in super-steps (~2 per tool-calling turn), so 40
+  # was really ~15-20 turns and every run died with GRAPH_RECURSION_LIMIT.
+  # 120 leaves headroom; the LiteLLM hook's force-finish at 25 tool turns
+  # (kubernetes/llm/components/litellm/strip_agentic_params.py) remains the
+  # effective cap, as it was before.
+  maxTurns: 120
   timeouts:
     analysisSeconds: 900
     executionSeconds: 300

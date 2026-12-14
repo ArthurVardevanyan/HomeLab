@@ -34,6 +34,7 @@
     - [11. MCP tools filtered (open, not analyzed)](#11-mcp-tools-filtered-open-not-analyzed)
     - [12. Chat tool result fails the safety inspection (workaround)](#12-chat-tool-result-fails-the-safety-inspection-workaround)
     - [13. Chat aborts: "Tool results exceeded the remaining token budget" (fixed)](#13-chat-aborts-tool-results-exceeded-the-remaining-token-budget-fixed)
+    - [14. Runs fail: "Recursion limit of 40 reached" (fixed)](#14-runs-fail-recursion-limit-of-40-reached-fixed)
   - [Troubleshooting](#troubleshooting)
     - [Console shows "Loading logs..." forever for an AgenticRun](#console-shows-loading-logs-forever-for-an-agenticrun)
     - [`ValueError: Invalid user ID`](#valueerror-invalid-user-id)
@@ -155,7 +156,7 @@ okd/openshift-lightspeed/
 The tree above says what each file is. Notes that are not obvious from the names:
 
 - **olsconfig.yaml**: controls the OLS app, LLM provider, MCP servers, guardrails and deployment resources. The operator renders it into the `olsconfig` ConfigMap; never hand-edit that ConfigMap, the operator reverts it. Everything configurable lives in this CR (and what the CRD cannot express lives in cluster config, see [OIDC Auth Fix](#oidc-auth-fix)).
-- **operatorgroup.yaml + subscription.yaml**: install the lightspeed operator (v2.0.0). `installplan-approver.yaml` approves its OLM install plans.
+- **operatorgroup.yaml + subscription.yaml**: install the lightspeed operator (v2.0.2). `installplan-approver.yaml` approves its OLM install plans.
 - **agenticrun-alert-tools.yaml** (in `components/agentic/`): MutatingAdmissionPolicy that injects MCP servers into alert-triggered AgenticRuns (see [Alert-triggered runs](#alert-triggered-runs)).
 
 ## ArgoCD
@@ -164,7 +165,7 @@ Deployed by the `openshift-lightspeed` ArgoCD Application, registered in `kubern
 
 ## Agentic (Tech Preview)
 
-Agentic runs are provided by the `lightspeed-agentic-operator` (v2.0.0) and configured by the `components/agentic` Kustomize component:
+Agentic runs are provided by the `lightspeed-agentic-operator` (v2.0.2) and configured by the `components/agentic` Kustomize component:
 
 - `LLMProvider` `litellm` points at `http://litellm-svc.llm.svc:4000` (model `qwen4-35b-a3b-agentic`, a LiteLLM alias of `qwen4-35b-a3b`; see [issue 5](#5-model-never-calls-tools-vllm-bugs-workaround)).
 - `Agent` `default` and `ApprovalPolicy` `cluster` (Analysis: Auto, Execution: Manual, Verification: Auto).
@@ -258,6 +259,7 @@ Findings from bringing up agentic runs on OKD 5.0 (tech preview). Each entry say
 | 11  | MCP tools `helm_install` and `pods_run` filtered    | Open, not analyzed | None                                                                            |
 | 12  | Chat tool result fails the safety inspection        | Workaround         | `base/olsconfig.yaml` (`guardrails.toolResultInspection.enabled: false`)        |
 | 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 229376`)                             |
+| 14  | Runs fail: LangGraph recursion limit at 40          | Fixed              | `components/agentic/agent.yaml` (`maxTurns: 120`) + hook (issue 5)              |
 
 ### 1. Missing `lightspeed-agent` RBAC (fixed)
 
@@ -297,7 +299,7 @@ Replay results (same captured request, LiteLLM cache disabled):
 
 No vLLM flag fixes this (forcing the xgrammar backend would reject the schema outright), and this is not a model problem.
 
-Workaround: the `qwen4-35b-a3b-agentic` model alias in LiteLLM (same backend as `qwen4-35b-a3b`) and the hook `kubernetes/llm/components/litellm/strip_agentic_params.py`. `Agent.spec.model` points at the alias. The hook only acts on model names ending in `-agentic` whose request carries tools. Other models and clients are untouched.
+Workaround: the `qwen4-35b-a3b-agentic` model alias in LiteLLM (same backend as `qwen4-35b-a3b`) and the hook `kubernetes/llm/components/litellm/strip_agentic_params.py`. `Agent.spec.model` points at the alias. The hook only acts on model names ending in `-agentic`: requests carrying tools get everything below; tool-free json_schema requests only get their schema relaxed (see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed)). Other models and clients are untouched.
 
 1. **Pre-call:** drops `response_format` and `tools[].function.strict`, so the model can call tools. It also truncates each tool result to 20,000 characters with a note telling the model to narrow its query. The sandbox does not limit tool output: one `execute_instant_query` returned about 1.8 MB and overflowed the 262,144-token context (`ContextWindowExceededError`, 4 of 4 runs).
 2. **Post-call:** buffers the streamed turn. A turn with tool calls is passed through unchanged. A turn without tool calls is the final answer: the hook makes a second, non-streamed call with the original schema and no tools, asking the model to convert its answer, and replays the stream with the JSON in place of the answer text. If that call fails, the original answer is returned.
@@ -325,8 +327,8 @@ With the context budget and `analysisSeconds: 360`, 3 of 3 sequential runs succe
 
 Timeouts: `Agent.spec.timeouts.analysisSeconds` is 900 (it was 180, then 360, then 600). Five runs started at the same moment all failed with `AgentTimeout` ("Agent exceeded its configured execution budget") at about 3 minutes, while the same request run one at a time takes 90-120 seconds. The likely cause is the runs queueing on the single vLLM instance, but that was not measured. Alert-triggered runs need more turns than that request, so they take longer.
 
-- **Shell tool name:** the sandbox only has the tool `exec_command` (argument `cmd`), but the skill instructions tell the model to run `bash` commands. The model calls a tool named `bash`, or puts the whole command line in the name (`bash -c "..."`, `oc get pdb -n argocd -o yaml` with stray `</parameter>` markup, or a script name like `get_events.sh`), and the run fails with `Tool bash not found in agent lightspeed`. The post-call hook rewrites those calls (streamed or not) to `exec_command` with `{"cmd": ...}`, and logs `rewrote shell tool call '...' to exec_command`. Calls that already use `exec_command` are untouched.
-- **Turn steering:** alert runs investigate by calling many skill scripts and often did not conclude, so they failed with `Agent error: Max turns (N) exceeded` at 10, 20 and 30 turns. Raising `maxTurns` alone only delayed this. The pre-call hook counts earlier tool-calling turns: from 20 it appends a note asking the model to wrap up, and from 25 it removes `tools` and asks for the final analysis, so the normal JSON conversion runs. The thresholds are `NUDGE_AFTER_TURNS` and `FORCE_FINISH_AFTER_TURNS` at the top of the hook. `Agent.spec.maxTurns` is 40, so the hook acts first. The hook logs `agentic run at N tool turns` when it steps in.
+- **Shell tool name:** the harness's shell tool is `execute` (argument `command`); it was `exec_command` (argument `cmd`) before v2.0.2, see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed). The skill instructions tell the model to run `bash` commands, so the model calls a tool named `bash`, or puts the whole command line in the name (`bash -c "..."`, `oc get pdb -n argocd -o yaml` with stray `</parameter>` markup, or a script name like `get_events.sh`), and the run fails with an unknown-tool error. The post-call hook rewrites those calls (streamed or not) to `execute` with `{"command": ...}`, and logs `rewrote shell tool call '...' to execute`. Calls to `execute` or the harness's other built-ins (`ls`, `grep`, `read_file`, ...) are untouched.
+- **Turn steering:** alert runs investigate by calling many skill scripts and often did not conclude, so they failed with `Agent error: Max turns (N) exceeded` at 10, 20 and 30 turns. Raising `maxTurns` alone only delayed this. The pre-call hook counts earlier tool-calling turns: from 20 it appends a note asking the model to wrap up, and from 25 it removes `tools` and asks for the final analysis, so the normal JSON conversion runs. The thresholds are `NUDGE_AFTER_TURNS` and `FORCE_FINISH_AFTER_TURNS` at the top of the hook. `Agent.spec.maxTurns` is 120 LangGraph super-steps (~60 tool turns; the unit changed in v2.0.2, see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed)), so the hook acts first either way. The hook logs `agentic run at N tool turns` when it steps in.
 - **Generation limits:** every agentic request is capped at 8192 completion tokens, and the hook sets `chat_template_kwargs.enable_thinking=false` for tool turns. **Not verified:** whether vLLM honours `enable_thinking` through LiteLLM.
 
 Alert-triggered test (3 runs: `probefailure-argocd`, `probefailure-blackbox-exporter`, `poddisruptionbudgetlimit-argocd`), with all of the above: 3 of 3 `Succeeded`. Before turn steering the two ProbeFailure runs failed 3 times in a row with `Max turns`. One run sat in a single LLM call at turn 18 for about 14 minutes with vLLM idle (0 running, 0 waiting) and LiteLLM logging nothing, then completed. The cause was not found. The nudge was observed live (turns 15-17); the forced finish (turn 25) is unit-tested only.
@@ -393,6 +395,25 @@ kubectl logs -l app.kubernetes.io/name=lightspeed-service-api -n openshift-light
 ```
 
 The budget line should read `.../<new total>` (e.g. `total_used=.../229376`) and no `tool_result_budget_exceeded` outcome should appear.
+
+### 14. Runs fail: "Recursion limit of 40 reached" (fixed)
+
+Since the lightspeed operator v2.0.2 upgrade (rolled out 2026-12-11), every agentic run failed the analysis step with `Agent error: Recursion limit of 40 reached without hitting a stop condition` (LangGraph `GRAPH_RECURSION_LIMIT`). 17 of 17 retained AnalysisResults failed; no run reached a final answer.
+
+Root cause, verified against the sandbox's `lightspeed-agent-base` v0.1.2 source: the new sandbox image consolidates all runs onto one DeepAgents/LangGraph harness (upstream decision `0003-single-deepagents-harness`), and `Agent.spec.maxTurns` is passed 1:1 as LangGraph's `recursion_limit`, which counts _super-steps_: ~2 per tool-calling turn (model node + tools node), plus extra nodes for `write_todos` planning and `task` subagent calls. So 40 was really ~15-20 turns, half the old budget — the runs did not need more than 40 turns, the budget's unit changed. Three harness changes compounded it:
+
+- The turn-steering hook ([issue 5](#5-model-never-calls-tools-vllm-bugs-workaround)) could no longer fire in time: the graph died at ~turn 20, before the force-finish at 25. Zero `agentic run at N tool turns` log lines in the 24h before the fix.
+- The shell tool was renamed from `exec_command` (argument `cmd`) to `execute` (argument `command`), and `ls`/`grep` became legitimate built-in tools (`ls`, `read_file`, `write_file`, `edit_file`, `delete`, `glob`, `grep`, `execute`, `write_todos`, `task`). The hook rewrote valid `ls` calls to the nonexistent `exec_command` (`rewrote shell tool call 'ls' to exec_command` in the LiteLLM logs), burning steps on unknown-tool errors.
+- The harness ends runs with tool-free "shaping" calls that preserve the output schema verbatim, and vLLM's xgrammar rejects a `pattern` combined with `maxLength`/`minLength` on the same string (HTTP 400 `No compatible structured output backend was found...`). One run (`nodebondingdegraded-openshift-monitoring-4da36398`) died directly from that 400 instead of the recursion limit. Probes against the serving vLLM confirmed the failure matrix: pattern alone OK, length alone OK, enum OK, `json_object` OK; pattern + `maxLength` and pattern + `minLength` fail at any nesting depth.
+
+Fixes (all in this repo):
+
+- `components/agentic/agent.yaml`: `maxTurns: 40 → 120` (the sandbox validates 1-500). ~60 tool turns of headroom; the hook's nudge (20) and force-finish (25) still fire first, so the hook remains the effective cap, as before.
+- `kubernetes/llm/components/litellm/strip_agentic_params.py`:
+  - Shell-style calls are rewritten to `execute` with `{"command": ...}`; calls that already use a built-in tool are left alone; `ls`/`grep` dropped from the CLI-command rewrite list.
+  - Tool-free json_schema calls get their schema relaxed in place: `maxLength`/`minLength` are dropped from strings that also carry a `pattern` (the harness's shaping calls and the hook's own conversion calls both). The AnalysisResult CRD still enforces the lengths server-side, and its patterns are on operator-written fields only, so nothing is lost.
+
+Upstream mismatch worth reporting: the Agent CRD documents `maxTurns` as "the maximum number of tool-use turns", but the DeepAgents harness uses it as LangGraph's `recursion_limit` in super-steps.
 
 ## Troubleshooting
 

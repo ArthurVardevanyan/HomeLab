@@ -24,6 +24,25 @@ through unchanged. If it has no tool calls, it is the final answer. Prompt
 instructions alone did not make the model answer in JSON, so the hook makes a
 second call with the original `response_format` and no tools, asking the model
 to convert its answer, and returns that schema-enforced JSON instead.
+
+Since sandbox v2.0.2 the runs use the DeepAgents/LangGraph harness, which
+changes three things the hook adapts to:
+
+- `Agent.spec.maxTurns` maps 1:1 to LangGraph's `recursion_limit`, counted in
+  super-steps (~2 per tool-calling turn), so the old budget of 40 was really
+  ~15-20 turns and every run died with GRAPH_RECURSION_LIMIT before the turn
+  steering below could fire. The Agent CR raises it to 120; the steering stays
+  the effective cap, as before.
+- The shell tool is `execute` with a `command` argument (built-ins: `ls`,
+  `read_file`, `write_file`, `edit_file`, `delete`, `glob`, `grep`, `execute`,
+  `write_todos`, `task`), not `exec_command` with `cmd`. Shell-style calls are
+  rewritten to `execute`, and calls that already use a built-in are left alone.
+- The harness ends runs with tool-free "shaping" calls that preserve the
+  output schema verbatim, and vLLM's xgrammar rejects a `pattern` combined
+  with `maxLength`/`minLength` on the same string (HTTP 400 "No compatible
+  structured output backend"). Those length constraints are dropped from
+  schema-bearing tool-free requests; the AnalysisResult CRD still enforces
+  the lengths server-side.
 """
 
 import copy
@@ -69,10 +88,13 @@ QWEN4_MARKER = "qwen4"
 QWEN4_MAX_COMPLETION_TOKENS = 16384
 QWEN4_DEFAULT_EFFORT = "low"
 
-# Turn steering. The sandbox's own max-turns cap just fails the run, and the
-# model tends to keep calling skill scripts instead of concluding. Count the
-# tool-calling turns so far, ask the model to wrap up, and past a point remove
-# the tools so it has to answer (the JSON conversion then runs as usual).
+# Turn steering. The sandbox's own budget just fails the run (in the DeepAgents
+# harness it is LangGraph's recursion_limit, ~2 super-steps per tool-calling
+# turn), and the model tends to keep calling skill scripts instead of
+# concluding. Count the tool-calling turns so far, ask the model to wrap up,
+# and past a point remove the tools so it has to answer (the JSON conversion
+# then runs as usual). With Agent.spec.maxTurns at 120 (~60 tool turns of
+# headroom) these fire well before the recursion limit.
 NUDGE_AFTER_TURNS = 20
 FORCE_FINISH_AFTER_TURNS = 25
 NUDGE_NOTE = (
@@ -100,22 +122,42 @@ def _truncate(text: str) -> str:
     return text[:MAX_TOOL_RESULT_CHARS] + note
 
 
-# Shell tool names models invent. The Lightspeed sandbox only registers the
-# shell capability as `exec_command` with a `cmd` argument, and the openai-agents
-# SDK treats any unknown tool name as fatal. The `investigate-alert` skill tells
-# the model to run `bash scripts/query-alert.sh ...`, so Qwen calls a tool named
-# `bash` (or even a tool whose *name* is the whole command line).
+# Shell tool names models invent. The DeepAgents harness registers the shell
+# capability as `execute` with a `command` argument, and an unknown tool name
+# is fatal. The `investigate-alert` skill tells the model to run
+# `bash scripts/query-alert.sh ...`, so Qwen calls a tool named `bash` (or even
+# a tool whose *name* is the whole command line).
 SHELL_TOOL_NAMES = frozenset(
-    ("bash", "shell", "sh", "zsh", "fish", "run_shell", "execute_command", "run_command")
+    ("bash", "shell", "sh", "zsh", "fish", "run_shell", "exec_command", "execute_command", "run_command")
+)
+# Built-in tools of the DeepAgents harness (FilesystemMiddleware, todos and
+# subagents). A call that uses one of these names as-is is valid and must not
+# be rewritten. Note `ls` and `grep` are built-ins now; they used to be
+# CLI-command names the hook rewrote to the shell tool.
+BUILTIN_TOOL_NAMES = frozenset(
+    (
+        "ls",
+        "read_file",
+        "write_file",
+        "edit_file",
+        "delete",
+        "glob",
+        "grep",
+        "execute",
+        "write_todos",
+        "task",
+    )
 )
 # Qwen sometimes puts the whole command line in the tool name, with its own
 # tool-call markup leaking in (`oc get pdb -n argocd -o yaml\n</parameter>`).
 CLI_COMMANDS = frozenset(
-    ("oc", "kubectl", "jq", "find", "ls", "cat", "grep", "curl", "head", "tail", "echo", "awk", "sed")
+    ("oc", "kubectl", "jq", "find", "cat", "curl", "head", "tail", "echo", "awk", "sed")
 )
 MARKUP_RE = re.compile(r"</?(?:parameter|function|tool_call|invoke)[^>]*>")
-SHELL_TOOL_TARGET = "exec_command"
-SHELL_CMD_KEYS = ("command", "script", "code", "cmd_str", "commandline")
+SHELL_TOOL_TARGET = "execute"
+# Argument keys that may carry the command in the model's call; all are
+# renamed to the target tool's `command` argument.
+SHELL_CMD_KEYS = ("cmd", "script", "code", "cmd_str", "commandline")
 
 
 SCRIPT_NAME_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
@@ -147,21 +189,26 @@ def _script_call(name: str, arguments: str | None) -> tuple[str, str] | None:
     else:
         finder = f"find / -name {shlex.quote(name)} -path '*skills*' 2>/dev/null | head -1"
         cmd = f'bash "$({finder})" {quoted_args}'
-    return SHELL_TOOL_TARGET, json.dumps({"cmd": cmd.strip()})
+    return SHELL_TOOL_TARGET, json.dumps({"command": cmd.strip()})
 
 
 def _normalize_shell_call(name: str | None, arguments: str | None) -> tuple[str, str] | None:
-    """Return (exec_command, arguments_json) for a shell-style tool call.
+    """Return (execute, arguments_json) for a shell-style tool call.
 
-    Returns None when the call is not shell-style, or already correct.
+    Returns None when the call is not shell-style, already correct, or is a
+    call to one of the harness's built-in tools.
     """
     name = (name or "").strip()
     if not name or name == SHELL_TOOL_TARGET:
         return None
     first = name.split(None, 1)[0].lower()
-    if first in CLI_COMMANDS and first not in SHELL_TOOL_NAMES:
+    if name in BUILTIN_TOOL_NAMES:
+        return None
+    if first in CLI_COMMANDS or first in BUILTIN_TOOL_NAMES:
+        # A built-in name only reaches here with extra text (the model put a
+        # whole command line in the tool name), so rewrite it as a shell call.
         cmd = MARKUP_RE.sub("", name).strip()
-        return SHELL_TOOL_TARGET, json.dumps({"cmd": cmd})
+        return SHELL_TOOL_TARGET, json.dumps({"command": cmd})
     if " " not in name and (name.endswith(".sh") or "/" in name):
         return _script_call(name, arguments)
     if first not in SHELL_TOOL_NAMES:
@@ -177,27 +224,27 @@ def _normalize_shell_call(name: str | None, arguments: str | None) -> tuple[str,
 
     if " " in name:
         # The model put the whole command line in the tool name.
-        args: dict = {"cmd": name}
+        args: dict = {"command": name}
         if isinstance(parsed, dict):
             for key, value in parsed.items():
-                if key not in SHELL_CMD_KEYS and key != "cmd":
+                if key not in SHELL_CMD_KEYS and key != "command":
                     args[key] = value
     elif isinstance(parsed, dict):
         args = dict(parsed)
         for key in SHELL_CMD_KEYS:
-            if key in args and "cmd" not in args:
-                args["cmd"] = args.pop(key)
+            if key in args and "command" not in args:
+                args["command"] = args.pop(key)
             else:
                 args.pop(key, None)
     elif isinstance(parsed, list):
-        args = {"cmd": " ".join(str(part) for part in parsed)}
+        args = {"command": " ".join(str(part) for part in parsed)}
     elif isinstance(parsed, str):
-        args = {"cmd": parsed}
+        args = {"command": parsed}
     else:
         return None  # nothing to run
 
-    if isinstance(args.get("cmd"), list):
-        args["cmd"] = " ".join(str(part) for part in args["cmd"])
+    if isinstance(args.get("command"), list):
+        args["command"] = " ".join(str(part) for part in args["command"])
     return SHELL_TOOL_TARGET, json.dumps(args)
 
 
@@ -471,6 +518,39 @@ def _drop_empty_rbac(text: str) -> str:
         return text
 
 
+# vLLM's xgrammar backend rejects a JSON Schema string that carries both
+# `pattern` and a length constraint (`maxLength` or `minLength`): HTTP 400
+# "No compatible structured output backend was found for this request". The
+# combination fails at any nesting depth, while pattern alone, length alone,
+# enum and default all pass (verified against the serving vLLM build). The
+# AnalysisResult CRD enforces the lengths server-side and carries patterns
+# only on operator-written fields, so dropping the lengths from the
+# model-facing schema loses nothing.
+def _relax_pattern_lengths(node: Any) -> int:
+    """Recursively drop length constraints from pattern-bearing schemas."""
+    dropped = 0
+    if isinstance(node, dict):
+        if "pattern" in node:
+            for key in ("maxLength", "minLength"):
+                if key in node:
+                    del node[key]
+                    dropped += 1
+        for value in node.values():
+            dropped += _relax_pattern_lengths(value)
+    elif isinstance(node, list):
+        for item in node:
+            dropped += _relax_pattern_lengths(item)
+    return dropped
+
+
+def _relax_schema_lengths(response_format: Any) -> int:
+    """Relax a json_schema `response_format` in place; return drop count."""
+    if not isinstance(response_format, dict) or response_format.get("type") != "json_schema":
+        return 0
+    schema = (response_format.get("json_schema") or {}).get("schema")
+    return _relax_pattern_lengths(schema)
+
+
 async def _convert_to_json(request_data: dict, response_format: dict, answer: str) -> str:
     """Second call: no tools, schema enforced, convert the final answer."""
     # There is no public API to access the router; this internal import is the
@@ -482,6 +562,9 @@ async def _convert_to_json(request_data: dict, response_format: dict, answer: st
     if llm_router is None:
         raise RuntimeError("LiteLLM router is not initialised")
     response_format = _match_crd(response_format)
+    dropped = _relax_schema_lengths(response_format)
+    if dropped:
+        logger.info("dropped %d pattern+length constraints from the conversion schema", dropped)
     messages = copy.deepcopy(request_data.get("messages") or [])
     messages.append({"role": "assistant", "content": answer or "(no answer text)"})
     messages.append({"role": "user", "content": CONVERT_INSTRUCTION})
@@ -546,8 +629,20 @@ class StripAgenticParams(CustomLogger):
         call_type: str,
     ) -> dict:
         model = data.get("model") or ""
+        if not model.endswith(AGENTIC_SUFFIX):
+            return data
         tools = data.get("tools")
-        if not model.endswith(AGENTIC_SUFFIX) or not tools:
+        if not tools:
+            # Tool-free json_schema call: the harness's structured-output
+            # shaping (final-answer conversion, and the step-limit recovery
+            # path). xgrammar rejects pattern+length combinations in the
+            # schema, so relax them here instead of failing with HTTP 400.
+            dropped = _relax_schema_lengths(data.get("response_format"))
+            if dropped:
+                logger.warning(
+                    "relaxed %d pattern+length constraints vLLM's structured-output backend rejects",
+                    dropped,
+                )
             return data
 
         is_qwen4 = QWEN4_MARKER in model

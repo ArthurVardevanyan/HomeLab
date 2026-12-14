@@ -17,6 +17,14 @@ SUPER_USERS:
 TEAM_RESYNC_STALE_TIME: 60m
 TESTING: false
 SERVER_HOSTNAME: registry.arthurvardevanyan.com
+# HostSettings fields the quay operator normally injects when the route
+# component is managed. Since the route is unmanaged (#905), the operator
+# no longer manages this field group, so we own these values here.
+# Without PREFERRED_URL_SCHEME, the app defaults to http and its internal
+# health ping (http://localhost:8080/_internal_ping) gets 301-redirected by
+# nginx to https://localhost:443 (nothing listening) -> 503 crash loop.
+PREFERRED_URL_SCHEME: https
+EXTERNAL_TLS_TERMINATION: false
 DB_URI:
   <path:secret/data/homelab/postgres#quay_uri>
   # After CNPG migration, update vault quay_uri host to: quay-rw.quay.svc.cluster.local
