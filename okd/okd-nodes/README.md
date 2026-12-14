@@ -121,7 +121,7 @@ Because inspection is disabled, `BMH.status.hardware` stays empty. The Machine t
 kubectl patch bmh worker-1 -n openshift-machine-api --type merge --subresource status --patch '{"status":{"hardware":{"nics":[{"ip":"10.101.10.104","mac":"58:47:CA:7A:74:FD","name":"bond0"}]}}}'
 kubectl patch bmh worker-2 -n openshift-machine-api --type merge --subresource status --patch '{"status":{"hardware":{"nics":[{"ip":"10.101.10.105","mac":"58:47:CA:7C:4C:BF","name":"bond0"}]}}}'
 kubectl patch bmh worker-3 -n openshift-machine-api --type merge --subresource status --patch '{"status":{"hardware":{"nics":[{"ip":"10.101.10.106","mac":"58:47:CA:7A:76:2B","name":"bond0"}]}}}'
-kubectl patch bmh gpu-1    -n openshift-machine-api --type merge --subresource status --patch '{"status":{"hardware":{"nics":[{"ip":"10.101.10.107","mac":"2c:f0:5d:83:73:a2","name":"bond0"}]}}}'
+kubectl patch bmh gpu-1    -n openshift-machine-api --type merge --subresource status --patch '{"status":{"hardware":{"nics":[{"ip":"10.101.10.107","mac":"fc:34:97:a5:90:60","name":"bond0"}]}}}'
 # Masters (patched once at install):
 kubectl patch bmh server-1 -n openshift-machine-api --type merge --subresource status --patch '{"status":{"hardware":{"nics":[{"ip":"10.101.10.101","mac":"98:b7:85:22:14:04","name":"bond0"}]}}}'
 kubectl patch bmh server-2 -n openshift-machine-api --type merge --subresource status --patch '{"status":{"hardware":{"nics":[{"ip":"10.101.10.102","mac":"98:b7:85:21:ed:db","name":"bond0"}]}}}'

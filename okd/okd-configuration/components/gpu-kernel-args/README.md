@@ -39,13 +39,13 @@ The fix operates at two layers:
 
 - **udev rule** — Matches PCI vendor `0x10ec` and device `0x8125`. Sets `clkpm=0`, `l1_aspm=0`, `power/control=on` on the Realtek NIC's PCI device. Fires only on Realtek NICs (no other NICs match).
 
-- **systemd unit** — Fires before `network-pre.target`. Runs `ethtool --set-eee` on enp3s0, enp4s0 (workers) and enp42s0 (GPU node). Uses `ExecStart-=` to ignore failure if an interface does not exist on a given node.
+- **systemd unit** — Fires before `network-pre.target`. Runs `ethtool --set-eee` on enp3s0, enp4s0 (workers and GPU node) and enp42s0 (previous GPU node board, kept harmlessly). Uses `ExecStart-=` to ignore failure if an interface does not exist on a given node.
 
 ### Interface names by node
 
 - **worker-1**: enp3s0, enp4s0 — RTL8125 (2 bonded)
 - **worker-2**: enp3s0, enp4s0 — RTL8125 (2 bonded)
 - **worker-3**: enp3s0, enp4s0 — RTL8125 (2 bonded)
-- **gpu-1**: enp42s0 — RTL8125 (single)
+- **gpu-1**: enp4s0 — RTL8125 (primary), enp5s0 — Intel I211 (backup, not affected by the Realtek fix)
 
 All four nodes carry the same chip, so a single ethtool command set covers them all.
