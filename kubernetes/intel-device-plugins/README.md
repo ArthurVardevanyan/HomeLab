@@ -40,8 +40,7 @@ KMD) to the kubelet as the `gpu.intel.com/xe` extended resource.
 ## Hardware Setup
 
 Hardware configuration for the two PCIe devices on gpu-1 (Ryzen 5 3600 / ASUS
-ROG Crosshair VIII Dark Hero, X570; board swapped 2026-12 from the original
-Ryzen 5800X / MSI B550 MPG). The kernel args and MCP are in
+ROG Crosshair VIII Dark Hero, X570). The kernel args and MCP are in
 `okd/okd-configuration/components/gpu-kernel-args/mc.yaml` and
 `okd/okd-configuration/components/gpu-kernel-args/mcp.yaml`.
 
@@ -57,20 +56,13 @@ Solved by adding `iommu=pt` to kernel arguments via the
 `99-gpu-kernel-args` MachineConfig, which forces pass-through mode for
 non-isolated host PCI devices.
 
-**Motherboard BIOS optimizations** — without these the board will deadlock
-during PCIe lane negotiation:
+**Motherboard BIOS settings** — required for stable PCIe lane negotiation
+with two Arc B70 cards:
 
-- **Data Link Feature Exchange (DLFE):** Disabled — prevents dynamic PCIe link
+- **Data Link Feature Exchange (DLFE):** Disabled — prevents PCIe link
   negotiation deadlocks during early boot.
-- **PCIe Slot Speeds:** Hardcoded — Top Slot (`PCI_E1`, direct CPU lanes) to
-  **Gen4**, Bottom Slot (B550 chipset) to **Gen3** — stops auto-negotiation
-  failures.
-
-  > **Board swap note (2026-12):** these settings were recorded on the old MSI
-  > B550 MPG board. The new ASUS ROG Crosshair VIII Dark Hero (X570) maps its
-  > PCIe slots differently — identify which slots the two B70s occupy and set
-  > Gen4 only on the slots wired to the CPU. Re-verify the BIOS settings on
-  > the new board.
+- **PCIe Slot Speeds:** Hardcoded per slot — CPU-attached slots to **Gen4**,
+  chipset slots to **Gen3** — stops auto-negotiation failures.
 
 **Kernel args** in `okd/okd-configuration/components/gpu-kernel-args/mc.yaml`:
 
@@ -87,8 +79,7 @@ Applied to the `gpu` MachineConfigPool (`mc.yaml` in the same component).
 
 ```bash
 # Check negotiated link speed and width (LnkSta = Link Status)
-# NB: on this box lspci reports a bogus 2.5 GT/s x1 through the PCIe switch —
-# cross-check with the kernel's dmesg bandwidth lines instead.
+# Cross-check against the kernel's dmesg bandwidth lines ("limited by ...")
 sudo lspci -s 0b:00.0 -vv | grep -i "LnkSta:"
 sudo lspci -s 0f:00.0 -vv | grep -i "LnkSta:"
 
@@ -97,17 +88,21 @@ sudo lspci -s 0b:00.0 -vv | grep -i "LnkCtl:"
 sudo lspci -s 0f:00.0 -vv | grep -i "LnkCtl:"
 ```
 
-### NIC — dual-NIC bond (enp4s0 Realtek + enp5s0 Intel)
+### NIC — bond (enp4s0 10G primary + enp5s0 2.5G backup)
 
-The Realtek RTL8125 2.5G NIC (`enp4s0`, primary) had auto-negotiation
-instability with the switch, dropping to 100M/1G or failing link entirely.
-The workaround applied was to force 2.5G on the switch side, but ASPM (Active
-State Power Management) interference from the host kernel args can contribute
-to negotiation loops on some Realtek controllers.
+The Realtek RTL8125 2.5G NIC had auto-negotiation instability with the
+switch, dropping to 100M/1G or failing link entirely. The workaround applied
+was to force 2.5G on the switch side, but ASPM (Active State Power
+Management) interference from the host kernel args can contribute to
+negotiation loops on some Realtek controllers.
 
-After the 2026-12 board swap, `gpu-1` carries two onboard NICs bonded
-active-backup: `enp4s0` (Realtek RTL8125 2.5G, primary) and `enp5s0` (Intel
-I211 1G, backup). The Intel port is not affected by the Realtek EEE/clkpm
+`gpu-1` carries three NICs; the first two are bonded active-backup:
+
+- `enp4s0` — Aquantia AQC107 10G (bond primary, cabled to the USW Pro HD 24)
+- `enp5s0` — Realtek RTL8125 2.5G (bond backup)
+- `enp6s0` — Intel I211 1G (unused, uncabled; commented out in the node config)
+
+The Aquantia and Intel ports are not affected by the Realtek EEE/clkpm
 workarounds.
 
 The existing `pcie_aspm=force` in the
@@ -127,7 +122,7 @@ ethtool enp5s0
 - [Intel Device Plugins (GPU)](#intel-device-plugins-gpu)
   - [Hardware Setup](#hardware-setup)
     - [GPU — 2x Intel Arc Pro B70](#gpu--2x-intel-arc-pro-b70)
-    - [NIC — dual-NIC bond (enp4s0 Realtek + enp5s0 Intel)](#nic--dual-nic-bond-enp4s0-realtek--enp5s0-intel)
+    - [NIC — bond (enp4s0 10G primary + enp5s0 2.5G backup)](#nic--bond-enp4s0-10g-primary--enp5s0-25g-backup)
   - [Table of Contents](#table-of-contents)
   - [Scheduling](#scheduling)
   - [GPU Monitoring (nvidia-smi equivalents)](#gpu-monitoring-nvidia-smi-equivalents)
