@@ -205,17 +205,17 @@ graph TD
 | **Node**         | `gpu-1`                                                                                                                            |
 | **Card**         | 2x Intel® Arc™ Pro B70 Graphics (Battlemage / Xe2, discrete)                                                                       |
 | **Memory**       | ~32 GB GDDR6 per card                                                                                                              |
-| **PCI Slot 1**   | `0000:0b:00.0` (link: re-measure after the 2026-12 board swap)                                                                     |
-| **PCI Slot 2**   | `0000:0f:00.0` (link: re-measure after the 2026-12 board swap)                                                                     |
+| **PCI Slot 1**   | `0000:0c:00.0` (card0/renderD128 — Gen4 x8 link, 16 GT/s ≈ 15.75 GB/s per direction)                                               |
+| **PCI Slot 2**   | `0000:10:00.0` (card1/renderD129 — Gen4 x8 link, 16 GT/s ≈ 15.75 GB/s per direction)                                               |
 | **KMD**          | `xe`                                                                                                                               |
 | **K8s Resource** | `gpu.intel.com/xe` — 6 allocatable (3 per card, balanced; LLM reserves 4 to span both)                                             |
-| **Workload**     | Transcoding (Plex/Immich, VA-API), LLM inference (llama.cpp Vulkan), AI/ML experiments                                             |
+| **Workload**     | Transcoding (Plex/Immich, VA-API), LLM inference (vLLM XPU chat + llama.cpp SYCL embeddings), AI/ML experiments                    |
 | **Power Tuning** | ~155W per GPU via privileged DaemonSet — see [gpu-power-manager.yaml](kubernetes/intel-device-plugins/base/gpu-power-manager.yaml) |
 
-> Replaces the previous NVIDIA GeForce GTX 1080 (8GB). See
-> [kubernetes/intel-device-plugins](kubernetes/intel-device-plugins/README.md) for
-> `xpu-smi`/`intel_gpu_top` monitoring commands (the `nvidia-smi` equivalents), and
-> [kubernetes/llm](kubernetes/llm/README.md) for B70 LLM tuning.
+> See [kubernetes/intel-device-plugins](kubernetes/intel-device-plugins/README.md)
+> for `xpu-smi`/`intel_gpu_top` monitoring commands (the `nvidia-smi`
+> equivalents), and [kubernetes/llm](kubernetes/llm/README.md) for B70 LLM
+> tuning.
 
 ## Network Architecture
 
@@ -361,7 +361,7 @@ end
   - **MinIO**: S3-compatible object storage for applications.
   - **CloudNative-PG**: Cloud-native PostgreSQL operator for database workloads.
 - **AI / LLM Inference**:
-  - **llama.cpp (Vulkan)**: Local LLM inference engine running on the Intel Arc GPU.
+  - **llama-swap + vLLM (XPU)**: Local LLM inference on the Intel Arc GPUs (chat via vLLM XPU, embeddings via llama.cpp SYCL).
   - **Open WebUI**: Chat frontend for local LLM inference.
   - **Intel Device Plugins**: OLM operator exposing `gpu.intel.com/xe` GPU resources.
   - **Node Feature Discovery**: Labels GPU-capable nodes (Intel `xe` KMD detection).

@@ -16,8 +16,8 @@ KMD) to the kubelet as the `gpu.intel.com/xe` extended resource.
 >
 > **Transcode coexistence:** pods request `gpu.intel.com/xe: "1"` (one
 > concurrent transcode stream per physical GPU, max 2). Measured free headroom
-> with both LLM models loaded: ~2.4 GiB (35B card, `0b:00.0`) / ~0.9 GiB
-> (27B card, `0f:00.0`). The xe KMD has `hw_memory_demand_paging=true` (pages
+> with both LLM models loaded: ~2.4 GiB (35B card, `0c:00.0`) / ~0.9 GiB
+> (27B card, `10:00.0`). The xe KMD has `hw_memory_demand_paging=true` (pages
 > to host RAM), so slight overages degrade rather than hard-fail; keep
 > transcode streams modest (1080p-class). Also, VA-API/QSV applications cannot
 > auto-detect the correct render device on a multi-GPU host — transcode workloads
@@ -75,17 +75,25 @@ kernelArguments:
 
 Applied to the `gpu` MachineConfigPool (`mc.yaml` in the same component).
 
+**PCIe link (verified 2026-12-14):** each B70 carries its own onboard Intel
+PCIe switch (`8086:e2ff` upstream / `e2f0` downstream) and hangs off its own
+CPU root port (`00:03.1` / `00:03.2`) — the Ryzen's 16 CPU lanes run x8/x8.
+Both cards negotiate **Gen4 x8** (16 GT/s; 126 Gb/s ≈ 15.75 GB/s per
+direction); measured torch `copy_` bandwidth is ~13.8 GB/s (~88% of
+theoretical). Topology details and methodology:
+[llama-swap README — PCIe topology and bandwidth](../llm/components/llama-swap/README.md#pcie-topology-and-bandwidth-gpu-1).
+
 **Verify PCIe link status:**
 
 ```bash
-# Check negotiated link speed and width (LnkSta = Link Status)
-# Cross-check against the kernel's dmesg bandwidth lines ("limited by ...")
-sudo lspci -s 0b:00.0 -vv | grep -i "LnkSta:"
-sudo lspci -s 0f:00.0 -vv | grep -i "LnkSta:"
+# Authoritative: the kernel's dmesg bandwidth lines (one per GPU, keyed on the
+# switch upstream ports 0a:00.0 / 0e:00.0). Expect:
+#   "126.024 Gb/s available PCIe bandwidth, limited by 16.0 GT/s PCIe x8 link"
+sudo dmesg | grep -i "available PCIe bandwidth"
 
-# Check control register settings (LnkCtl = Link Control)
-sudo lspci -s 0b:00.0 -vv | grep -i "LnkCtl:"
-sudo lspci -s 0f:00.0 -vv | grep -i "LnkCtl:"
+# NB: do NOT trust lspci/sysfs LnkSta on the GPUs or switch downstream ports —
+# through the onboard Intel switch they report a bogus 2.5 GT/s x1, even in
+# LnkCap (confirmed via raw setpci reads).
 ```
 
 ### NIC — bond (enp4s0 10G primary + enp5s0 2.5G backup)
