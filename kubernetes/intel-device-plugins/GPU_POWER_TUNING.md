@@ -20,17 +20,17 @@
 
 ### Hardware
 
-| Attribute     | Value                                                     |
-| ------------- | --------------------------------------------------------- |
-| Model         | Intel Arc Pro B70 (Battlemage / Xe2)                      |
-| Quantity      | 2x on gpu-1                                               |
-| Memory        | ~32 GB GDDR6 per card                                     |
-| PCIe Slot 1   | Gen4 x4, `0000:06:00.0` (top slot, direct CPU lanes)      |
-| PCIe Slot 2   | Gen3 x4, `0000:2d:00.0` (bottom slot, B550 chipset lanes) |
-| KMD           | `xe`                                                      |
-| TDP (rated)   | 160W per card                                             |
-| Boost power   | ~230W per card (observed under heaviest LLM load)         |
-| Thermal limit | ~100°C (thermal throttle)                                 |
+| Attribute     | Value                                                                            |
+| ------------- | -------------------------------------------------------------------------------- |
+| Model         | Intel Arc Pro B70 (Battlemage / Xe2)                                             |
+| Quantity      | 2x on gpu-1                                                                      |
+| Memory        | ~32 GB GDDR6 per card                                                            |
+| PCIe Slot 1   | `0000:0b:00.0` (was Gen4 x4 direct-CPU; re-measure after the 2026-12 board swap) |
+| PCIe Slot 2   | `0000:0f:00.0` (was Gen3 x4 chipset; re-measure after the 2026-12 board swap)    |
+| KMD           | `xe`                                                                             |
+| TDP (rated)   | 160W per card                                                                    |
+| Boost power   | ~230W per card (observed under heaviest LLM load)                                |
+| Thermal limit | ~100°C (thermal throttle)                                                        |
 
 ### Power Tuning
 

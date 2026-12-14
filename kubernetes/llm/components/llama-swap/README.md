@@ -674,6 +674,13 @@ no hidden SYCL/driver host allocation, and the engram table
 
 ## PCIe topology and bandwidth (gpu-1)
 
+> **Pre-board-swap data (2026-12).** gpu-1's motherboard was swapped
+> (MSI B550 MPG → ASUS ROG Crosshair VIII Dark Hero, X570) on 2026-12-14. The
+> GPU PCI addresses are now `0000:0b:00.0` (card0/renderD128) and
+> `0000:0f:00.0` (card1/renderD129), the new board shows only AMD PCIe bridges
+> (no Intel switch), and the measurements below were taken on the old board.
+> Re-run the benchmark to confirm the new topology.
+
 Measured 2026-12-08 while qwen4-35b-a3b (TP=2) was running. Both Arc Pro B70
 cards sit behind Intel PCIe switches (8086:e2ff upstream / e2f0 downstream
 ports), and the two cards are **not symmetric**:
@@ -700,10 +707,10 @@ compute; a 4096-token prefill chunk moves ~1.3 GB ≈ 0.4 s of link time. It
 would matter if `--max-num-batched-tokens` grew well past 4096 or under
 sustained heavy batching.
 
-**Fix (planned):** swap in a board where both slots run x8 — GPU0's chain is
-capped at Gen4 x8 (~15.7 GB/s) by its root port, so expect ~4x on that path
-and a shrunken (not eliminated) asymmetry. Re-run the benchmark above after
-the swap to confirm.
+**Fix (done 2026-12-14):** the board was swapped to the ASUS ROG Crosshair
+VIII Dark Hero (X570). GPU0's chain is capped at Gen4 x8 (~15.7 GB/s) by its
+root port, so expect ~4x on that path and a shrunken (not eliminated)
+asymmetry. Re-run the benchmark above on the new board to confirm.
 
 ## CPU KV Offloading (27b-gpu0/35b-gpu1)
 

@@ -16,8 +16,8 @@ KMD) to the kubelet as the `gpu.intel.com/xe` extended resource.
 >
 > **Transcode coexistence:** pods request `gpu.intel.com/xe: "1"` (one
 > concurrent transcode stream per physical GPU, max 2). Measured free headroom
-> with both LLM models loaded: ~2.4 GiB (35B card, `06:00.0`) / ~0.9 GiB
-> (27B card, `2d:00.0`). The xe KMD has `hw_memory_demand_paging=true` (pages
+> with both LLM models loaded: ~2.4 GiB (35B card, `0b:00.0`) / ~0.9 GiB
+> (27B card, `0f:00.0`). The xe KMD has `hw_memory_demand_paging=true` (pages
 > to host RAM), so slight overages degrade rather than hard-fail; keep
 > transcode streams modest (1080p-class). Also, VA-API/QSV applications cannot
 > auto-detect the correct render device on a multi-GPU host — transcode workloads
@@ -39,8 +39,9 @@ KMD) to the kubelet as the `gpu.intel.com/xe` extended resource.
 
 ## Hardware Setup
 
-Hardware configuration for the two PCIe devices on gpu-1 (Ryzen 5800X / MSI
-B550 MPG). The kernel args and MCP are in
+Hardware configuration for the two PCIe devices on gpu-1 (Ryzen 5 3600 / ASUS
+ROG Crosshair VIII Dark Hero, X570; board swapped 2026-12 from the original
+Ryzen 5800X / MSI B550 MPG). The kernel args and MCP are in
 `okd/okd-configuration/components/gpu-kernel-args/mc.yaml` and
 `okd/okd-configuration/components/gpu-kernel-args/mcp.yaml`.
 
@@ -65,6 +66,12 @@ during PCIe lane negotiation:
   **Gen4**, Bottom Slot (B550 chipset) to **Gen3** — stops auto-negotiation
   failures.
 
+  > **Board swap note (2026-12):** these settings were recorded on the old MSI
+  > B550 MPG board. The new ASUS ROG Crosshair VIII Dark Hero (X570) maps its
+  > PCIe slots differently — identify which slots the two B70s occupy and set
+  > Gen4 only on the slots wired to the CPU. Re-verify the BIOS settings on
+  > the new board.
+
 **Kernel args** in `okd/okd-configuration/components/gpu-kernel-args/mc.yaml`:
 
 ```yaml
@@ -80,21 +87,28 @@ Applied to the `gpu` MachineConfigPool (`mc.yaml` in the same component).
 
 ```bash
 # Check negotiated link speed and width (LnkSta = Link Status)
-sudo lspci -s 06:00.0 -vv | grep -i "LnkSta:"
-sudo lspci -s 2d:00.0 -vv | grep -i "LnkSta:"
+# NB: on this box lspci reports a bogus 2.5 GT/s x1 through the PCIe switch —
+# cross-check with the kernel's dmesg bandwidth lines instead.
+sudo lspci -s 0b:00.0 -vv | grep -i "LnkSta:"
+sudo lspci -s 0f:00.0 -vv | grep -i "LnkSta:"
 
 # Check control register settings (LnkCtl = Link Control)
-sudo lspci -s 06:00.0 -vv | grep -i "LnkCtl:"
-sudo lspci -s 2d:00.0 -vv | grep -i "LnkCtl:"
+sudo lspci -s 0b:00.0 -vv | grep -i "LnkCtl:"
+sudo lspci -s 0f:00.0 -vv | grep -i "LnkCtl:"
 ```
 
-### NIC — Realtek (enp42s0)
+### NIC — dual-NIC bond (enp4s0 Realtek + enp5s0 Intel)
 
-The Realtek NIC on `enp42s0` had auto-negotiation instability with the
-switch, dropping to 100M/1G or failing link entirely. The workaround
-applied was to force 2.5G on the switch side, but ASPM (Active State Power
-Management) interference from the host kernel args can contribute to
-negotiation loops on some Realtek controllers.
+The Realtek RTL8125 2.5G NIC (`enp4s0`, primary) had auto-negotiation
+instability with the switch, dropping to 100M/1G or failing link entirely.
+The workaround applied was to force 2.5G on the switch side, but ASPM (Active
+State Power Management) interference from the host kernel args can contribute
+to negotiation loops on some Realtek controllers.
+
+After the 2026-12 board swap, `gpu-1` carries two onboard NICs bonded
+active-backup: `enp4s0` (Realtek RTL8125 2.5G, primary) and `enp5s0` (Intel
+I211 1G, backup). The Intel port is not affected by the Realtek EEE/clkpm
+workarounds.
 
 The existing `pcie_aspm=force` in the
 `99-gpu-kernel-args` MachineConfig may need to be tuned (e.g. `pcie_aspm=off`
@@ -104,7 +118,8 @@ NIC-specific kernel args would go in the same MachineConfig.
 **Verify negotiated speed and EEE (Energy Efficient Ethernet):**
 
 ```bash
-ethtool enp42s0
+ethtool enp4s0
+ethtool enp5s0
 ```
 
 ## Table of Contents
@@ -112,7 +127,7 @@ ethtool enp42s0
 - [Intel Device Plugins (GPU)](#intel-device-plugins-gpu)
   - [Hardware Setup](#hardware-setup)
     - [GPU — 2x Intel Arc Pro B70](#gpu--2x-intel-arc-pro-b70)
-    - [NIC — Realtek (enp42s0)](#nic--realtek-enp42s0)
+    - [NIC — dual-NIC bond (enp4s0 Realtek + enp5s0 Intel)](#nic--dual-nic-bond-enp4s0-realtek--enp5s0-intel)
   - [Table of Contents](#table-of-contents)
   - [Scheduling](#scheduling)
   - [GPU Monitoring (nvidia-smi equivalents)](#gpu-monitoring-nvidia-smi-equivalents)

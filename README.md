@@ -205,8 +205,8 @@ graph TD
 | **Node**         | `gpu-1`                                                                                                                            |
 | **Card**         | 2x Intel® Arc™ Pro B70 Graphics (Battlemage / Xe2, discrete)                                                                       |
 | **Memory**       | ~32 GB GDDR6 per card                                                                                                              |
-| **PCI Slot 1**   | Gen4 x4, `0000:06:00.0` (top slot, direct CPU lanes)                                                                               |
-| **PCI Slot 2**   | Gen3 x4, `0000:2d:00.0` (bottom slot, B550 chipset lanes)                                                                          |
+| **PCI Slot 1**   | `0000:0b:00.0` (link: re-measure after the 2026-12 board swap)                                                                     |
+| **PCI Slot 2**   | `0000:0f:00.0` (link: re-measure after the 2026-12 board swap)                                                                     |
 | **KMD**          | `xe`                                                                                                                               |
 | **K8s Resource** | `gpu.intel.com/xe` — 6 allocatable (3 per card, balanced; LLM reserves 4 to span both)                                             |
 | **Workload**     | Transcoding (Plex/Immich, VA-API), LLM inference (llama.cpp Vulkan), AI/ML experiments                                             |
