@@ -253,7 +253,7 @@ Power save mode settings cause the NIC to negotiate at FE speeds. The workaround
 
 ## Bmc-shim Integration
 
-Each node is mapped to an HA switch entity in `kubernetes/bmc-shim/base/configmap.yaml` under `ha_systems`. The BMC address in each BMH references this mapping (e.g., `Systems/1` → `switch.power_strip_zone_1_kvm_1`).
+Each node is mapped to an HA switch entity in `kubernetes/bmc-shim/base/configmap.yaml` under `ha_systems`. The BMC address in each BMH references this mapping (e.g., `Systems/1` → `switch.basement_power_strip_zone_1_kvm_1`). Note the zone-1 entities carry a `basement_` prefix; the shim returns HTTP 200 even when an entity is missing, so a wrong mapping fails silently.
 
 ## Validation
 
