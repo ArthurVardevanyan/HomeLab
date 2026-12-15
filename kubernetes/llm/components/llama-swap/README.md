@@ -35,6 +35,7 @@ llama-server (llama.cpp SYCL).
     - [Host RAM](#host-ram)
     - [Summary](#summary)
   - [PCIe topology and bandwidth (gpu-1)](#pcie-topology-and-bandwidth-gpu-1)
+    - [Link utilization (2026-12-15)](#link-utilization-2026-12-15)
   - [CPU KV Offloading (27b-gpu0/35b-gpu1)](#cpu-kv-offloading-27b-gpu035b-gpu1)
   - [GPU Backend: SYCL (not Vulkan)](#gpu-backend-sycl-not-vulkan)
     - [Image tag](#image-tag)
@@ -749,6 +750,36 @@ layers × 2 all-reduces × 2 B) ≈ 0.02 ms of link time against ~100 ms of
 compute; a 4096-token prefill chunk moves ~1.3 GB ≈ 0.08 s of link time at
 15.75 GB/s. It would matter if `--max-num-batched-tokens` grew well past 4096
 or under sustained heavy batching.
+
+### Link utilization (2026-12-15)
+
+How much of the 15.75 GB/s per-direction capacity the LLM workload actually
+consumes, measured two independent ways while `qwen4-35b-a3b` (TP=2 + MTP)
+served live traffic:
+
+| Phase                            | PCIe traffic per GPU (per direction)               | Link use             |
+| -------------------------------- | -------------------------------------------------- | -------------------- |
+| Solo decode (steady state)       | ~14–15 MB/s sustained; per-step bursts ≤ ~260 MB/s | ~0.1% (burst ~1.6%)  |
+| Prefill (~20k-token prompt)      | ~0.8–1.3 GB/s avg; ~1.7 GB/s peak                  | ~5–8% avg, ~11% peak |
+| Saturating `copy_` (calibration) | 14.4 GB/s                                          | ~91% of theoretical  |
+
+**Method 1 — device counters:** `xpu-smi stats -d <0|1> -j` exposes
+`pcie.read_kbps`/`pcie.write_kbps` (H2D lands in read, D2H in write; device
+index matches the torch `xpu:N` index). The counters read ~1.9× the payload
+rate — calibrated against the torch `copy_` benchmark (27.15M kbps ↔
+14.4 GB/s measured). Decode's ~14 MB/s matches the all-reduce estimate
+(320 KB/token × ~44 MTP steps/s at ~2.4 acceptance); prefill peaks agree
+with method 2.
+
+**Method 2 — contention:** a saturating H2D copy on one GPU while the engine
+prefills drops 14.4 → 12.7 GB/s — the prefill all-reduce steals ~1.7 GB/s,
+matching the counter peak. The same copy during steady decode holds
+14.1 GB/s: decode barely touches the link.
+
+**Takeaway:** decode is compute/latency-bound — the link sits ~99% idle —
+and prefill is the only meaningful PCIe consumer, peaking at ~11% of
+capacity. Nothing in the current workload comes close to saturating the
+links; they carry ~89% headroom even at prefill peaks.
 
 ## CPU KV Offloading (27b-gpu0/35b-gpu1)
 
