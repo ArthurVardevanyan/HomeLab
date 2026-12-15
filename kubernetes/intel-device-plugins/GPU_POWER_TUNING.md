@@ -20,17 +20,17 @@
 
 ### Hardware
 
-| Attribute     | Value                                                     |
-| ------------- | --------------------------------------------------------- |
-| Model         | Intel Arc Pro B70 (Battlemage / Xe2)                      |
-| Quantity      | 2x on gpu-1                                               |
-| Memory        | ~32 GB GDDR6 per card                                     |
-| PCIe Slot 1   | Gen4 x4, `0000:06:00.0` (top slot, direct CPU lanes)      |
-| PCIe Slot 2   | Gen3 x4, `0000:2d:00.0` (bottom slot, B550 chipset lanes) |
-| KMD           | `xe`                                                      |
-| TDP (rated)   | 160W per card                                             |
-| Boost power   | ~230W per card (observed under heaviest LLM load)         |
-| Thermal limit | ~100°C (thermal throttle)                                 |
+| Attribute     | Value                                                              |
+| ------------- | ------------------------------------------------------------------ |
+| Model         | Intel Arc Pro B70 (Battlemage / Xe2)                               |
+| Quantity      | 2x on gpu-1                                                        |
+| Memory        | ~32 GB GDDR6 per card                                              |
+| PCIe Slot 1   | `0000:0c:00.0` (Gen4 x8 link — 16 GT/s, ~15.75 GB/s per direction) |
+| PCIe Slot 2   | `0000:10:00.0` (Gen4 x8 link — 16 GT/s, ~15.75 GB/s per direction) |
+| KMD           | `xe`                                                               |
+| TDP (rated)   | 160W per card                                                      |
+| Boost power   | ~230W per card (observed under heaviest LLM load)                  |
+| Thermal limit | ~100°C (thermal throttle)                                          |
 
 ### Power Tuning
 

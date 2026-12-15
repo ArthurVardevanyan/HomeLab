@@ -139,7 +139,7 @@ graph TD
 | worker-1   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | OpenShift/OKD  |
 | worker-2   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | OpenShift/OKD  |
 | worker-3   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | OpenShift/OKD  |
-| gpu-1      | N/A            | R5-3600    | 12  | 96GB | 2x1TB NVME                        | 1x2.5Gbe && 1x1GbE      | N/A                               | OpenShift/OKD  |
+| gpu-1      | N/A            | R5-3600    | 12  | 96GB | 2x1TB NVME                        | 1x10Gbe && 1x2.5Gbe     | N/A                               | OpenShift/OKD  |
 | TrueNas    | unas-pro       | Arm Cortex | 4   | 8G   | N/A                               | 1x2.5Gbe && 1x1GbE      | 3x2TB RaidZ1 SSD                  | TrueNas        |
 | UNAS       | Hp ProDesk     | i5-6600    | 4   | 32G  | 120G SSD Boot Mirror              | 1x1Gbe && 1x10GbE       | 4x4TB Raid6 HDD / 3x2TB Raid5 SSD | UNAS           |
 | pfSense    | Hp t730        | RX-427BB   | 4   | 4G   | 16G SSD                           | 4x1GbE                  | N/A                               | Decommissioned |
@@ -205,17 +205,17 @@ graph TD
 | **Node**         | `gpu-1`                                                                                                                            |
 | **Card**         | 2x Intel® Arc™ Pro B70 Graphics (Battlemage / Xe2, discrete)                                                                       |
 | **Memory**       | ~32 GB GDDR6 per card                                                                                                              |
-| **PCI Slot 1**   | Gen4 x4, `0000:06:00.0` (top slot, direct CPU lanes)                                                                               |
-| **PCI Slot 2**   | Gen3 x4, `0000:2d:00.0` (bottom slot, B550 chipset lanes)                                                                          |
+| **PCI Slot 1**   | `0000:0c:00.0` (card0/renderD128 — Gen4 x8 link, 16 GT/s ≈ 15.75 GB/s per direction)                                               |
+| **PCI Slot 2**   | `0000:10:00.0` (card1/renderD129 — Gen4 x8 link, 16 GT/s ≈ 15.75 GB/s per direction)                                               |
 | **KMD**          | `xe`                                                                                                                               |
 | **K8s Resource** | `gpu.intel.com/xe` — 6 allocatable (3 per card, balanced; LLM reserves 4 to span both)                                             |
-| **Workload**     | Transcoding (Plex/Immich, VA-API), LLM inference (llama.cpp Vulkan), AI/ML experiments                                             |
+| **Workload**     | Transcoding (Plex/Immich, VA-API), LLM inference (vLLM XPU chat + llama.cpp SYCL embeddings), AI/ML experiments                    |
 | **Power Tuning** | ~155W per GPU via privileged DaemonSet — see [gpu-power-manager.yaml](kubernetes/intel-device-plugins/base/gpu-power-manager.yaml) |
 
-> Replaces the previous NVIDIA GeForce GTX 1080 (8GB). See
-> [kubernetes/intel-device-plugins](kubernetes/intel-device-plugins/README.md) for
-> `xpu-smi`/`intel_gpu_top` monitoring commands (the `nvidia-smi` equivalents), and
-> [kubernetes/llm](kubernetes/llm/README.md) for B70 LLM tuning.
+> See [kubernetes/intel-device-plugins](kubernetes/intel-device-plugins/README.md)
+> for `xpu-smi`/`intel_gpu_top` monitoring commands (the `nvidia-smi`
+> equivalents), and [kubernetes/llm](kubernetes/llm/README.md) for B70 LLM
+> tuning.
 
 ## Network Architecture
 
@@ -282,7 +282,7 @@ subgraph "OpenShift/OKD"
     switch_hd---|2.5GbE|worker3(<center>worker-3<br>10.101.10.106</center>)
     switch_max---|2.5GbE|worker3
 
-    switch_hd---|2.5GbE|gpu1(<center>gpu-1<br>10.101.10.107</center>)
+    switch_hd---|10GbE|gpu1(<center>gpu-1<br>10.101.10.107</center>)
     switch_max---|2.5GbE|gpu1
 end
 
@@ -361,7 +361,7 @@ end
   - **MinIO**: S3-compatible object storage for applications.
   - **CloudNative-PG**: Cloud-native PostgreSQL operator for database workloads.
 - **AI / LLM Inference**:
-  - **llama.cpp (Vulkan)**: Local LLM inference engine running on the Intel Arc GPU.
+  - **llama-swap + vLLM (XPU)**: Local LLM inference on the Intel Arc GPUs (chat via vLLM XPU, embeddings via llama.cpp SYCL).
   - **Open WebUI**: Chat frontend for local LLM inference.
   - **Intel Device Plugins**: OLM operator exposing `gpu.intel.com/xe` GPU resources.
   - **Node Feature Discovery**: Labels GPU-capable nodes (Intel `xe` KMD detection).

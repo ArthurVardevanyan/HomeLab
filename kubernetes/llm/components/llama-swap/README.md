@@ -29,11 +29,13 @@ llama-server (llama.cpp SYCL).
     - [MTP Per-Position Acceptance](#mtp-per-position-acceptance)
     - [SaaS Comparison](#saas-comparison)
     - [Known Gaps](#known-gaps)
+  - [Measured Performance (2026-12-14)](#measured-performance-2026-12-14)
   - [Memory model](#memory-model)
     - [Per-GPU VRAM (static at load)](#per-gpu-vram-static-at-load)
     - [Host RAM](#host-ram)
     - [Summary](#summary)
   - [PCIe topology and bandwidth (gpu-1)](#pcie-topology-and-bandwidth-gpu-1)
+    - [Link utilization (2026-12-15)](#link-utilization-2026-12-15)
   - [CPU KV Offloading (27b-gpu0/35b-gpu1)](#cpu-kv-offloading-27b-gpu035b-gpu1)
   - [GPU Backend: SYCL (not Vulkan)](#gpu-backend-sycl-not-vulkan)
     - [Image tag](#image-tag)
@@ -605,6 +607,43 @@ plus the absence of TP/cross-card communication overhead.
    See [LMCache MP Fallback (contingency)](#lmcache-mp-fallback-contingency)
    for the `lmcache` backend switch if native block-split assertions appear.
 
+## Measured Performance (2026-12-14)
+
+> **Node:** gpu-1 (2× Intel Arc Pro B70, 32 GB each, Ryzen 5 3600 host, ASUS
+> ROG Crosshair VIII Dark Hero — both GPUs on symmetric Gen4 x8 PCIe links,
+> see [PCIe topology and bandwidth](#pcie-topology-and-bandwidth-gpu-1)).
+> **Config:** llama-swap + vLLM (XPU), `qwen4-35b-a3b` FP8, TP=2 across both
+> cards, MTP speculative decoding (mean acceptance length ~2.1–2.4).
+
+Method: 5 fixed prompts (explanation, code, refactor, JSON, prose — the same
+set as the [MTP depth A/B](#mtp-depth-ab-2026-10-21)), 512 max tokens,
+temperature 0, streamed with `stream_options: {"include_usage": true}`.
+Decode is tokens per second after the first token, computed from the usage
+`completion_tokens` (MTP batches multiple tokens per SSE chunk, so chunk
+counts undercount tokens). The engine was solo for the whole run
+(`Running: 1 reqs`, TTFT 0.05–0.07 s, hot prefix cache).
+
+| Prompt (truncated)        | Completion tok | TTFT   | Decode (tok/s) |
+| ------------------------- | -------------- | ------ | -------------- |
+| B-tree index explanation  | 512            | 0.07 s | 103.7          |
+| Merge two sorted lists    | 512            | 0.05 s | 123.8          |
+| Refactor for readability  | 512            | 0.07 s | 116.7          |
+| JSON object for OpenShift | 441            | 0.05 s | 119.0          |
+| Lighthouse keeper story   | 512            | 0.06 s | 98.4           |
+
+**Median decode: 116.7 tok/s** (range 98.4–123.8). The engine's own 10-second
+window during the run reads 116.6 tok/s — client-side and engine-side agree.
+
+Two measurement pitfalls found in this run:
+
+- Prose/explanation prompts spend their early tokens as thinking output under
+  the `reasoning` delta key (not `reasoning_content`, not `content`) — a
+  benchmark that only counts `content` deltas sees zero tokens until the
+  answer starts. Count `content` + `reasoning`.
+- Without `stream_options.include_usage` there is no `completion_tokens` to
+  divide by, and chunk-based rates are wrong (MTP delivers ~2.4 tokens per
+  chunk).
+
 ## Memory model
 
 This section describes the measured breakdown of RAM and VRAM usage across
@@ -674,36 +713,73 @@ no hidden SYCL/driver host allocation, and the engram table
 
 ## PCIe topology and bandwidth (gpu-1)
 
-Measured 2026-12-08 while qwen4-35b-a3b (TP=2) was running. Both Arc Pro B70
-cards sit behind Intel PCIe switches (8086:e2ff upstream / e2f0 downstream
-ports), and the two cards are **not symmetric**:
+Measured 2026-12-14. Each Arc Pro B70 carries its own onboard Intel PCIe
+switch (8086:e2ff upstream / e2f0 downstream) and hangs off its own CPU root
+port — the Ryzen's 16 CPU lanes are bifurcated x8/x8. Both cards negotiate
+the **same Gen4 x8 link**:
 
-| GPU | PCI path     | Negotiated link    | Measured H2D / D2H | CPU root port                         |
-| --- | ------------ | ------------------ | ------------------ | ------------------------------------- |
-| 0   | 0000:06:00.0 | Gen3 x4 (8 GT/s)   | 3.3 / 3.6 GB/s     | 00:01.2 — cap Gen4 x8, **downgraded** |
-| 1   | 0000:2d:00.0 | Gen4 x16 (16 GT/s) | 28.0 / 28.4 GB/s   | 00:03.1 — cap Gen4 x16, full speed    |
+| GPU | PCI path                              | Card / render      | Upstream root port  | Negotiated link                          | Measured H2D / D2H |
+| --- | ------------------------------------- | ------------------ | ------------------- | ---------------------------------------- | ------------------ |
+| 0   | `0000:0c:00.0` (via switch `0a:00.0`) | card0 / renderD128 | `00:03.1` (AMD GPP) | Gen4 x8 — 16 GT/s, 126 Gb/s ≈ 15.75 GB/s | 13.8 / 13.2 GB/s   |
+| 1   | `0000:10:00.0` (via switch `0e:00.0`) | card1 / renderD129 | `00:03.2` (AMD GPP) | Gen4 x8 — 16 GT/s, 126 Gb/s ≈ 15.75 GB/s | 13.9 / 13.7 GB/s   |
 
 Method: 10× 64 MiB pinned fp16 `copy_` via torch inside the llama-swap pod
-(`xpu:0` / `xpu:1`), cross-checked against the kernel's dmesg bandwidth lines
-("limited by 8.0 GT/s PCIe x4 link" for the GPU0 chain since boot).
+(`xpu:0` / `xpu:1`), cross-checked against the kernel's dmesg bandwidth
+lines:
+
+```text
+pci 0000:0a:00.0: 126.024 Gb/s available PCIe bandwidth, limited by 16.0 GT/s PCIe x8 link at 0000:00:03.1 (capable of 504.112 Gb/s with 32.0 GT/s PCIe x16 link)
+pci 0000:0e:00.0: 126.024 Gb/s available PCIe bandwidth, limited by 16.0 GT/s PCIe x8 link at 0000:00:03.2 (capable of 504.112 Gb/s with 32.0 GT/s PCIe x16 link)
+```
+
+The measured ~13.8 GB/s is ~88% of the theoretical per-direction Gen4-x8
+figure (15.75 GB/s). The "capable of 504 Gb/s / Gen5 x16" numbers are the
+card-side switch's own capability — the bound is the CPU root port (Matisse
+GPP is Gen4-max, x8 per port).
 
 > **Do not trust `lspci`/sysfs link state on this box through the switch.**
 > The GPUs and switch downstream ports report `2.5 GT/s x1` even in their
-> _capability_ registers — impossible for a Gen5 x16 card that moves 28 GB/s.
-> Use dmesg bandwidth lines and real copy benchmarks instead.
+> _capability_ registers (confirmed via raw `setpci` reads) — impossible for
+> these cards. Use the dmesg bandwidth lines and real copy benchmarks
+> instead.
 
 **Impact on TP=2:** all-reduces cross host memory (no P2P; hence
-`CCL_TOPO_P2P_ACCESS=0`) and are bound by the slow link. At the current config
+`CCL_TOPO_P2P_ACCESS=0`) and are bound by the PCIe link. At the current config
 this is _not_ the bottleneck: decode moves ~320 KB/token (hidden 2048 × 40
-layers × 2 all-reduces × 2 B) ≈ 0.1 ms of link time against ~100 ms of
-compute; a 4096-token prefill chunk moves ~1.3 GB ≈ 0.4 s of link time. It
-would matter if `--max-num-batched-tokens` grew well past 4096 or under
-sustained heavy batching.
+layers × 2 all-reduces × 2 B) ≈ 0.02 ms of link time against ~100 ms of
+compute; a 4096-token prefill chunk moves ~1.3 GB ≈ 0.08 s of link time at
+15.75 GB/s. It would matter if `--max-num-batched-tokens` grew well past 4096
+or under sustained heavy batching.
 
-**Fix (planned):** swap in a board where both slots run x8 — GPU0's chain is
-capped at Gen4 x8 (~15.7 GB/s) by its root port, so expect ~4x on that path
-and a shrunken (not eliminated) asymmetry. Re-run the benchmark above after
-the swap to confirm.
+### Link utilization (2026-12-15)
+
+How much of the 15.75 GB/s per-direction capacity the LLM workload actually
+consumes, measured two independent ways while `qwen4-35b-a3b` (TP=2 + MTP)
+served live traffic:
+
+| Phase                            | PCIe traffic per GPU (per direction)               | Link use             |
+| -------------------------------- | -------------------------------------------------- | -------------------- |
+| Solo decode (steady state)       | ~14–15 MB/s sustained; per-step bursts ≤ ~260 MB/s | ~0.1% (burst ~1.6%)  |
+| Prefill (~20k-token prompt)      | ~0.8–1.3 GB/s avg; ~1.7 GB/s peak                  | ~5–8% avg, ~11% peak |
+| Saturating `copy_` (calibration) | 14.4 GB/s                                          | ~91% of theoretical  |
+
+**Method 1 — device counters:** `xpu-smi stats -d <0|1> -j` exposes
+`pcie.read_kbps`/`pcie.write_kbps` (H2D lands in read, D2H in write; device
+index matches the torch `xpu:N` index). The counters read ~1.9× the payload
+rate — calibrated against the torch `copy_` benchmark (27.15M kbps ↔
+14.4 GB/s measured). Decode's ~14 MB/s matches the all-reduce estimate
+(320 KB/token × ~44 MTP steps/s at ~2.4 acceptance); prefill peaks agree
+with method 2.
+
+**Method 2 — contention:** a saturating H2D copy on one GPU while the engine
+prefills drops 14.4 → 12.7 GB/s — the prefill all-reduce steals ~1.7 GB/s,
+matching the counter peak. The same copy during steady decode holds
+14.1 GB/s: decode barely touches the link.
+
+**Takeaway:** decode is compute/latency-bound — the link sits ~99% idle —
+and prefill is the only meaningful PCIe consumer, peaking at ~11% of
+capacity. Nothing in the current workload comes close to saturating the
+links; they carry ~89% headroom even at prefill peaks.
 
 ## CPU KV Offloading (27b-gpu0/35b-gpu1)
 

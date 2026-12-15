@@ -16,8 +16,8 @@ KMD) to the kubelet as the `gpu.intel.com/xe` extended resource.
 >
 > **Transcode coexistence:** pods request `gpu.intel.com/xe: "1"` (one
 > concurrent transcode stream per physical GPU, max 2). Measured free headroom
-> with both LLM models loaded: ~2.4 GiB (35B card, `06:00.0`) / ~0.9 GiB
-> (27B card, `2d:00.0`). The xe KMD has `hw_memory_demand_paging=true` (pages
+> with both LLM models loaded: ~2.4 GiB (35B card, `0c:00.0`) / ~0.9 GiB
+> (27B card, `10:00.0`). The xe KMD has `hw_memory_demand_paging=true` (pages
 > to host RAM), so slight overages degrade rather than hard-fail; keep
 > transcode streams modest (1080p-class). Also, VA-API/QSV applications cannot
 > auto-detect the correct render device on a multi-GPU host — transcode workloads
@@ -39,8 +39,8 @@ KMD) to the kubelet as the `gpu.intel.com/xe` extended resource.
 
 ## Hardware Setup
 
-Hardware configuration for the two PCIe devices on gpu-1 (Ryzen 5800X / MSI
-B550 MPG). The kernel args and MCP are in
+Hardware configuration for the two PCIe devices on gpu-1 (Ryzen 5 3600 / ASUS
+ROG Crosshair VIII Dark Hero, X570). The kernel args and MCP are in
 `okd/okd-configuration/components/gpu-kernel-args/mc.yaml` and
 `okd/okd-configuration/components/gpu-kernel-args/mcp.yaml`.
 
@@ -56,14 +56,13 @@ Solved by adding `iommu=pt` to kernel arguments via the
 `99-gpu-kernel-args` MachineConfig, which forces pass-through mode for
 non-isolated host PCI devices.
 
-**Motherboard BIOS optimizations** — without these the board will deadlock
-during PCIe lane negotiation:
+**Motherboard BIOS settings** — required for stable PCIe lane negotiation
+with two Arc B70 cards:
 
-- **Data Link Feature Exchange (DLFE):** Disabled — prevents dynamic PCIe link
+- **Data Link Feature Exchange (DLFE):** Disabled — prevents PCIe link
   negotiation deadlocks during early boot.
-- **PCIe Slot Speeds:** Hardcoded — Top Slot (`PCI_E1`, direct CPU lanes) to
-  **Gen4**, Bottom Slot (B550 chipset) to **Gen3** — stops auto-negotiation
-  failures.
+- **PCIe Slot Speeds:** Hardcoded per slot — CPU-attached slots to **Gen4**,
+  chipset slots to **Gen3** — stops auto-negotiation failures.
 
 **Kernel args** in `okd/okd-configuration/components/gpu-kernel-args/mc.yaml`:
 
@@ -76,25 +75,43 @@ kernelArguments:
 
 Applied to the `gpu` MachineConfigPool (`mc.yaml` in the same component).
 
+**PCIe link (verified 2026-12-14):** each B70 carries its own onboard Intel
+PCIe switch (`8086:e2ff` upstream / `e2f0` downstream) and hangs off its own
+CPU root port (`00:03.1` / `00:03.2`) — the Ryzen's 16 CPU lanes run x8/x8.
+Both cards negotiate **Gen4 x8** (16 GT/s; 126 Gb/s ≈ 15.75 GB/s per
+direction); measured torch `copy_` bandwidth is ~13.8 GB/s (~88% of
+theoretical). Topology details and methodology:
+[llama-swap README — PCIe topology and bandwidth](../llm/components/llama-swap/README.md#pcie-topology-and-bandwidth-gpu-1).
+
 **Verify PCIe link status:**
 
 ```bash
-# Check negotiated link speed and width (LnkSta = Link Status)
-sudo lspci -s 06:00.0 -vv | grep -i "LnkSta:"
-sudo lspci -s 2d:00.0 -vv | grep -i "LnkSta:"
+# Authoritative: the kernel's dmesg bandwidth lines (one per GPU, keyed on the
+# switch upstream ports 0a:00.0 / 0e:00.0). Expect:
+#   "126.024 Gb/s available PCIe bandwidth, limited by 16.0 GT/s PCIe x8 link"
+sudo dmesg | grep -i "available PCIe bandwidth"
 
-# Check control register settings (LnkCtl = Link Control)
-sudo lspci -s 06:00.0 -vv | grep -i "LnkCtl:"
-sudo lspci -s 2d:00.0 -vv | grep -i "LnkCtl:"
+# NB: do NOT trust lspci/sysfs LnkSta on the GPUs or switch downstream ports —
+# through the onboard Intel switch they report a bogus 2.5 GT/s x1, even in
+# LnkCap (confirmed via raw setpci reads).
 ```
 
-### NIC — Realtek (enp42s0)
+### NIC — bond (enp4s0 10G primary + enp5s0 2.5G backup)
 
-The Realtek NIC on `enp42s0` had auto-negotiation instability with the
-switch, dropping to 100M/1G or failing link entirely. The workaround
-applied was to force 2.5G on the switch side, but ASPM (Active State Power
+The Realtek RTL8125 2.5G NIC had auto-negotiation instability with the
+switch, dropping to 100M/1G or failing link entirely. The workaround applied
+was to force 2.5G on the switch side, but ASPM (Active State Power
 Management) interference from the host kernel args can contribute to
 negotiation loops on some Realtek controllers.
+
+`gpu-1` carries three NICs; the first two are bonded active-backup:
+
+- `enp4s0` — Aquantia AQC107 10G (bond primary, cabled to the USW Pro HD 24)
+- `enp5s0` — Realtek RTL8125 2.5G (bond backup)
+- `enp6s0` — Intel I211 1G (unused, uncabled; commented out in the node config)
+
+The Aquantia and Intel ports are not affected by the Realtek EEE/clkpm
+workarounds.
 
 The existing `pcie_aspm=force` in the
 `99-gpu-kernel-args` MachineConfig may need to be tuned (e.g. `pcie_aspm=off`
@@ -104,7 +121,8 @@ NIC-specific kernel args would go in the same MachineConfig.
 **Verify negotiated speed and EEE (Energy Efficient Ethernet):**
 
 ```bash
-ethtool enp42s0
+ethtool enp4s0
+ethtool enp5s0
 ```
 
 ## Table of Contents
@@ -112,7 +130,7 @@ ethtool enp42s0
 - [Intel Device Plugins (GPU)](#intel-device-plugins-gpu)
   - [Hardware Setup](#hardware-setup)
     - [GPU — 2x Intel Arc Pro B70](#gpu--2x-intel-arc-pro-b70)
-    - [NIC — Realtek (enp42s0)](#nic--realtek-enp42s0)
+    - [NIC — bond (enp4s0 10G primary + enp5s0 2.5G backup)](#nic--bond-enp4s0-10g-primary--enp5s0-25g-backup)
   - [Table of Contents](#table-of-contents)
   - [Scheduling](#scheduling)
   - [GPU Monitoring (nvidia-smi equivalents)](#gpu-monitoring-nvidia-smi-equivalents)
