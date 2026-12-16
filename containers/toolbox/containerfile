@@ -43,7 +43,7 @@ RUN echo 10 > /etc/dnf/vars/releasever_major && \
   microdnf -y update && \
   microdnf -y install --refresh --nodocs --setopt=install_weak_deps=0 \
   aria2 libpmem tcpdump sshpass rsync rclone git jq unzip tar make ShellCheck diffutils findutils gawk \
-  fio python3 python3-pip procps libatomic iperf3 skopeo openssl gcc glibc-langpack-en && \
+  fio python3 python3-pip python3.14 python3.14-pip procps libatomic iperf3 skopeo openssl gcc glibc-langpack-en && \
   ln -sf /usr/bin/python3 /usr/local/bin/python && \
   microdnf clean all && rm -rf /var/cache/* && \
   rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/*
@@ -53,10 +53,15 @@ RUN locale -a | grep -q en_US.utf8 || (echo "ERROR: en_US.utf8 locale not pre-co
 
 # Ansible
 # ansible 15.x requires Python >=3.13, but the CentOS Stream 10 base ships
-# Python 3.12 — stay on the latest 14.x until the base image moves to 3.13.
+# Python 3.12 as the default python3. Install ansible against the AppStream
+# python3.14 parallel interpreter instead.
+# TODO: remove python3.14/python3.14-pip from the OS packages above and switch
+# this back to `pip3 install` once the base image ships Python >=3.13 as the
+# default python3. Note: RHEL 10 keeps python3 at 3.12 for its whole lifecycle,
+# so expect this to land on a CentOS Stream / RHEL 11 move, not a 10.x update.
 # renovate: datasource=pypi depName=ansible
-ENV ANSIBLE_VERSION=14.7.0
-RUN pip3 install --no-cache-dir ansible==${ANSIBLE_VERSION} && \
+ENV ANSIBLE_VERSION=15.1.0
+RUN python3.14 -m pip install --no-cache-dir ansible==${ANSIBLE_VERSION} && \
   find /usr -name '*.pyc' -delete
 
 # gh, argocd-vault-plugin, yq, kubeconform
