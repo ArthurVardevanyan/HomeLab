@@ -1,0 +1,19 @@
+---
+# Local DNS override so LAN clients reach the MetalLB VIP directly
+# (avoids hairpin NAT). The public A + SRV records for
+# mc.arthurvardevanyan.com live in Cloudflare (DNS-only, see README).
+apiVersion: externaldns.k8s.io/v1alpha1
+kind: DNSEndpoint
+metadata:
+  name: minecraft
+  namespace: minecraft
+  annotations:
+    externaldns.k8s.io: unifi
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  endpoints:
+    - dnsName: mc.arthurvardevanyan.com
+      recordTTL: 60
+      recordType: A
+      targets:
+        - 10.101.9.242

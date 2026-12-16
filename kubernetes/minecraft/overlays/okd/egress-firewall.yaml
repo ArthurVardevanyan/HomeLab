@@ -1,0 +1,84 @@
+---
+apiVersion: k8s.ovn.org/v1
+kind: EgressFirewall
+metadata:
+  name: default
+  namespace: minecraft
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  egress:
+    # Upstream DNS resolvers (Cloudflare, Google, Quad9, ISC root)
+    - type: Allow
+      to:
+        cidrSelector: 1.1.1.1/32
+    - type: Allow
+      to:
+        cidrSelector: 1.0.0.1/32
+    - type: Allow
+      to:
+        cidrSelector: 8.8.8.8/32
+    - type: Allow
+      to:
+        cidrSelector: 8.8.4.4/32
+    - type: Allow
+      to:
+        cidrSelector: 9.9.9.9/32
+    - type: Allow
+      to:
+        cidrSelector: 149.112.112.112/32
+    - type: Allow
+      to:
+        cidrSelector: 192.5.5.241/32
+    - type: Allow
+      to:
+        cidrSelector: 198.41.0.4/32
+    - type: Allow
+      to:
+        cidrSelector: 199.7.91.13/32
+    - type: Allow
+      to:
+        cidrSelector: 192.33.4.12/32
+    - type: Allow
+      to:
+        cidrSelector: 192.203.230.10/32
+    - type: Allow
+      to:
+        cidrSelector: 192.112.36.4/32
+    # Cloudflare IPs
+    - type: Allow
+      to:
+        cidrSelector: 104.16.0.0/13
+    - type: Allow
+      to:
+        cidrSelector: 104.24.0.0/14
+    - type: Allow
+      to:
+        cidrSelector: 172.64.0.0/13
+    # DNS forwarders (UniFi gateways)
+    - type: Allow
+      to:
+        cidrSelector: 10.101.1.1/32
+    - type: Allow
+      to:
+        cidrSelector: 10.102.1.1/32
+    # Mojang: version manifest + server jar download
+    - type: Allow
+      to:
+        dnsName: piston-meta.mojang.com
+    - type: Allow
+      to:
+        dnsName: piston-data.mojang.com
+    # Mojang: player authentication + profile API (USER_API_PROVIDER=mojang)
+    - type: Allow
+      to:
+        dnsName: sessionserver.mojang.com
+    - type: Allow
+      to:
+        dnsName: api.mojang.com
+    # When switching TYPE to PAPER, also allow:
+    # - dnsName: api.papermc.io
+    # - dnsName: repo.papermc.io
+    - type: Deny
+      to:
+        cidrSelector: 0.0.0.0/0

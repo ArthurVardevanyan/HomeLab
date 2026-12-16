@@ -1,0 +1,35 @@
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: minecraft
+  namespace: minecraft
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  labels:
+    app: minecraft
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: minecraft
+  updatePolicy:
+    # Matches the StatefulSet resizePolicy (NotRequired) — in-place resize
+    # first, pod restart only when the kernel can't apply it.
+    updateMode: "InPlaceOrRecreate"
+  resourcePolicy:
+    containerPolicies:
+      - containerName: minecraft
+        minAllowed:
+          # Never drop below the fixed 4G JVM heap (MEMORY=4G) plus
+          # off-heap overhead.
+          cpu: 100m
+          memory: 4Gi
+        maxAllowed:
+          cpu: "2"
+          memory: 6Gi # Caps at the container memory limit
+        controlledResources:
+          - cpu
+          - memory
+        controlledValues: RequestsOnly # "RequestsAndLimits"

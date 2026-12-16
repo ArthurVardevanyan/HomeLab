@@ -1,0 +1,28 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minecraft
+  namespace: minecraft
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: "10.101.9.242"
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/instance: minecraft
+spec:
+  loadBalancerClass: metallb.io/metallb-class
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+    - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+    # Non-default port to reduce scan noise; clients connect via the
+    # _minecraft._tcp SRV record (see overlays/okd/dns.yaml + README).
+    - name: minecraft
+      port: 25583
+      targetPort: minecraft
+      protocol: TCP
+  selector:
+    app: minecraft
