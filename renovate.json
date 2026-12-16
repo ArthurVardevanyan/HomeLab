@@ -9,8 +9,28 @@
         "\"(?<depName>[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?)@(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
       ],
       "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "Minecraft VERSION env in the minecraft StatefulSet (Mojang version manifest, releases only)",
+      "managerFilePatterns": [
+        "/kubernetes/minecraft/base/statefulset\\.yaml$/"
+      ],
+      "matchStrings": ["- name: VERSION\\s+value: \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "minecraft-java",
+      "datasourceTemplate": "custom.minecraft-java",
+      "versioningTemplate": "loose"
     }
   ],
+  "customDatasources": {
+    "minecraft-java": {
+      "defaultRegistryUrlTemplate": "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+      "format": "json",
+      "transformTemplates": [
+        "{\"releases\": $map($.versions[type='release'], function($v) {\"version\": $v.id, \"releaseTimestamp\": $v.releaseTime})}"
+      ]
+    }
+  },
   "packageRules": [
     {
       "matchFileNames": ["containers/**"],

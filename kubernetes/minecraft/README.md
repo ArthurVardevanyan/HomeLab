@@ -42,21 +42,28 @@ UniFi DNS override in `overlays/okd/dns.yaml` (no hairpin NAT).
 
 ## Configuration
 
-| Item              | Value                                                            |
-| ----------------- | ---------------------------------------------------------------- |
-| Server type       | `VANILLA` (switch `TYPE` to `PAPER` later — see below)           |
-| Minecraft version | `26.4` (Deep Freeze; latest stable as of 2026-12)                |
-| Image             | `itzg/minecraft-server:2026.12.0-java25` (MC 26.x needs Java 25) |
-| External port     | `25583` (non-default to reduce scan noise)                       |
-| Auth              | `ONLINE_MODE=true` + whitelist + ops from Vault                  |
-| Heap              | `MEMORY=4G` (requests 2Gi / limits 6Gi)                          |
-| Autoscaling       | VPA (`InPlaceOrRecreate`, requests-only; memory floored at 4Gi   |
-|                   | so requests never drop below the fixed 4G heap)                  |
-| Storage           | `rook-ceph-block` 20Gi, backed up daily by Velero                |
+| Item              | Value                                                             |
+| ----------------- | ----------------------------------------------------------------- |
+| Server type       | `VANILLA` (switch `TYPE` to `PAPER` later — see below)            |
+| Minecraft version | `26.4` (Deep Freeze; Renovate opens a PR for new Mojang releases) |
+| Image             | `itzg/minecraft-server:2026.12.0-java25` (MC 26.x needs Java 25)  |
+| External port     | `25583` (non-default to reduce scan noise)                        |
+| Auth              | `ONLINE_MODE=true` + whitelist + ops from Vault                   |
+| Difficulty        | `hard` (hardest difficulty — not hardcore mode)                   |
+| Distances         | view 15 / simulation 10 chunks                                    |
+| Heap              | `MEMORY=4G` (requests 2Gi / limits 6Gi)                           |
+| Autoscaling       | VPA (`InPlaceOrRecreate`, requests-only; memory floored at 4Gi    |
+|                   | so requests never drop below the fixed 4G heap)                   |
+| Storage           | `rook-ceph-block` 20Gi, backed up daily by Velero                 |
 
 Whitelist and ops usernames are personal information and live in Vault at
 `secret/homelab/minecraft` (keys `whitelist`, `ops`; comma-separated Java
 Edition profile names). ESO syncs them into the `minecraft-config` Secret.
+
+Game settings are env-driven: `OVERRIDE_SERVER_PROPERTIES=true` makes the
+container re-apply the StatefulSet's env vars to `server.properties` on
+every start — edit the manifest, not the file on the PVC. In-game
+`whitelist.json`/`ops.json` changes (e.g., `/whitelist add`) are preserved.
 
 ## Manual setup
 

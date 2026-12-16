@@ -11,7 +11,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
 spec:
   revisionHistoryLimit: 0
-  replicas: 1
+  # Intentionally unset: keeps the replica count out of ArgoCD's diff so a
+  # manual `kubectl scale` is not reverted on sync. API default is 1.
+  #replicas: 1
   serviceName: minecraft
   selector:
     matchLabels:
@@ -83,6 +85,22 @@ spec:
             # the default PlayerDB provider (more reliable).
             - name: USER_API_PROVIDER
               value: "mojang"
+            # Game tuning. Simulation distance stays at 10: it drives the
+            # single-threaded tick loop (mob spawning, crops, redstone),
+            # while view distance mainly costs parallel chunk generation —
+            # the node (16 cores) has headroom for it.
+            - name: DIFFICULTY
+              value: "hard"
+            - name: VIEW_DISTANCE
+              value: "15"
+            - name: SIMULATION_DISTANCE
+              value: "10"
+            # Re-apply env vars to the existing server.properties on every
+            # start (already the image default; pinned so a future image
+            # bump cannot change the behavior). whitelist.json/ops.json and
+            # in-game changes are unaffected.
+            - name: OVERRIDE_SERVER_PROPERTIES
+              value: "true"
             - name: MEMORY
               value: "4G"
             - name: MAX_PLAYERS
