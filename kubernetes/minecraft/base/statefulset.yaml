@@ -1,0 +1,145 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minecraft
+  namespace: minecraft
+  labels:
+    app: minecraft
+    app.kubernetes.io/instance: minecraft
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  revisionHistoryLimit: 0
+  replicas: 1
+  serviceName: minecraft
+  selector:
+    matchLabels:
+      app: minecraft
+  template:
+    metadata:
+      labels:
+        app: minecraft
+    spec:
+      schedulerName: default-scheduler
+      securityContext:
+        # restricted-v2 assigns the UID/GID from the namespace range; the
+        # rook-ceph-block volume inherits the namespace supplemental group,
+        # which the server process needs in order to write /data.
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      restartPolicy: Always
+      dnsPolicy: ClusterFirst
+      automountServiceAccountToken: false
+      # Grace period for a clean world save on shutdown (RCON stop).
+      terminationGracePeriodSeconds: 120
+      containers:
+        # renovate: datasource=docker depName=docker.io/itzg/minecraft-server
+        # REF: <https://github.com/itzg/docker-minecraft-server>
+        - image: docker.io/itzg/minecraft-server:2026.12.0-java25@sha256:a24eddcd8030a3d1debf24ab0a569203838481abf77bcf8225c9ee4254b066b1
+          imagePullPolicy: IfNotPresent
+          name: minecraft
+          securityContext:
+            privileged: false
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - containerPort: 25565
+              name: minecraft
+              protocol: TCP
+          resizePolicy:
+            - resourceName: cpu
+              restartPolicy: NotRequired
+            - resourceName: memory
+              restartPolicy: NotRequired
+          resources:
+            requests:
+              cpu: 500m
+              memory: 2Gi
+            limits:
+              cpu: "4"
+              memory: 6Gi
+          env:
+            - name: EULA
+              value: "TRUE"
+            # Switch to PAPER later by changing this value; snapshot the
+            # world (Velero) first. Plugin hosts must then be added to the
+            # EgressFirewall.
+            - name: TYPE
+              value: "VANILLA"
+            # MC 26.x requires Java 25 — pinned via the -java25 image tag.
+            - name: VERSION
+              value: "26.4"
+            - name: ONLINE_MODE
+              value: "true"
+            # Resolve whitelist/ops usernames via the Mojang API instead of
+            # the default PlayerDB provider (more reliable).
+            - name: USER_API_PROVIDER
+              value: "mojang"
+            - name: MEMORY
+              value: "4G"
+            - name: MAX_PLAYERS
+              value: "20"
+            - name: MOTD
+              value: "mc.arthurvardevanyan.com - friends only"
+            # Keeps white-list=true in server.properties even if the secret
+            # is empty, so a missing Vault value locks the server instead of
+            # opening it.
+            - name: ENABLE_WHITELIST
+              value: "true"
+            - name: WHITELIST
+              valueFrom:
+                secretKeyRef:
+                  name: minecraft-config
+                  key: whitelist
+            - name: OPS
+              valueFrom:
+                secretKeyRef:
+                  name: minecraft-config
+                  key: ops
+          volumeMounts:
+            - name: minecraft-data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          # First boot downloads the server jar and generates the world.
+          startupProbe:
+            tcpSocket:
+              port: minecraft
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket:
+              port: minecraft
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # TCP-only probe: detects a closed port, not a hung tick loop.
+          livenessProbe:
+            tcpSocket:
+              port: minecraft
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      enableServiceLinks: false
+  volumeClaimTemplates:
+    - metadata:
+        name: minecraft-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: rook-ceph-block
+        resources:
+          requests:
+            storage: 20Gi
