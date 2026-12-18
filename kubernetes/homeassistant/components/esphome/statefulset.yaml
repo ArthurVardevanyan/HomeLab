@@ -1,0 +1,130 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: esphome
+  namespace: homeassistant
+  labels:
+    app: esphome
+    app.kubernetes.io/instance: homeassistant
+spec:
+  replicas: 1
+  serviceName: esphome
+  revisionHistoryLimit: 0
+  selector:
+    matchLabels:
+      app: esphome
+  template:
+    metadata:
+      labels:
+        app: esphome
+      annotations:
+        # Attach to IoT VLAN (bond4-nad-vlan3) so the dashboard can reach
+        # ESPHome devices on their L2 segment: OTA (8266), API (6053) and
+        # mDNS discovery all require being on the devices' VLAN. The device
+        # builder UI is also reachable directly at 10.101.3.10:6052.
+        k8s.v1.cni.cncf.io/networks: |
+          [{
+            "name": "bond4-nad-vlan3",
+            "namespace": "default",
+            "mac": "10:01:02:00:30:0c",
+            "ips": ["10.101.3.10/24"]
+          }]
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+        fsGroup: 1000790000 # Namespace Random UID, AutoDetection Not Picking Up
+      serviceAccountName: esphome-sa
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: esphome
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+      containers:
+        - name: esphome
+          # Runs the ESPHome Device Builder dashboard (bundled since
+          # 2026.6) for composing, compiling and OTA-flashing device
+          # firmware.
+          # renovate: datasource=docker depName=docker.io/esphome/esphome
+          image: docker.io/esphome/esphome:2026.12.1@sha256:b6b3e5196f1cf31bd8ea3223e45762b52aaca729a1b3e36284a4b28f21594f3e
+          securityContext:
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          env:
+            # The image ships as root with everything under /root; under an
+            # arbitrary OpenShift UID that is not writable, so point HOME at
+            # the emptyDir /tmp (PlatformIO settings land there, caches stay
+            # on the /config PVC via the entrypoint's ESPHOME_*_PREFIX vars).
+            - name: HOME
+              value: /tmp
+          ports:
+            - containerPort: 6052
+              name: http
+              protocol: TCP
+          resizePolicy:
+            - resourceName: cpu
+              restartPolicy: NotRequired
+            - resourceName: memory
+              restartPolicy: NotRequired
+          resources:
+            limits:
+              cpu: "2"
+              memory: 4Gi
+            requests:
+              cpu: 100m
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /version
+              port: http
+              scheme: HTTP
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /version
+              port: http
+              scheme: HTTP
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /version
+              port: http
+              scheme: HTTP
+            timeoutSeconds: 5
+            periodSeconds: 5
+            successThreshold: 1
+            initialDelaySeconds: 3
+            failureThreshold: 60
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          imagePullPolicy: IfNotPresent
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30
+      dnsPolicy: ClusterFirst
+      automountServiceAccountToken: false
+      schedulerName: default-scheduler
+      enableServiceLinks: false
