@@ -1,0 +1,27 @@
+---
+# The dashboard UI is reachable from the LAN directly at 10.101.3.10:6052
+# (macvlan attachment) in addition to the Gateway route; allow that path.
+# Device OTA/mDNS traffic leaves via the NAD interface and is not subject to
+# OVN policy (see EgressFirewall comment), so no egress rule is needed for it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-lan-to-esphome-ingress
+  namespace: homeassistant
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/instance: homeassistant
+spec:
+  policyTypes:
+    - Ingress
+  podSelector:
+    matchLabels:
+      app: esphome
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.101.3.0/24
+      ports:
+        - port: 6052
+          protocol: TCP
