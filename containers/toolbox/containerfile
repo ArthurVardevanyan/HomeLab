@@ -3,11 +3,11 @@
 FROM quay.io/projectquay/clair-action:v0.0.16@sha256:a4f36fc822dd6ae9ea4031fb5cfe642c39f37ddf46043b70433c95d27e5959eb AS clair
 
 # renovate: datasource=docker depName=node
-FROM node:26.14.0-trixie@sha256:6d0ae40489ede3f88e546051a5cfb39e4f84390909f8966590da1956b37ad65c AS node-tools
+FROM node:26.15.1-trixie@sha256:f7efbd697621b9f37c18767f5e02f116b2301818fb967b56ee7c049fa5d64be4 AS node-tools
 # renovate: datasource=npm depName=markdownlint-cli
 ENV MARKDOWNLINT_CLI_VERSION=0.50.1
 # renovate: datasource=npm depName=prettier
-ENV PRETTIER_CLI_VERSION=3.10.2
+ENV PRETTIER_CLI_VERSION=3.10.3
 RUN npm install -g \
   markdownlint-cli@${MARKDOWNLINT_CLI_VERSION} \
   prettier@${PRETTIER_CLI_VERSION}
@@ -32,7 +32,7 @@ COPY --from=node-tools /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
 
 # OS packages
 # renovate: datasource=github-releases depName=opentofu/opentofu
-ENV OPENTOFU_VERSION=1.13.11
+ENV OPENTOFU_VERSION=1.13.12
 RUN echo 10 > /etc/dnf/vars/releasever_major && \
   echo 0 > /etc/dnf/vars/releasever_minor && \
   rpm --import https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-10 && \
@@ -66,7 +66,7 @@ RUN python3.14 -m pip install --no-cache-dir ansible==${ANSIBLE_VERSION} && \
 
 # gh, argocd-vault-plugin, yq, kubeconform
 # renovate: datasource=github-releases depName=cli/cli
-ENV GH_VERSION=2.106.1
+ENV GH_VERSION=2.108.0
 # renovate: datasource=github-releases depName=argoproj-labs/argocd-vault-plugin
 ENV ARGOCD_VAULT_VERSION=1.18.2
 # renovate: custom-github-release depName=yannh/kubeconform
@@ -83,7 +83,7 @@ RUN curl -sSL https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${G
 
 # Google Cloud SDK
 # renovate: datasource=docker depName=google/cloud-sdk
-ENV GCLOUD_VERSION=594.0.1
+ENV GCLOUD_VERSION=596.0.1
 RUN curl -L -o /tmp/google-cloud-cli.tar.gz \
   "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-${GCLOUD_VERSION}-linux-x86_64.tar.gz" && \
   tar -xzf /tmp/google-cloud-cli.tar.gz -C /usr/local && rm -f /tmp/google-cloud-cli.tar.gz && \
@@ -109,7 +109,7 @@ RUN curl -L -o /tmp/google-cloud-cli.tar.gz \
 
 # Go toolchain
 # renovate: datasource=golang-version depName=go
-ENV GO_VERSION=1.27.4
+ENV GO_VERSION=1.27.5
 RUN curl -L -o go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" && \
   tar -xzf go.tar.gz -C /usr/local --no-same-owner && rm -f go.tar.gz && \
   mkdir -p /go && \
@@ -119,7 +119,7 @@ RUN curl -L -o go.tar.gz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" 
 
 # golangci-lint
 # renovate: datasource=github-releases depName=golangci/golangci-lint
-ENV GOLANGCI_LINT_VERSION=2.15.0
+ENV GOLANGCI_LINT_VERSION=2.16.0
 RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64.tar.gz" \
   "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}/golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64.tar.gz" && \
   curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o golangci-lint-checksums.txt \
@@ -133,7 +133,7 @@ ENV \
   # renovate: custom-github-release depName=okd-project/okd versioning=loose
   OKD_VERSION=5.0.0-okd-scos.10\
   # renovate: custom-github-release depName=ko-build/ko
-  KO_VERSION=0.19.1 \
+  KO_VERSION=0.19.2 \
   # renovate: datasource=github-releases depName=hashicorp/vault
   VAULT_VERSION=2.2.2
 RUN curl -L -o openshift-client-linux.tar.gz https://github.com/okd-project/okd/releases/download/${OKD_VERSION}/openshift-client-linux-${OKD_VERSION}.tar.gz && \
@@ -156,9 +156,9 @@ RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "kustomize_v${KUSTO
 
 # syft + cosign (SBOM generation and attestation)
 # renovate: datasource=github-releases depName=anchore/syft
-ENV SYFT_VERSION=1.57.2
+ENV SYFT_VERSION=1.58.0
 # renovate: datasource=github-releases depName=sigstore/cosign
-ENV COSIGN_VERSION=3.1.6
+ENV COSIGN_VERSION=3.1.7
 RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "syft_${SYFT_VERSION}_linux_amd64.tar.gz" \
   "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz" && \
   curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o syft-checksums.txt \
@@ -172,13 +172,13 @@ RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "syft_${SYFT_VERSIO
 
 # goreleaser, git-cliff, task, k8s-gitops-ci
 # renovate: datasource=github-releases depName=goreleaser/goreleaser
-ENV GORELEASER_VERSION=2.20.4
+ENV GORELEASER_VERSION=2.20.6
 # renovate: datasource=github-releases depName=orhun/git-cliff
 ENV GIT_CLIFF_VERSION=2.14.2
 # renovate: datasource=github-releases depName=go-task/task
 ENV TASK_VERSION=3.55.0
 # renovate: datasource=github-releases depName=ArthurVardevanyan/k8s-gitops-ci
-ENV K8S_GITOPS_CI_VERSION=0.64.4
+ENV K8S_GITOPS_CI_VERSION=0.65.0
 RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "goreleaser_Linux_x86_64.tar.gz" \
   "https://github.com/goreleaser/goreleaser/releases/download/v${GORELEASER_VERSION}/goreleaser_Linux_x86_64.tar.gz" && \
   curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o goreleaser-checksums.txt \
