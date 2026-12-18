@@ -439,3 +439,36 @@ spec:
           protocol: UDP
         - port: 5353
           protocol: TCP
+---
+# GitOps AI troubleshooting (OpenShift GitOps 1.23): both ArgoCD instances'
+# notifications controllers POST /api/v1/diagnose to the AI controller.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gitops-ai-webhook-ingress
+  namespace: openshift-gitops-operator
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  policyTypes:
+    - Ingress
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gitops-ai-controller
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argocd
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: argocd-notifications-controller
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argocd-apps
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: argocd-apps-notifications-controller
+      ports:
+        - port: 8443
+          protocol: TCP
