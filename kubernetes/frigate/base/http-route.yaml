@@ -1,0 +1,27 @@
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: frigate
+  namespace: frigate
+  annotations:
+    externaldns.k8s.io: unifi
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+      name: frigate
+      namespace: frigate
+  hostnames: ["frigate.arthurvardevanyan.com"]
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: frigate
+          namespace: frigate
+          port: 8971
+          weight: 1
+      matches:
+        - path:
+            type: PathPrefix
+            value: /

@@ -1,0 +1,212 @@
+---
+# Frigate NVR — MANUAL SYNC ONLY, STAGED.
+#
+# The image is pinned to 0.19.0-beta1, the first Frigate release with
+# rootless support (non-root is the default; docs: configuration/non_root),
+# which is what this spec targets (no SCC, `restricted` PSA, arbitrary UID).
+# The app is registered in ArgoCD as a manual-sync Application on purpose:
+# 0.19.0-beta1 is a prerelease — hit Sync only when ready to run the beta
+# (bump to the 0.19.0 stable tag when it publishes; Renovate does not track
+# prereleases automatically).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frigate
+  namespace: frigate
+  labels:
+    app.kubernetes.io/instance: frigate
+    app: frigate
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  # Single writer of /config (sqlite) and /media/frigate — never run two.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: frigate
+  template:
+    metadata:
+      labels:
+        app: frigate
+      annotations:
+        # Second interface: direct L2 access to the Reolink cameras on
+        # VLAN3 (10.101.3.0/24), same pattern as homeassistant. OVN
+        # NetworkPolicy/EgressFirewall do not filter this interface.
+        k8s.v1.cni.cncf.io/networks: |
+          [{
+            "name": "bond4-nad-vlan3",
+            "namespace": "default",
+            "mac": "10:01:02:00:30:0c",
+            "ips": ["10.101.3.10/24"]
+          }]
+    spec:
+      serviceAccountName: frigate
+      automountServiceAccountToken: false
+      dnsPolicy: ClusterFirst
+      enableServiceLinks: false
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      # Rootless by design: no runAsUser/runAsGroup/fsGroup. OpenShift
+      # restricted-v2 admission assigns the namespace arbitrary UID and the
+      # namespace fsGroup; the NFS export uses no_root_squash and the RBD
+      # PVC is group-writable via fsGroup, so both volumes work for the
+      # assigned UID. On first boot Frigate runs an ownership sweep over
+      # /config and /media/frigate; chown over NFS from the non-root UID
+      # may warn and retry on each boot (harmless — writes are covered by
+      # the no_root_squash export + fsGroup).
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        # Git is the source of truth for config.yml: copy the ConfigMap
+        # over /config/config.yml on every start (UI edits are ephemeral).
+        - name: seed-config
+          # renovate: datasource=docker depName=ghcr.io/blakeblackshear/frigate
+          # Pinned to 0.19.0-beta1 (prerelease — Renovate does not track
+          # prereleases; bump tag + digest manually to 0.19.0 stable).
+          image: ghcr.io/blakeblackshear/frigate:0.19.0-beta1@sha256:8d20dd4a30e574dd2c55f3d9a1812eb2b502a0a89e1aa013884d7100ae9e1f33
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - cp -f /config-src/config.yml /config/config.yml
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: config-src
+              mountPath: /config-src
+              readOnly: true
+      containers:
+        - name: frigate
+          # renovate: datasource=docker depName=ghcr.io/blakeblackshear/frigate
+          # Pinned to 0.19.0-beta1 (prerelease — Renovate does not track
+          # prereleases; bump tag + digest manually to 0.19.0 stable).
+          image: ghcr.io/blakeblackshear/frigate:0.19.0-beta1@sha256:8d20dd4a30e574dd2c55f3d9a1812eb2b502a0a89e1aa013884d7100ae9e1f33
+          imagePullPolicy: IfNotPresent
+          ports:
+            # 5000: internal unauthenticated UI/API (in-cluster integrations
+            # + metrics); 8971: authenticated UI/API, the only port exposed
+            # through the gateway.
+            - name: internal
+              containerPort: 5000
+              protocol: TCP
+            - name: external
+              containerPort: 8971
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: frigate-secrets
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+              gpu.intel.com/xe: "1"
+            limits:
+              # Memory limit covers the memory-backed emptyDirs (tmpfs is
+              # charged to the pod's cgroup).
+              cpu: "4"
+              memory: 8Gi
+              gpu.intel.com/xe: "1"
+          # Frigate's unauthenticated health endpoint: GET /api/ answers as
+          # soon as the web server is up (no /api/health route exists).
+          startupProbe:
+            httpGet:
+              path: /api/
+              port: internal
+            periodSeconds: 5
+            failureThreshold: 60 # up to 5 min for model load / DB migrations
+          readinessProbe:
+            httpGet:
+              path: /api/
+              port: internal
+            periodSeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /api/
+              port: internal
+            periodSeconds: 30
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            # Frigate >= 0.19 supports a read-only root filesystem in its
+            # default non-root mode (not with PUID/PGID or EXTRA_GROUPS,
+            # which write to /etc; neither is used here).
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: media
+              mountPath: /media/frigate
+            # tmpfs staging: recording segments are assembled here and only
+            # complete, retained segments are moved to the UNAS NFS share —
+            # keeps steady-state writes off the UNAS SSDs.
+            - name: cache
+              mountPath: /tmp/cache
+            # Rootfs is read-only: s6 copies its service scripts into /run
+            # and executes them from there (needs exec — a disk-backed
+            # emptyDir, not tmpfs, avoids the noexec trap), and nginx's
+            # client_body/temp dirs need writable /tmp.
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+            # tmpfs for ffmpeg/s6 shared buffers, go2rtc config and nginx
+            # proxy cache (never touches disk).
+            - name: shm
+              mountPath: /dev/shm
+      nodeSelector:
+        feature.node.kubernetes.io/custom-intel.xe.gpu: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/gpu
+          operator: Exists
+          effect: NoSchedule
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: frigate-config
+        - name: media
+          persistentVolumeClaim:
+            claimName: frigate
+        - name: cache
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+        - name: run
+          emptyDir: {}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+        - name: config-src
+          configMap:
+            name: frigate-config

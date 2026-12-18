@@ -1,0 +1,26 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frigate
+  namespace: frigate
+  labels:
+    app.kubernetes.io/instance: frigate
+    app.kubernetes.io/name: frigate
+    app.kubernetes.io/service: frigate
+    app: frigate
+spec:
+  type: ClusterIP
+  ports:
+    # 5000 stays cluster-internal (HA integration, Prometheus metrics).
+    - name: internal
+      port: 5000
+      targetPort: internal
+      protocol: TCP
+    # 8971 is the authenticated UI/API port the gateway fronts.
+    - name: external
+      port: 8971
+      targetPort: external
+      protocol: TCP
+  selector:
+    app: frigate
