@@ -30,6 +30,13 @@ llama-server (llama.cpp SYCL).
     - [SaaS Comparison](#saas-comparison)
     - [Known Gaps](#known-gaps)
   - [Measured Performance (2026-12-14)](#measured-performance-2026-12-14)
+  - [Measured Performance (2026-12-18)](#measured-performance-2026-12-18)
+    - [Workload profile (fleet reality, not synthetic)](#workload-profile-fleet-reality-not-synthetic)
+    - [Production concurrency collapse (2026-12-18 1408–1423 UTC)](#production-concurrency-collapse-2026-12-18-14081423-utc)
+    - [Concurrency sweep — regime A: short distinct prompts](#concurrency-sweep--regime-a-short-distinct-prompts)
+    - [Concurrency sweep — regime B: realistic long-context prompts](#concurrency-sweep--regime-b-realistic-long-context-prompts)
+    - [Findings](#findings)
+    - [Decision](#decision)
   - [Memory model](#memory-model)
     - [Per-GPU VRAM (static at load)](#per-gpu-vram-static-at-load)
     - [Host RAM](#host-ram)
@@ -576,10 +583,13 @@ plus the absence of TP/cross-card communication overhead.
 3. **35B-A3B sample is small** — only 3–4 true clean-decode windows measured.
    Numbers are directional; need a longer dedicated 35B session for
    confidence.
-4. **Concurrency barely tested** — the original run was single-stream
-   (`--max-num-seqs 4`, 1 running req). The 2026-10-21 A/B added a
-   2-concurrent-request pass (aggregate 114 tok/s on 27B, 257 tok/s on 35B),
-   but higher concurrency is unmeasured.
+4. **Concurrency barely tested (35B/27B)** — the original run was
+   single-stream (`--max-num-seqs 4`, 1 running req). The 2026-10-21 A/B
+   added a 2-concurrent-request pass (aggregate 114 tok/s on 27B, 257 tok/s
+   on 35B), but higher concurrency is unmeasured on those models.
+   `qwen4-35b-a3b` is the exception: full N=1→8 sweeps in both short- and
+   long-context regimes plus a production KV collapse were measured
+   2026-12-18 — see [Measured Performance (2026-12-18)](#measured-performance-2026-12-18).
 5. **No Prometheus percentiles** — data above is from 10-second-window
    averages in vLLM engine logs. True p50/p99/p999 inter-token latency would
    require querying the vLLM `/metrics` endpoint directly.
@@ -643,6 +653,103 @@ Two measurement pitfalls found in this run:
 - Without `stream_options.include_usage` there is no `completion_tokens` to
   divide by, and chunk-based rates are wrong (MTP delivers ~2.4 tokens per
   chunk).
+
+## Measured Performance (2026-12-18)
+
+> **Config:** `qwen4-35b-a3b` (FP8, TP=2, MTP3, `--max-model-len 229376`,
+> KV pool 462,253 tokens fp8, `--max-num-batched-tokens 4096`), running
+> `--max-num-seqs 8` at the time of every measurement below.
+> **Method:** concurrency harness executed inside the llama-swap pod against
+> the proxied engine (`127.0.0.1:8080`), streaming SSE with
+> `stream_options: {"include_usage": true}`, temperature 0, 512 output
+> tokens, distinct prompts (unique topics / random word-salad calibrated at
+> 0.578 tok/char **on the engine**) so the prefix cache cannot dedupe.
+> Engine sampled at 1 s intervals from `:8004/metrics`
+> (`num_requests_running/waiting`, `kv_cache_usage_perc`,
+> `num_preemptions_total`); production history from Thanos range queries on
+> the same `vllm:*` series.
+
+### Workload profile (fleet reality, not synthetic)
+
+Thanos over this model's live traffic: **p50 prompt 47.8K tokens, p90
+155.7K** — agentic clients (OpenCode-style long sessions) dominate qwen4.
+One p90 request occupies a third of the entire KV pool; three of them
+exceed it. Solo decode ~89–117 tok/s depending on prompt type (see
+[2026-12-14](#measured-performance-2026-12-14)).
+
+### Production concurrency collapse (2026-12-18 14:08–14:23 UTC)
+
+An unprompted burst of agentic traffic produced a full collapse-and-recovery
+cycle under the cap of 8:
+
+| Phase                      | Concurrency                      | Aggregate gen   | TTFT p50    | ITL p50          | KV                    |
+| -------------------------- | -------------------------------- | --------------- | ----------- | ---------------- | --------------------- |
+| Ramp (12:47–14:07)         | 1–4 running                      | 50–100 tok/s    | 0.8–2.3 s   | 0.037 s          | ≤ 0.66                |
+| **Collapse (14:08–14:23)** | **5–7 running, up to 5 waiting** | **21–24 tok/s** | **60–91 s** | **0.65 s (17×)** | **0.96, preemptions** |
+| Recovery (14:24–14:48)     | 2–3 running                      | 107–122 tok/s   | ~0.8 s      | 0.038 s          | low                   |
+
+All 4 preemptions in the pod's 3.5-day lifetime fired inside this one
+15-minute window.
+
+### Concurrency sweep — regime A: short distinct prompts
+
+~70-token prompts, decode-bound, no KV confound:
+
+| N   | Wall  | Aggregate tok/s | Per-req avg (min) | TTFT max |
+| --- | ----- | --------------- | ----------------- | -------- |
+| 1   | 5.0 s | 102.6           | 102.6             | 0.07 s   |
+| 2   | 6.1 s | 167.5           | 84.1 (83.8)       | 0.35 s   |
+| 4   | 7.3 s | 281.3           | 71.7 (70.3)       | 0.38 s   |
+| 8   | 9.8 s | 419.8           | 56.4 (52.5)       | 0.31 s   |
+
+**No compute knee through 8** — aggregate scales 4.1× at 8× concurrency.
+The A3B MoE (~3B active params) has enormous batching headroom; a batch-8
+request still decodes at 52–60 tok/s. For short prompts, 8 is strictly
+better than 4.
+
+### Concurrency sweep — regime B: realistic long-context prompts
+
+Phase A, uniform ~50K-token prompts (≈ fleet p50). Phase B, realistic mix
+at N=8 (1×150K + 3×48K + 4×10K = 73% of pool). Phase C, oversubscribed mix
+(2×150K + 4×48K + 2×10K = 112% of pool):
+
+| Level               | Wall    | Prefill rate | TTFT min→max     | Decode tps avg (min) | run_max | KV max   | preempt | all-N together |
+| ------------------- | ------- | ------------ | ---------------- | -------------------- | ------- | -------- | ------- | -------------- |
+| A N=1 (50K)         | 24.7 s  | 2.0K tok/s   | 19.0 s           | 88.8                 | 1       | 0.19     | 0       | 24 s           |
+| A N=2               | 45.7 s  | 2.2K tok/s   | 19.0→38.7 s      | 46.2 (19.8)          | 2       | 0.34     | 0       | 26 s           |
+| A N=4               | 87.5 s  | 2.3K tok/s   | 19.0→78.5 s      | 23.4 (7.8)           | 4       | 0.65     | 0       | 25 s           |
+| A N=8 (87% of pool) | 172.6 s | 2.3K tok/s   | 19.0→**165.2 s** | 15.9 (4.8)           | **6**   | **0.97** | 0       | **0 s**        |
+| B mix (fits)        | 177.5 s | ~1.9K tok/s  | 18.0→170.8 s     | 18.2 (7.6)           | 7       | 0.83     | 0       | 0 s            |
+| C mix (over pool)   | 288.1 s | ~1.8K tok/s  | 18.1→**279.2 s** | 19.7 (3.2)           | 5       | 0.97     | 0       | 0 s            |
+
+### Findings
+
+1. **Prefill is the hard bottleneck at long context: ~2.3K tok/s, flat
+   regardless of N.** Wall time scaled linearly with N at 50K contexts
+   (≈19 s × N) — every concurrent arrival adds ~19 s of prefill queue for
+   everyone behind it. TTFT grew to 165 s (N=8) and 279 s (oversubscribed),
+   reproducing the production collapse (60–91 s) on demand.
+2. **Long-context aggregate output is flat (~21–24 tok/s) at every N from 1
+   to 8.** Slots past ~2 buy nothing for this workload — they only dilute
+   decode (88.8 → 15.9 avg, worst 3.2 tok/s) and push KV to the wall.
+3. **"All 8 running at once" never happened in any long-context level** —
+   not even phase B with 27% KV headroom (`all-N-together = 0 s`). Under
+   real context sizes `--max-num-seqs 8` is an illusion: the engine
+   self-limits to 5–7 while admitting enough sequences to starve decode.
+4. **Batching gains are real but regime-specific**: they exist for short
+   prompts (+309% aggregate at N=8) and vanish above ~10K-token contexts —
+   i.e. everywhere this fleet's traffic actually lives (p50 48K).
+
+### Decision
+
+`--max-num-seqs` **8 → 4** for qwen4-35b-a3b. Cap 4 keeps every batching
+gain that materializes for the actual workload (short-prompt N=4 scaling is
+identical at 4 or 8; long-context aggregate is flat), bounds worst-case
+prefill queue to ~3 arrivals deep, and keeps 4 concurrent sessions inside
+the KV pool at p50 sizes (4×48K = 192K ≪ 462K). Queued requests wait ~15 s;
+thrashed requests waited 60–91 s. Watch `vllm:num_preemptions_total` and the
+TTFT histogram after the rollout — if short-prompt (chat-style) traffic ever
+dominates, the cap can go back up.
 
 ## Memory model
 
