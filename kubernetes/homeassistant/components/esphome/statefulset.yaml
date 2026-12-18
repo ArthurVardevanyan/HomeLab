@@ -35,7 +35,10 @@ spec:
         seccompProfile:
           type: RuntimeDefault
         runAsNonRoot: true
-        fsGroup: 1000790000 # Namespace Random UID, AutoDetection Not Picking Up
+        # No fsGroup: 1000790000 is outside this namespace's SCC range
+        # (1000930000/10000) and restricted-v2 rejects the pod. OpenShift
+        # injects the namespace group automatically, which makes the PVC
+        # group-writable for the arbitrary UID.
       serviceAccountName: esphome-sa
       dnsConfig:
         options:
