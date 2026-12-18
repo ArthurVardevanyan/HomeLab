@@ -3,7 +3,7 @@
 # Base: vLLM XPU nightly (0.36.0rc1 generation, vllm bbeefbde 2026-12-18,
 #       Python 3.14; includes the Qwen4 XPU enablement vllm#71866 and the
 #       Arc B-series QSA launch config + NVFP4 KV support vllm#71939)
-#       + llama-swap v271 SYCL binaries + cookbook MTP + APC + GDN +
+#       + llama-swap v284 SYCL binaries + cookbook MTP + APC + GDN +
 #       backward-copy patches
 #
 # Qwen4-35B-A3B needs a base with the vllm/models/qwen4_exp/xpu/ tree:
@@ -18,9 +18,7 @@
 #
 # renovate: datasource=docker depName=vllm/vllm-openai-xpu versioning=loose
 FROM docker.io/vllm/vllm-openai-xpu:nightly@sha256:3d7f505cbe158356eaea15bbd9511d7e55f94602c57ff7a18f063b960c4edb54 AS vllm-base
-# TODO: Update sha256 digest after rebuilding the Intel B70 v271 image
-# FROM ghcr.io/mostlygeek/llama-swap:v271-intel-b12199@sha256:<REPLACE> AS llama-swap-bin
-FROM ghcr.io/mostlygeek/llama-swap:v271-intel-b12199@sha256:a3103f61c6224499c2e659fc764b1db8bf1c1a01ae3256b10c3eb119dfdf4303 AS llama-swap-bin
+FROM ghcr.io/mostlygeek/llama-swap:v284-intel-b13449@sha256:ab59601bba86fc59f6bf5f63451d68e3810a7b41c5dad22341dc7734324f65ab AS llama-swap-bin
 
 # vllm-wrapper — not shipped in llama-swap release archives, built from source
 #
@@ -28,7 +26,7 @@ FROM ghcr.io/mostlygeek/llama-swap:v271-intel-b12199@sha256:a3103f61c6224499c2e6
 #       stage needs the patch too. Stages don't share filesystems (COPY in
 #       one stage does NOT reach another). So we copy the patch here.
 FROM docker.io/library/golang:1.27-bookworm AS vllm-wrapper-build
-ARG LS_VERSION=271
+ARG LS_VERSION=284
 # renovate: datasource=github-releases depName=mostlygeek/llama-swap
 COPY patches/vllm-wrapper-combined.diff /tmp/patches/vllm-wrapper-combined.diff
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -54,12 +52,14 @@ RUN set -eux; \
   | while read -r name path; do cp -L "${path}" "/app/rt/${name}"; done; \
   }; \
   vendor /app/llama-server /app/libggml-sycl.so; \
-  for name in libur_adapter_level_zero.so.0 libur_adapter_level_zero_v2.so.0 libur_adapter_opencl.so.0; do \
-  src="$(find "${ONEAPI}" -name "${name}" | sort | head -n1)"; \
-  test -n "${src}"; \
+  found=0; \
+  for src in $(find "${ONEAPI}" -name 'libur_adapter_level_zero*.so.0' | sort); do \
+  name="$(basename "${src}")"; \
   cp -L "${src}" "/app/rt/${name}"; \
   vendor "/app/rt/${name}"; \
-  done
+  found=$((found+1)); \
+  done; \
+  test "${found}" -ge 1
 
 # Final image — use vllm-base (has python3, curl, vLLM libs) and overlay llama-swap binaries
 FROM vllm-base
@@ -141,9 +141,11 @@ COPY --from=vllm-wrapper-build /usr/local/bin/vllm-wrapper /app/vllm-wrapper
 # base image needs no edits here (sonames/versions change every release).
 # Each resolved library is copied with `cp -L` under its SONAME, so /app/rt
 # is flat and contains no dangling symlinks (the oneAPI tree is a symlink
-# farm). The UR adapters are dlopen()ed by libsycl/libur_loader and never show
-# up in ldd, so they are vendored by name and their own closure (libumf,
-# libhwloc, libOpenCL) is resolved the same way. Deliberately NOT vendored
+# farm). UR adapters are dlopen()ed by libsycl/libur_loader and never show
+# up in ldd, so they are globbed from the oneAPI tree (level_zero adapters
+# only — oneAPI 2026.2 dropped the OpenCL adapter and llama.cpp runs
+# level_zero-only here) and their own closure (libumf, libhwloc, …) is
+# resolved the same way. Deliberately NOT vendored
 # (must resolve from the host GPU stack): libze_loader.so.1,
 # libze_intel_gpu.so.1, libigc.so.2, libopencl-clang2.so.17.
 #
