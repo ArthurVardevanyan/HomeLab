@@ -1,0 +1,134 @@
+# Frigate NVR configuration — GitOps source of truth.
+#
+# The seed-config init container copies this file into /config on every
+# container start, so edits made in the Frigate web UI are overwritten on
+# restart — make permanent changes here. DB-backed state (user accounts,
+# detections) lives in /config/frigate.db on the persistent /config PVC and
+# survives restarts.
+#
+# Values referenced with {FRIGATE_*} substitution are resolved from the
+# Vault-backed `frigate-secrets` Secret (see base/secret.yaml).
+
+auth:
+  enabled: true
+  # TLS terminates at the OKD gateway (https://frigate.arthurvardevanyan.com),
+  # so the cookie is always delivered to browsers over HTTPS.
+  cookie_secure: true
+  session_length: 86400 # 24h
+  # Brute-force protection; the instance is exposed to the public internet.
+  failed_login_rate_limit: 1/second;5/minute;20/hour
+  # All traffic arrives through the OKD gateway, so without this every
+  # failed login would share the router's single bucket. Trusting the
+  # cluster pod network makes Frigate walk X-Forwarded-For to the real
+  # client IP; the NetworkPolicy already limits reachability to the
+  # gateway pods only.
+  trusted_proxies:
+    - 10.101.32.0/19
+
+# The gateway terminates TLS with the cert-manager certificate, so Frigate
+# serves plain HTTP on 5000/8971 behind it.
+tls:
+  enabled: false
+
+# Object detection runs on gpu-1's Intel Arc Pro B70 (OpenVINO GPU device)
+# using the SSDLite MobileNet v2 IR model bundled in the image (no downloads
+# required at runtime).
+detectors:
+  ov:
+    type: openvino
+    device: GPU
+
+# Optional accuracy upgrade — Frigate 0.18 ships no OpenVINO YOLOv9 download;
+# export yolov9-s-320.onnx yourself (see docs "Object Detectors" page),
+# place it at /config/model_cache/yolo.onnx on the config PVC, then replace
+# the detectors block above with:
+#
+# detectors:
+#   ov:
+#     type: openvino
+#     device: GPU
+# model:
+#   model_type: yolo-generic
+#   width: 320
+#   height: 320
+#   input_tensor: nchw
+#   input_dtype: float
+#   path: /config/model_cache/yolo.onnx
+#   labelmap_path: /labelmap/coco-80.txt
+#
+# Use the `s` or `c` variants; yolov9-m hits an OpenVINO f16 bug on Arc
+# Battlemage until Frigate 0.19.
+
+mqtt:
+  enabled: false # No broker in-cluster; the Home Assistant integration uses Frigate's HTTP API
+
+ffmpeg:
+  # QSV/VAAPI hardware decoding through the Arc render node allocated by the
+  # Intel GPU device plugin. preset-vaapi auto-selects H.264/H.265 decode
+  # profiles, covering both Reolink main and sub streams.
+  hwaccel_args: preset-vaapi
+  input_args: preset-rtsp-generic
+  output_args:
+    # Remux camera streams without re-encoding (protects the SSDs from
+    # continuous encoder load and keeps recordings bit-identical).
+    record: preset-record-generic-audio-copy
+
+detect:
+  enabled: true
+  # Detect resolution is auto-detected from each camera's sub stream.
+  fps: 5
+
+record:
+  enabled: true
+  # SSD-friendly retention: no continuous footage is ever persisted. Only
+  # segments containing something are moved from the RAM cache (/tmp/cache)
+  # to the UNAS NFS share: 7 days of motion, 14 days of footage with
+  # detections, 30 days of footage with alerts (tracked objects).
+  motion:
+    days: 7
+  detections:
+    retain:
+      days: 14
+      mode: motion
+  alerts:
+    retain:
+      days: 30
+      mode: motion
+
+cameras:
+  camera1: # Reolink @ 10.101.3.202 (VLAN3)
+    ffmpeg:
+      inputs:
+        - path: rtsp://homeassistant:{FRIGATE_RTSP_PASSWORD}@10.101.3.202:554/Preview_01_main
+          roles:
+            - record
+        - path: rtsp://homeassistant:{FRIGATE_RTSP_PASSWORD}@10.101.3.202:554/Preview_01_sub
+          roles:
+            - detect
+  camera2: # Reolink @ 10.101.3.159 (VLAN3)
+    ffmpeg:
+      inputs:
+        - path: rtsp://homeassistant:{FRIGATE_RTSP_PASSWORD}@10.101.3.159:554/Preview_01_main
+          roles:
+            - record
+        - path: rtsp://homeassistant:{FRIGATE_RTSP_PASSWORD}@10.101.3.159:554/Preview_01_sub
+          roles:
+            - detect
+  camera3: # Reolink @ 10.101.3.59 (VLAN3)
+    ffmpeg:
+      inputs:
+        - path: rtsp://homeassistant:{FRIGATE_RTSP_PASSWORD}@10.101.3.59:554/Preview_01_main
+          roles:
+            - record
+        - path: rtsp://homeassistant:{FRIGATE_RTSP_PASSWORD}@10.101.3.59:554/Preview_01_sub
+          roles:
+            - detect
+  camera4: # Reolink @ 10.101.3.155 (VLAN3, admin user)
+    ffmpeg:
+      inputs:
+        - path: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@10.101.3.155:554/Preview_01_main
+          roles:
+            - record
+        - path: rtsp://admin:{FRIGATE_RTSP_PASSWORD}@10.101.3.155:554/Preview_01_sub
+          roles:
+            - detect
