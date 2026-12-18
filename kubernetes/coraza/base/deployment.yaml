@@ -6,14 +6,14 @@ metadata:
   name: coraza-kubernetes-operator
   namespace: coraza-system
   labels:
-    helm.sh/chart: coraza-kubernetes-operator-0.1.0
+    helm.sh/chart: coraza-kubernetes-operator-0.5.0
     app.kubernetes.io/name: coraza-kubernetes-operator
     app.kubernetes.io/instance: coraza-kubernetes-operator
     control-plane: coraza-controller-manager
-    app.kubernetes.io/version: "0.2.0"
+    app.kubernetes.io/version: "0.5.0"
     app.kubernetes.io/managed-by: Helm
 spec:
-  replicas: 1 # HA Currently not working due to cache  being tied to leader election
+  replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: coraza-kubernetes-operator
@@ -28,9 +28,6 @@ spec:
         app.kubernetes.io/instance: coraza-kubernetes-operator
         control-plane: coraza-controller-manager
     spec:
-      dnsPolicy: ClusterFirst
-      restartPolicy: Always
-      schedulerName: default-scheduler
       securityContext:
         runAsNonRoot: true
         fsGroupChangePolicy: OnRootMismatch
@@ -38,32 +35,59 @@ spec:
           type: RuntimeDefault
       automountServiceAccountToken: true
       enableServiceLinks: false
-      topologySpreadConstraints:
-        - labelSelector:
-            matchLabels:
-              app.kubernetes.io/name: coraza-kubernetes-operator
-          maxSkew: 1
-          topologyKey: topology.kubernetes.io/zone
-          whenUnsatisfiable: DoNotSchedule
-        - labelSelector:
-            matchLabels:
-              app.kubernetes.io/name: coraza-kubernetes-operator
-          maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: DoNotSchedule
       containers:
         - name: manager
-          image: registry.arthurvardevanyan.com/homelab/coraza-kubernetes-operator:3.0-image@sha256:f4e47674e1d2c4d613ddfa89bb3e7181081d60136d3cf07944c4d2491534efeb
-          imagePullPolicy: IfNotPresent #"ghcr.io/networking-incubator/coraza-kubernetes-operator:latest"
+          # Upstream release v0.6.0-rc.2 (850d4bb): ECDS + bundled envoy-coraza
+          # WASM module (coraza-rs v0.0.3-rc.4, CRS v4.31.0 embedded); see
+          # kubernetes/coraza/README.md for the re-vendoring procedure.
+          image: "ghcr.io/networking-incubator/coraza-kubernetes-operator:v0.6.0-rc.2@sha256:b7e915faf5b803b306ce3fdf42b87e46e0ca8c84f1346131a57bba61b5d9cdbc"
+          imagePullPolicy: IfNotPresent
           command:
             - /manager
           args:
             - --leader-elect=true
             - --health-probe-bind-address=:8081
-            - --metrics-bind-address=:8082
-            - --metrics-secure=true
+            - --metrics-bind-address=:8443
             - --envoy-cluster-name=outbound|80||coraza-kubernetes-operator.coraza-system.svc.cluster.local
-            - --cache-gc-interval=3s
+            - --istio-revision=openshift-gateway
+            - --operator-name=coraza-kubernetes-operator
+            - --xds-cert-path=/etc/coraza-tls
+            - --xds-cert-name=tls.crt
+            - --xds-key-name=tls.key
+            - --xds-ca-path=/etc/coraza-ca/ca.crt
+            - --xds-auth-failure-rate=10
+            - --xds-auth-failure-burst=1024
+            - --xds-max-request-bytes=262144
+            - --xds-write-timeout=30s
+            - --xds-max-connections-per-source=0
+            - "--rule-max-request-body-limit=16777216"
+            - "--rule-response-body-access=Allowed"
+            - "--rule-max-rules=20000"
+            - --zap-devel=false
+            - --zap-encoder=json
+            - --zap-log-level=info
+            - --zap-stacktrace-level=error
+            - --zap-time-encoding=rfc3339nano
+          ports:
+            - name: xds
+              containerPort: 18080
+              protocol: TCP
+            - name: metrics
+              containerPort: 8443
+              protocol: TCP
+            - name: health
+              containerPort: 8081
+              protocol: TCP
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # The operator sets its Go memory limit to 90% of this value.
+            - name: MEMORY_LIMIT_BYTES
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.memory
           securityContext:
             runAsNonRoot: true
             privileged: false
@@ -101,27 +125,40 @@ spec:
             periodSeconds: 10
             successThreshold: 1
             failureThreshold: 3
-          ports:
-            - containerPort: 18080
-              name: http-proxy
-              protocol: TCP
-            - containerPort: 8082
-              name: http
-              protocol: TCP
-            - containerPort: 8081
-              name: health
-              protocol: TCP
+          volumeMounts:
+            - name: xds-serving-cert
+              mountPath: /etc/coraza-tls
+              readOnly: true
+            - name: xds-ca
+              mountPath: /etc/coraza-ca
+              readOnly: true
           resources:
             limits:
-              cpu: 30m
-              memory: 256Mi
+              cpu: 500m
+              memory: 1Gi
             requests:
               cpu: 10m
-              memory: 128Mi
+              memory: 512Mi
           resizePolicy:
             - resourceName: cpu
               restartPolicy: NotRequired
             - resourceName: memory
-              restartPolicy: NotRequired
+              restartPolicy: RestartContainer
+      volumes:
+        - name: xds-serving-cert
+          secret:
+            secretName: coraza-kubernetes-operator-service-ca-cert
+        # Injected by the OpenShift service CA. Mapping only service-ca.crt
+        # keeps the kubelet from starting the operator before the bundle is
+        # there, so the CA it caches at startup is never empty.
+        - name: xds-ca
+          configMap:
+            name: coraza-kubernetes-operator-service-ca
+            items:
+              - key: service-ca.crt
+                path: ca.crt
       serviceAccountName: coraza-kubernetes-operator
       terminationGracePeriodSeconds: 10
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      dnsPolicy: ClusterFirst
