@@ -23,3 +23,33 @@ spec:
             #   - 10.0.0.0/8
             #   - 172.16.0.0/12
             #   - 192.168.0.0/16
+---
+# GitOps AI troubleshooting (OpenShift GitOps 1.23): the notifications
+# controller delivers on-gitops-ai-diagnose webhooks to the AI controller
+# reconciled in the operator namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-gitops-ai-controller
+  namespace: argocd-apps
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/instance: argocd
+spec:
+  policyTypes:
+    - Egress
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-apps-notifications-controller
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-gitops-operator
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gitops-ai-controller
+      ports:
+        - port: 8443
+          protocol: TCP
