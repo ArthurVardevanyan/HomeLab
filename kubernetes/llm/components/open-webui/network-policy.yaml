@@ -31,6 +31,21 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    # open-webui-cleanup CronJob deletes orphaned files via the
+    # /api/v1/files API; without this rule deny-all drops its SYNs and
+    # every delete fails as a transport error (mirrors the
+    # cnpg-open-webui-pgdump-ingress rule that allows the same pods
+    # on 5432).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: llm
+          podSelector:
+            matchLabels:
+              app: open-webui-cleanup
+      ports:
+        - protocol: TCP
+          port: 8080
   egress:
     - to:
         - namespaceSelector:
