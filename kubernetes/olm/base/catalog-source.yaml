@@ -8,10 +8,17 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "1"
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
-    gitops-ci.k8s.io/exempt-image-checksum: quay.io/operatorhubio/catalog:latest
 spec:
   sourceType: grpc
-  image: quay.io/operatorhubio/catalog:latest
+  # Pinned by digest on purpose: quay.io/operatorhubio/catalog:latest is a
+  # mutable tag rebuilt frequently, and with registryPoll (60m) OLM spawned
+  # a new update pod every hour and killed it before ready (it never
+  # reports Ready in OLM v0.38.0's update flow) - endless Terminating
+  # churn and a permanently flapping CatalogSource connectionState.
+  # With a digest pin the poll resolves an unchanged image and no update
+  # cycles run. Bump this digest occasionally for fresh community
+  # operator metadata.
+  image: quay.io/operatorhubio/catalog@sha256:575e330d5feb13c71d8b2973a766fc245c2d59f8cdbed2a6df170188d0033290
   displayName: Community Operators
   publisher: OperatorHub.io
   grpcPodConfig:
