@@ -4,6 +4,12 @@ kind: Ingress
 metadata:
   name: node-exporter
   namespace: prometheus
+  annotations:
+    # MicroShift never stamps status.loadBalancer on ingresses in kube-system
+    # (the router still serves them fine); the hub's Ingress health
+    # customization treats this annotation as an opt-out so the app reports
+    # Healthy instead of Progressing forever.
+    arthurvardevanyan.com/ingress-no-lb-status: "true"
 spec:
   rules:
     - host: node-exporter.microshift.arthurvardevanyan.com

@@ -763,3 +763,33 @@ spec:
       - '*'
       kinds:
       - '*'
+  resourceHealthChecks:
+    - group: networking.k8s.io
+      kind: Ingress
+      check: |
+        -- Ingress health for this hub. MicroShift never stamps
+        -- status.loadBalancer on ingresses in the kube-system namespace
+        -- (verified 2026-12-20: fresh ingresses in app namespaces get
+        -- status within seconds; kube-system ones never do, even though
+        -- the router serves them fine), so those would report
+        -- Progressing forever. Per-resource opt-out annotation:
+        -- arthurvardevanyan.com/ingress-no-lb-status: "true"
+        hs = {
+          status = "Progressing",
+          message = "Waiting for load balancer status",
+        }
+        if obj.status ~= nil and obj.status.loadBalancer ~= nil
+          and obj.status.loadBalancer.ingress ~= nil
+          and #obj.status.loadBalancer.ingress > 0 then
+          hs.status = "Healthy"
+          hs.message = "Ingress has load balancer status"
+          return hs
+        end
+        local annotations = obj.metadata.annotations
+        if annotations ~= nil
+          and annotations["arthurvardevanyan.com/ingress-no-lb-status"] == "true" then
+          hs.status = "Healthy"
+          hs.message = "Load balancer status ignored via annotation (MicroShift does not stamp status for kube-system ingresses)"
+          return hs
+        end
+        return hs
