@@ -1,0 +1,93 @@
+---
+# The nmstate operator (v0.85.x) renders its handler manifests and applies them
+# with server-side apply, including RBAC roles for the nmstate-handler service
+# account. Kubernetes refuses to let an actor grant RBAC permissions it does not
+# itself hold (without the escalate verb), and the operator's OLM-provided
+# ClusterRole only carries a subset of what it tries to grant:
+#
+#   roles.rbac.authorization.k8s.io "nmstate-handler" is forbidden: ... is
+#   attempting to grant RBAC permissions not currently held:
+#   {APIGroups:[apps], Resources:[daemonsets], Verbs:[*]}
+#   {APIGroups:[apps], Resources:[deployments], Verbs:[*]}
+#   {APIGroups:[apps], Resources:[deployments/finalizers], Verbs:[update]}
+#   {APIGroups:[apps], Resources:[replicasets], Verbs:[*]}
+#   {APIGroups:[apps], Resources:[statefulsets], Verbs:[*]}
+#   {APIGroups:[coordination.k8s.io], Resources:[leases], Verbs:[get create update]}
+#
+# Every reconcile of the NMState controller therefore dies in applyRBAC and the
+# handler DaemonSet is never created, leaving NodeNetworkConfigurationPolicies
+# stuck "Waiting for policy to be applied" with an empty status forever.
+#
+# This supplementary ClusterRole makes the operator hold the permissions it
+# grants (so the self-grant check passes) plus the update/patch/watch verbs
+# server-side apply needs to write or update already-existing objects.
+# The RPi microshift only survives this bug because its handler predates the
+# operator upgrade; it logs the same reconcile errors.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: nmstate-operator-extra
+  annotations:
+    # The operator grants verbs:["*"] on apps workloads to its handler role;
+    # the SSA self-grant check requires the operator to hold a literal
+    # wildcard (an explicit verb list does not satisfy it), so this role must
+    # carry one too. Everything else is enumerated explicitly.
+    gitops-ci.k8s.io/exempt-rbac-wildcards: "verbs"
+rules:
+  # Workloads the operator grants to (and manages for) the handler.
+  - apiGroups: ["apps"]
+    resources:
+      - daemonsets
+      - deployments
+      - deployments/finalizers
+      - replicasets
+      - statefulsets
+    verbs: ["*"]
+  # Leader election leases for the handler components (the operator grants
+  # these as an explicit verb set, so holding them explicitly is enough).
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # SSA write verbs for the RBAC objects it manages (OLM role has
+  # create/delete/get/list only).
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles", "clusterrolebindings", "roles", "rolebindings"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  # SSA write verbs for the core objects it manages.
+  - apiGroups: [""]
+    resources:
+      - configmaps
+      - endpoints
+      - events
+      - namespaces
+      - persistentvolumeclaims
+      - pods
+      - secrets
+      - serviceaccounts
+      - services
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["mutatingwebhookconfigurations"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["console.openshift.io"]
+    resources: ["consoleplugins"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: nmstate-operator-extra
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: nmstate-operator-extra
+subjects:
+  - kind: ServiceAccount
+    name: nmstate-operator
+    namespace: nmstate
