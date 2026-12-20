@@ -23,6 +23,19 @@
 # server-side apply needs to write or update already-existing objects.
 # The RPi microshift only survives this bug because its handler predates the
 # operator upgrade; it logs the same reconcile errors.
+#
+# Layer 2 (discovered after layer 1 was fixed, 2026-12-20): the operator sets
+# ownerReferences with blockOwnerDeletion from the handler manifests onto the
+# NMState CR. The API server rejects blockOwnerDeletion unless the applier can
+# also update the owner's finalizers, and the OLM role only carries
+# create/delete/get/list on nmstate.io resources:
+#
+#   roles.rbac.authorization.k8s.io "nmstate-handler" is forbidden: cannot set
+#   blockOwnerDeletion if an ownerReference refers to a resource you can't set
+#   finalizers on
+#
+# Hence the nmstate.io rules below (update/patch plus finalizers/status
+# subresources).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -48,6 +61,28 @@ rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # The nmstate.io API itself. The operator owns these CRs and stamps
+  # ownerReferences (blockOwnerDeletion) from the handler manifests onto the
+  # NMState CR, which requires update access to the owner's finalizers; the
+  # OLM role only carries create/delete/get/list.
+  - apiGroups: ["nmstate.io"]
+    resources:
+      - nmstates
+      - nmstates/finalizers
+      - nmstates/status
+      - nodehandlers
+      - nodehandlers/finalizers
+      - nodehandlers/status
+      - nodehandlerstatuses
+      - nodehandlerstatuses/status
+      - nodestatuses
+      - nodestatuses/status
+      - nodestatetimesyncs
+      - nodestatetimesyncs/finalizers
+      - nodestatetimesyncs/status
+      - nodestatetimesyncstatuses
+      - nodestatetimesyncstatuses/status
+    verbs: ["get", "list", "watch", "update", "patch"]
   # SSA write verbs for the RBAC objects it manages (OLM role has
   # create/delete/get/list only).
   - apiGroups: ["rbac.authorization.k8s.io"]
