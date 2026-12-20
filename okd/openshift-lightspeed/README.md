@@ -48,6 +48,17 @@ OpenShift Lightspeed (OLS) is an AI assistant deployed on OKD 5.x. It provides a
 
 ## OIDC Auth Fix
 
+> **Status: reverted 2026-12-20.** The upstream fix shipped:
+> [lightspeed-service PR #3186](https://github.com/openshift/lightspeed-service/pull/3186)
+> replaced the `uuid.UUID(user.uid)` check with a bounded opaque-string check
+> (merge commit `8e05ba8`), and it is bundled in the lightspeed-operator
+> **v2.0.3** OLM release running on the cluster. The `uid` claim mapping and
+> `claimValidationRules` block were removed from the Authentication CR
+> ([okd/okd-configuration](../okd-configuration/)), so OLS accepts ZITADEL's
+> raw snowflake `sub` again. The rest of this section documents the former
+> workaround for historical reference. See issue
+> [#897](https://github.com/ArthurVardevanyan/HomeLab/issues/897).
+
 ### The Problem
 
 OKD 5.x uses `type: OIDC` (not `type: OpenID`) and does not create OpenShift User/Identity objects: the upstream OIDC `sub` claim flows straight through to the TokenReview `user.uid`. ZITADEL issues snowflake user IDs (e.g. `305070630980550817`), and the OLS app server validates the authenticated user with `uuid.UUID(user.uid)`, so every chat query failed with:
@@ -76,7 +87,7 @@ claimMappings:
 - A `claimValidationRules` guard rejects tokens whose `sub` is not a decimal ID of at most 32 characters, so a non-conforming identity fails at authentication time instead of breaking later inside OLS. ZITADEL user IDs are 18-19 digit decimals, so no real user is ever rejected.
 - Chain: Authentication CR → cluster-authentication-operator (validates the CEL) → kube-apiserver-operator sync → kube-apiserver `auth-config.json` (`jwt[0].claimMappings.uid`). The `ExternalOIDC` and `ExternalOIDCWithUIDAndExtraClaimMappings` feature gates are enabled on this cluster (v1.36).
 
-This is a stopgap, framed as such: retire it when upstream either makes the lightspeed-service user-ID check format-agnostic (it is hardcoded in `ols/utils/suid.py:check_suid`, and the `user_id` column is already `text`) or the operator gains an `authenticationConfig` passthrough. Both are planned upstream PRs.
+This was a stopgap, framed as such: it was to be retired when upstream either made the lightspeed-service user-ID check format-agnostic (it was hardcoded in `ols/utils/suid.py:check_suid`, and the `user_id` column is already `text`) or the operator gained an `authenticationConfig` passthrough. The former happened (PR #3186, operator v2.0.3), and the workaround was retired — see the status note above and the rollback note below.
 
 ### Rollout
 
@@ -109,7 +120,7 @@ It regenerates the `olsconfig` ConfigMap from the CR, which drops the hand-patch
 
 ### Rollback
 
-Delete the `uid` mapping and the `claimValidationRules` block from the Authentication CR and sync. The cluster-authentication-operator re-defaults uid to the raw `sub` claim (another kube-apiserver roll). Nothing is needed on the OLS side; chat goes back to failing with `ValueError: Invalid user ID`, which is the pre-fix state.
+**Executed 2026-12-20** as part of the revert described in the status note above. Procedure as documented here: delete the `uid` mapping and the `claimValidationRules` block from the Authentication CR and sync. The cluster-authentication-operator re-defaults uid to the raw `sub` claim (another kube-apiserver roll). Nothing was needed on the OLS side: the app server (operator v2.0.3) now validates user IDs with `check_user_id`, a bounded opaque-string check, so the raw snowflake `sub` is accepted and `ValueError: Invalid user ID` does not return. Post-revert verification: `kubectl auth whoami -o yaml` as a regular OIDC user shows the raw `sub` as uid, and OLS chat works with new conversation rows carrying the raw `sub` in `user_id`.
 
 ## Tool-Result Inspection Guardrail (disabled)
 
@@ -244,22 +255,22 @@ kubectl get agenticruns -l agentic.openshift.io/source=alertmanager -n openshift
 
 Findings from bringing up agentic runs on OKD 5.0 (tech preview). Each entry says whether it was verified or is an inference.
 
-| #   | Issue                                               | Status             | Where it is fixed                                                               |
-| --- | --------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------- |
-| 1   | Sandbox claim rejected: no `lightspeed-agent` RBAC  | Fixed              | `components/agentic/{serviceaccount,rbac}.yaml`                                 |
-| 2   | Sandbox pods cannot reach LiteLLM                   | Fixed              | `kubernetes/llm/base/network-policy.yaml`                                       |
-| 3   | MCP session 404 with 2 MCP replicas                 | Fixed (inferred)   | `base/olsconfig.yaml` (`mcpServer.replicas: 1`)                                 |
-| 4   | Chat has no tools unless `spec.tools` is set        | Workaround         | See [Chat tools](#chat-tools-mcp)                                               |
-| 5   | Model never calls tools (vLLM bugs)                 | Workaround         | `kubernetes/llm/components/litellm/strip_agentic_params.py`                     |
-| 6   | Run fails: `result CR missing options`              | Open               | None                                                                            |
-| 7   | `tokenUsage` always 0                               | Open               | None                                                                            |
-| 8   | Sandbox pod and logs deleted immediately            | Open               | None                                                                            |
-| 9   | Console "Loading logs..." never finishes            | Open (upstream)    | None                                                                            |
-| 10  | `disable_auth` patch lost on OLS operator reconcile | Fixed              | `okd/okd-configuration` uid claim mapping (see [OIDC Auth Fix](#oidc-auth-fix)) |
-| 11  | MCP tools `helm_install` and `pods_run` filtered    | Open, not analyzed | None                                                                            |
-| 12  | Chat tool result fails the safety inspection        | Workaround         | `base/olsconfig.yaml` (`guardrails.toolResultInspection.enabled: false`)        |
-| 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 229376`)                             |
-| 14  | Runs fail: LangGraph recursion limit at 40          | Fixed              | `components/agentic/agent.yaml` (`maxTurns: 120`) + hook (issue 5)              |
+| #   | Issue                                               | Status             | Where it is fixed                                                                           |
+| --- | --------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
+| 1   | Sandbox claim rejected: no `lightspeed-agent` RBAC  | Fixed              | `components/agentic/{serviceaccount,rbac}.yaml`                                             |
+| 2   | Sandbox pods cannot reach LiteLLM                   | Fixed              | `kubernetes/llm/base/network-policy.yaml`                                                   |
+| 3   | MCP session 404 with 2 MCP replicas                 | Fixed (inferred)   | `base/olsconfig.yaml` (`mcpServer.replicas: 1`)                                             |
+| 4   | Chat has no tools unless `spec.tools` is set        | Workaround         | See [Chat tools](#chat-tools-mcp)                                                           |
+| 5   | Model never calls tools (vLLM bugs)                 | Workaround         | `kubernetes/llm/components/litellm/strip_agentic_params.py`                                 |
+| 6   | Run fails: `result CR missing options`              | Open               | None                                                                                        |
+| 7   | `tokenUsage` always 0                               | Open               | None                                                                                        |
+| 8   | Sandbox pod and logs deleted immediately            | Open               | None                                                                                        |
+| 9   | Console "Loading logs..." never finishes            | Open (upstream)    | None                                                                                        |
+| 10  | `disable_auth` patch lost on OLS operator reconcile | Fixed              | uid claim mapping workaround, since reverted upstream (see [OIDC Auth Fix](#oidc-auth-fix)) |
+| 11  | MCP tools `helm_install` and `pods_run` filtered    | Open, not analyzed | None                                                                                        |
+| 12  | Chat tool result fails the safety inspection        | Workaround         | `base/olsconfig.yaml` (`guardrails.toolResultInspection.enabled: false`)                    |
+| 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 229376`)                                         |
+| 14  | Runs fail: LangGraph recursion limit at 40          | Fixed              | `components/agentic/agent.yaml` (`maxTurns: 120`) + hook (issue 5)                          |
 
 ### 1. Missing `lightspeed-agent` RBAC (fixed)
 
@@ -370,7 +381,7 @@ See [Troubleshooting](#console-shows-loading-logs-forever-for-an-agenticrun). A 
 
 ### 10. `disable_auth` patch lost on reconcile (fixed)
 
-Resolved properly by the uid claim mapping in the Authentication CR (see [OIDC Auth Fix](#oidc-auth-fix)). The OLS app server now runs the stock `k8s` auth module against real TokenReviews, so no `olsconfig` ConfigMap hand-patches are needed and the operator runs at its normal replica count again. The `noop-with-token` stopgap is retired: it also dropped the user token (`NO_USER_TOKEN`), which had broken MCP cluster access.
+Resolved properly by the uid claim mapping in the Authentication CR (see [OIDC Auth Fix](#oidc-auth-fix)). The OLS app server now runs the stock `k8s` auth module against real TokenReviews, so no `olsconfig` ConfigMap hand-patches are needed and the operator runs at its normal replica count again. The `noop-with-token` stopgap is retired: it also dropped the user token (`NO_USER_TOKEN`), which had broken MCP cluster access. The uid mapping workaround itself was later reverted once the upstream user-ID validation fix shipped in operator v2.0.3.
 
 ### 11. MCP tools filtered (open, not analyzed)
 
@@ -430,7 +441,7 @@ kubectl get analysisresult <name> -n openshift-lightspeed -o yaml
 
 ### `ValueError: Invalid user ID`
 
-See [OIDC Auth Fix](#oidc-auth-fix). If it comes back, the uid mapping is missing: check the Authentication CR in `okd/okd-configuration/base/authentication.yaml` and confirm the kube-apiserver picked it up with `kubectl -n openshift-kube-apiserver get configmap auth-config -o jsonpath='{.data.auth-config\.json}' | jq '.jwt[0].claimMappings.uid'`.
+Properly fixed upstream: lightspeed-service accepts bounded opaque user IDs since PR #3186, bundled in lightspeed-operator v2.0.3+ (see [OIDC Auth Fix](#oidc-auth-fix)). The uid claim mapping workaround was reverted on 2026-12-20. If the error returns, check the operator version (`kubectl get csv -n openshift-lightspeed` — must be ≥ 2.0.3) and confirm the Authentication CR does _not_ carry a `uid` claim mapping; the mapping is gone by design.
 
 ### Operator reverting ConfigMap changes
 
