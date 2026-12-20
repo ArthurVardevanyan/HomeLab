@@ -27,6 +27,17 @@ spec:
         value: openshift-lightspeed
       - name: GITOPS_AI_CONTROLLER_TLS_ENABLED
         value: "true"
+      # GitOps AI troubleshooting noise control: only diagnose applications
+      # that have been unhealthy for 30m (transient Progressing rollouts
+      # self-heal before a run fires), re-diagnose at most every 2h, and
+      # attempt once per incident window. Values use Go duration syntax,
+      # matching the gitops-ai-controller deployment defaults (10m0s/10m0s/2).
+      - name: GITOPS_AI_DIAGNOSIS_UNHEALTHY_DURATION
+        value: "30m0s"
+      - name: GITOPS_AI_DIAGNOSIS_COOLDOWN
+        value: "2h0m0s"
+      - name: GITOPS_AI_DIAGNOSIS_MAX_ATTEMPTS
+        value: "1"
     resources:
       limits:
         cpu: 200m
