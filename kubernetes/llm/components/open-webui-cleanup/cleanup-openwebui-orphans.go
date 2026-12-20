@@ -92,6 +92,12 @@ func main() {
 
 	deleted, failed := cleanup(fileIDs, *apiBase, *apiToken, *concurrency, *maxRetries, *retryDelay, *dryRun)
 	fmt.Printf("Deleted: %d\nFailed: %d\n", deleted, failed)
+	// Fail the Job when any delete failed so the CronJob (backoffLimit: 0)
+	// and ArgoCD health reflect reality; a run that deleted nothing due to
+	// blocked traffic must not report success.
+	if failed > 0 {
+		os.Exit(1)
+	}
 }
 
 func getOrphanedFileIDs(db *sql.DB, batchSize int) ([]string, error) {
