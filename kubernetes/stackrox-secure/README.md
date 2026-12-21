@@ -33,14 +33,14 @@ ExternalSecret, the `stackrox` namespace, and the SCC sidecar.
 The base CR targets OKD (`clusterName: homelab`, in-cluster endpoint, CORE_BPF
 collection, 2 admission-control replicas). Overlays patch the CR:
 
-| Field                          | okd (`homelab`)                                                | microshift / microshift-dc2                                  | sandbox      |
-| ------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------ | ------------ |
-| `clusterName`                  | `homelab`                                                      | `microshift` / `microshift-dc2`                              | `sandbox`    |
-| `centralEndpoint`              | `central.stackrox.svc:443`                                     | `central-stackrox.app.okd.homelab.arthurvardevanyan.com:443` | gateway host |
-| `admissionControl.replicas`    | 2                                                              | 1                                                            | 2 (base)     |
-| `perNode.collector.collection` | `CORE_BPF`                                                     | `NoCollection` (compliance-only Pi)                          | `CORE_BPF`   |
-| `monitoring.openshift.enabled` | true (default)                                                 | **false** (no monitoring stack)                              | true         |
-| `scannerV4.scannerComponent`   | AutoSense (default; sibling Central exists → no local scanner) | **Disabled** (no sibling Central)                            | AutoSense    |
+| Field                          | okd (`homelab`)                                                | microshift / microshift-dc2                              | sandbox      |
+| ------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------- | ------------ |
+| `clusterName`                  | `homelab`                                                      | `microshift` / `microshift-dc2`                          | `sandbox`    |
+| `centralEndpoint`              | `central.stackrox.svc:443`                                     | `central-stackrox.okd.homelab.arthurvardevanyan.com:443` | gateway host |
+| `admissionControl.replicas`    | 2                                                              | 1                                                        | 2 (base)     |
+| `perNode.collector.collection` | `CORE_BPF`                                                     | `NoCollection` (compliance-only Pi)                      | `CORE_BPF`   |
+| `monitoring.openshift.enabled` | true (default)                                                 | **false** (no monitoring stack)                          | true         |
+| `scannerV4.scannerComponent`   | AutoSense (default; sibling Central exists → no local scanner) | **Disabled** (no sibling Central)                        | AutoSense    |
 
 The Pis must set `monitoring.openshift.enabled: false` and
 `scannerV4.scannerComponent: Disabled` explicitly: MicroShift has no
