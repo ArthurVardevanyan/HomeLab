@@ -1,0 +1,21 @@
+---
+# A record for the sensor passthrough hostname, managed by external-dns
+# (UniFi provider, annotation-filter externaldns.k8s.io=unifi). TLSRoute is
+# not among external-dns' watched sources (only gateway-httproute), so the
+# record is declared explicitly here. Points at the https-gateway LB IP, the
+# same address as central-stackrox.okd.homelab.arthurvardevanyan.com.
+apiVersion: externaldns.k8s.io/v1alpha1
+kind: DNSEndpoint
+metadata:
+  name: central-sensor
+  namespace: stackrox
+  annotations:
+    externaldns.k8s.io: unifi
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  endpoints:
+    - dnsName: central-sensor.okd.homelab.arthurvardevanyan.com
+      recordTTL: 60
+      recordType: A
+      targets:
+        - 10.101.9.240

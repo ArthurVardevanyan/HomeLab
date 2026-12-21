@@ -24,3 +24,19 @@ spec:
           - group: ""
             kind: Secret
             name: central-default-tls-cert
+    # Sensor mTLS must reach Central end-to-end (a Terminate/re-encrypt hop
+    # drops the registrant client certificate and the gRPC handshake stalls).
+    # Passthrough forwards the raw TLS stream based on SNI; Central presents
+    # central-tls, which must carry this hostname in its SANs (see README).
+    - name: sensor
+      hostname: "central-sensor.okd.homelab.arthurvardevanyan.com"
+      protocol: TLS
+      port: 443
+      allowedRoutes:
+        namespaces:
+          from: Same
+        kinds:
+          - group: gateway.networking.k8s.io
+            kind: TLSRoute
+      tls:
+        mode: Passthrough

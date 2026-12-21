@@ -1,0 +1,29 @@
+---
+# TLS passthrough route for remote secured-cluster sensors (microshift /
+# microshift-dc2). The gateway forwards the raw TLS stream to Central based on
+# SNI, so the sensor's registrant client certificate reaches Central intact and
+# the mTLS gRPC registration handshake succeeds. Central presents central-tls;
+# its SANs must include central-sensor.okd.homelab.arthurvardevanyan.com (see
+# the "External sensor exposure" section of the stackrox-central README).
+apiVersion: gateway.networking.k8s.io/v1
+kind: TLSRoute
+metadata:
+  name: central-sensor
+  namespace: stackrox
+  annotations:
+    externaldns.k8s.io: unifi
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+      name: stackrox
+      namespace: stackrox
+  hostnames: ["central-sensor.okd.homelab.arthurvardevanyan.com"]
+  rules:
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: central
+          namespace: stackrox
+          port: 443
+          weight: 1
