@@ -163,6 +163,12 @@ model_list:
       retry_after: 15
 
 general_settings:
+  # Close the Admin UI's shared bootstrap login (UI_USERNAME/UI_PASSWORD, or
+  # the master key when UI_PASSWORD is unset — as here). Only DB users and
+  # Zitadel SSO can sign in to the UI; the master key keeps working for API
+  # and runbook calls. If locked out, revert this line and let ArgoCD roll
+  # the pods to restore the environment login.
+  disable_env_credential_login: true
   forward_client_headers_to_llm_api: true
   health_check_interval: 300
   store_model_in_db: true
