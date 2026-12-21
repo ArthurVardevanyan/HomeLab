@@ -11,8 +11,8 @@ kubectl kustomize kubernetes/renovate/overlays/okd | argocd-vault-plugin generat
 
 ## Image Audit
 
-- **Total Unique Managed:** 17
-- **Total Unique Unmanaged:** 69
+- **Total Unique Managed:** 18
+- **Total Unique Unmanaged:** 65
 
 ## Unmanaged Images (Potential Gaps)
 
@@ -69,10 +69,6 @@ These images were found in files but do not appear to be managed by Renovate (no
 | `quay.io/operator-framework/olm:v0.38.0@sha256:e5a20b421400b050a29fd0238a70b0e8f8fb8fc8a6e6153717294f7648cb403e`                                                                              |
 | `quay.io/operatorhubio/catalog:latest`                                                                                                                                                        |
 | `quay.io/rhobs/observability-operator-catalog:latest`                                                                                                                                         |
-| `quay.io/stackrox-io/collector:5.0.0@sha256:e259acc148441023ff79608e17290ddf8622d97fb195a97b257f9b7b6953cfb0`                                                                                 |
-| `quay.io/stackrox-io/main:5.0.0@sha256:6b9c59d72f693f2a374e27766d22cef31c7e1a1ba3b69c240b96867b53b81824`                                                                                      |
-| `quay.io/stackrox-io/scanner-v4-db:5.0.0@sha256:235d21c08e7b6f8d2e1d15215b769fbbb831aa50a19d37fd7f1213b28a59a323`                                                                             |
-| `quay.io/stackrox-io/scanner-v4:5.0.0@sha256:3c8a7de0c39e661a0e699d76d74eadd1310bca587f3b11d2711978a1b68ccbfd`                                                                                |
 | `registry.access.redhat.com/redhat/community-operator-index:v4.20`                                                                                                                            |
 | `registry.arthurvardevanyan.com/homelab/argocd-operator@sha256:dc73eb66228dd189d2b672e04b78767a6f06220b92e68bbac2b2674f89766754`                                                              |
 | `registry.arthurvardevanyan.com/homelab/toolbox:not_latest`                                                                                                                                   |
@@ -99,6 +95,7 @@ These images were found in files but do not appear to be managed by Renovate (no
 | `ghcr.io/actions/actions-runner:2.330.0@sha256:ee54ad8776606f29434f159196529b7b9c83c0cb9195c1ff5a7817e7e570dcfe`                                           |
 | `ghcr.io/zitadel/zitadel:v4.7.6@sha256:182c062408cae95fa7cfe6995bd8f0372770c1694a2ad6b5245042b629c1f983`                                                   |
 | `quay.io/centos/centos:stream10`                                                                                                                           |
+| `quay.io/stackrox-io/stackrox-operator:5.0.2`                                                                                                              |
 | `quay.io/thanos/thanos:v0.40.1@sha256:aae7b2b030ed00d88abd8c5a357d08b46f22151ca0d50d9c796223fa332389c8`                                                    |
 | `registry.arthurvardevanyan.com/homelab/kube-eagle:v1.2.2@sha256:5bde9f6749c5d5b9208e6f396b503e788b49f8e95b9a596a82ea28e91f942f88`                         |
 | `registry.arthurvardevanyan.com/homelab/openshift-monitoring-cr-controller:v2.3.3@sha256:17c0c9d1f17f0bb380f818dafb89526e3f8c9106675726dee705304bedefc51c` |

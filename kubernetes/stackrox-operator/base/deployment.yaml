@@ -1,0 +1,95 @@
+---
+# Source: stackrox-operator/templates/manager/manager.yaml
+# Locally hardened beyond the chart render: explicit pod defaults, full
+# container securityContext (PSA restricted / gitops-ci podspec-defaults),
+# and a named health-probe port.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: stackrox-operator
+    control-plane: controller-manager
+  name: stackrox-operator-controller-manager
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: stackrox-operator
+      control-plane: controller-manager
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: manager
+      labels:
+        app: stackrox-operator
+        control-plane: controller-manager
+    spec:
+      automountServiceAccountToken: true
+      containers:
+        - args:
+            - --metrics-bind-address=0.0.0.0:8443
+            - --health-probe-bind-address=:8081
+            - --leader-elect
+          env:
+            - name: MEMORY_LIMIT_BYTES
+              valueFrom:
+                resourceFieldRef:
+                  containerName: manager
+                  resource: limits.memory
+          # renovate: datasource=docker depName=quay.io/stackrox-io/stackrox-operator
+          image: "quay.io/stackrox-io/stackrox-operator:5.0.2"
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          name: manager
+          ports:
+            - containerPort: 8081
+              name: health
+              protocol: TCP
+            - containerPort: 8443
+              name: https
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 200m
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 200Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      dnsPolicy: ClusterFirst
+      enableServiceLinks: false
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: stackrox-operator-controller-manager
+      terminationGracePeriodSeconds: 10
+      volumes:
+        - name: tmp
+          emptyDir: {}

@@ -258,27 +258,49 @@ prometheus_start() {
 }
 
 
-# stackrox_stop: Hibernate the StackRox CNPG cluster and scale down the
-# StackRox control plane (central, scanner, sensor, admission-control,
-# collector) so the stack can be stopped for a cluster move.
-# To restore: run stackrox_start (or let ArgoCD restore replicas on sync).
+# stackrox_stop: Freeze the StackRox operator, hibernate the StackRox CNPG
+# cluster, and scale down the StackRox control plane (central, central-worker,
+# scanner, sensor, admission-control) so the stack can be stopped for a
+# cluster move.
+# NOTE: since the operator migration the workloads are operator-managed, not
+# ArgoCD-managed — an ArgoCD sync will NOT restore their replicas.  The operator
+# only re-renders workloads when the CR changes, so run stackrox_start to bring
+# the stack back up.
 stackrox_stop() {
+  # Freeze the operator first so it does not reconcile workloads back up.
+  kubectl scale --replicas=0 -n stackrox-operator \
+    deployment/stackrox-operator-controller-manager 2>/dev/null || true
   kubectl annotate cluster -n stackrox stackrox --overwrite cnpg.io/hibernation=on 2>/dev/null || true
   kubectl scale --replicas=0 -n stackrox \
     deployment/central \
+    deployment/central-worker \
     deployment/scanner-v4-db \
     deployment/scanner-v4-indexer \
     deployment/scanner-v4-matcher \
     deployment/admission-control \
     deployment/config-controller \
-    deployment/sensor \
-    daemonset/collector 2>/dev/null || true
+    deployment/sensor 2>/dev/null || true
+  # The collector DaemonSet has no scale subresource and keeps running during
+  # a stop (same behavior as before the operator migration).
 }
 
-# stackrox_start: Wake the StackRox CNPG cluster.  ArgoCD restores the
-# workload replicas on the next sync.
+# stackrox_start: Wake the StackRox CNPG cluster, restore the workload
+# replicas, and unfreeze the operator last (so it reconciles against a
+# healthy stack).
 stackrox_start() {
   kubectl annotate cluster -n stackrox stackrox --overwrite cnpg.io/hibernation=off 2>/dev/null || true
+  kubectl scale --replicas=1 -n stackrox \
+    deployment/central \
+    deployment/central-worker \
+    deployment/scanner-v4-db \
+    deployment/config-controller \
+    deployment/sensor 2>/dev/null || true
+  kubectl scale --replicas=2 -n stackrox \
+    deployment/scanner-v4-indexer \
+    deployment/scanner-v4-matcher \
+    deployment/admission-control 2>/dev/null || true
+  kubectl scale --replicas=1 -n stackrox-operator \
+    deployment/stackrox-operator-controller-manager 2>/dev/null || true
 }
 
 # llm_stop: Scale down all LLM workloads and hibernate CNPG clusters in the

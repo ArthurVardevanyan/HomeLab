@@ -3,21 +3,17 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base
-  - cluster-name.yaml
+  - ./crs.yaml
 components:
-  - ../../components/manual-certs
   - ../../components/openshift
 patches:
   - patch: |-
       - op: replace
-        path: /spec/template/spec/containers/0/env/5
-        value: { "name": "ROX_CENTRAL_ENDPOINT", "value": "central-stackrox.app.okd.homelab.arthurvardevanyan.com:443" }
+        path: /spec/clusterName
+        value: sandbox
       - op: replace
-        path: /spec/template/spec/containers/0/env/9
-        value: { "name": "ROX_HELM_CLUSTER_CONFIG_FP", "value": "<path:secret/data/homelab/stackrox/sandbox#config-fingerprint>" }
-      - op: replace
-        path: /spec/template/spec/containers/0/env/8
-        value: { "name": "ROX_OPENSHIFT_API", "value": "true" }
+        path: /spec/centralEndpoint
+        value: central-stackrox.app.okd.homelab.arthurvardevanyan.com:443
     target:
-      kind: Deployment
-      name: sensor
+      kind: SecuredCluster
+      name: stackrox-secured-cluster
