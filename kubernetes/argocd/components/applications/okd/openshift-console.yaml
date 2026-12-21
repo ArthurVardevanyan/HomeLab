@@ -1,0 +1,43 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openshift-console
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    notifications.argoproj.io/subscribe.on-sync-succeeded.gh-cluster: ""
+    notifications.argoproj.io/subscribe.on-sync-failed.gh-cluster: ""
+    notifications.argoproj.io/subscribe.on-sync-status-unknown.gh-cluster: ""
+    notifications.argoproj.io/subscribe.on-health-degraded.gh-cluster: ""
+  labels:
+    app.kubernetes.io/instance: argocd
+spec:
+  destination:
+    server: https://kubernetes.default.svc
+  project: default
+  # The observability (cluster-logging) operator rewrites spec.plugins on every
+  # reconcile to keep logging-view-plugin enabled, the console operator writes
+  # spec.observedConfig back into the spec, and the logging operator stamps
+  # app.kubernetes.io labels onto this CR (Red Hat KB 7069676). Ignoring those
+  # fields keeps the app Synced while git remains the record of intent; changes
+  # to spec.plugins still apply on sync.
+  ignoreDifferences:
+    - group: operator.openshift.io
+      kind: Console
+      name: cluster
+      jsonPointers:
+        - /spec/plugins
+        - /spec/observedConfig
+        - /metadata/labels
+  source:
+    path: okd/openshift-console/overlays/okd
+    repoURL: https://git.arthurvardevanyan.com/ArthurVardevanyan/HomeLab
+    targetRevision: HEAD
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

@@ -29,6 +29,12 @@ spec:
     hostname: ""
     secret:
       name: ""
+  # NOTE: The observability (cluster-logging) operator rewrites this list on every
+  # reconcile to keep logging-view-plugin enabled, which fights GitOps-managed
+  # ordering (Red Hat KB 7069676). The openshift-console ArgoCD app therefore
+  # ignores /spec/plugins: edits here still apply on sync, but operator-driven
+  # reordering no longer flaps the app's sync status. Order mirrors the live
+  # cluster.
   plugins:
     - gitops-plugin
     - kubevirt-plugin
@@ -41,7 +47,7 @@ spec:
     - lightspeed-console-plugin
     - lightspeed-agentic-console-plugin
     - advanced-cluster-security
-    - troubleshooting-panel-console-plugin
-    - console-dashboards-plugin
     - logging-view-plugin
     - monitoring-console-plugin
+    - console-dashboards-plugin
+    - troubleshooting-panel-console-plugin
