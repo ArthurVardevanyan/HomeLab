@@ -68,13 +68,43 @@ The local chat surface is `qwen4-35b-a3b` (vLLM FP8, TP=2 on both GPUs) plus
 the Lightspeed agentic alias; the qwen3 entries are commented out because
 requesting one makes llama-swap evict qwen4 and load the old single-GPU models.
 
-| Public alias                        | Backend                   | Notes                                         |
-| ----------------------------------- | ------------------------- | --------------------------------------------- |
-| `qwen4-35b-a3b`                     | `openai/qwen4-35b-a3b`    | Default for Open WebUI, pr-agent and opencode |
-| `qwen4-35b-a3b-agentic`             | `openai/qwen4-35b-a3b`    | Lightspeed runs; `strip_agentic_params` hook  |
-| `qwen3.8-flash-next`                | external endpoint (Vault) | Not local llama-swap                          |
-| `qwen3-embedding-0.6b`              | `openai/embed-spread`     | RAG embeddings                                |
-| `claude-sonnet-5` / `claude-opus-5` | Anthropic proxy           | External                                      |
+| Public alias            | Backend                           | Notes                                         |
+| ----------------------- | --------------------------------- | --------------------------------------------- |
+| `qwen4-35b-a3b`         | `openai/qwen4-35b-a3b`            | Default for Open WebUI, pr-agent and opencode |
+| `qwen4-35b-a3b-agentic` | `openai/qwen4-35b-a3b`            | Lightspeed runs; `strip_agentic_params` hook  |
+| `qwen3.8-flash-next`    | external endpoint (Vault)         | Not local llama-swap                          |
+| `qwen3-embedding-0.6b`  | `openai/embed-spread`             | RAG embeddings                                |
+| `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below      |
+
+`kimi-k3.1-pro` replaced the Anthropic `claude-sonnet-5` / `claude-opus-5`
+aliases on 2026-12-21. It calls the **Cloudflare AI Gateway** unified
+chat-completions endpoint (OpenAI-compatible) with the account URL and API
+token from Vault `homelab/llm/cloudflare` (`url` and `api-key` AVP
+placeholders, same pattern as `qwen3.8-flash-next`). The gateway is
+configured to pin `kimi-k3.1-pro` to the **PrimaLabs** provider (US) instead
+of Moonshot AI direct, which keeps prompts out of China-hosted endpoints.
+
+Costs use the pinned PrimaLabs list price ($1.80 / $9.00 per million input /
+output tokens); the 5% Unified Billing credit fee is not modeled per token.
+No Workers Paid plan is required: third-party models are pass-through billed,
+so the fixed cost is $0 and the variable cost is only the tokens used.
+
+**Cloudflare gateway checklist** (outside git, done once per account):
+
+1. Create an AI Gateway at Dash → AI → AI Gateway.
+2. Under **Routing**, pin `moonshotai/kimi-k3.1-pro` to `primalabs`
+   (multi-provider routing) so requests never reach Moonshot AI direct.
+3. Under **Logging**, disable request/response logging — logging is ON by
+   default and persists prompts to Cloudflare. ZDR covers the provider hop,
+   not gateway logs.
+4. Under **Privacy**, enable Zero Data Retention for Unified Billing requests.
+5. Load credits (5% purchase fee) and mint an API token; write both to Vault
+   at `secret/homelab/llm/cloudflare` as `url` (the gateway's chat-completions
+   base, e.g.
+   `https://api.cloudflare.com/client/v4/accounts/<account-id>/ai/v1`) and
+   `api-key`.
+6. Verify third-party unified billing works on the account's plan tier with a
+   test request before relying on it.
 
 Commented out: `qwen3.6-35b-a3b`, `qwen3.6-35b-a3b-agentic`, `qwen3.8-27b`
 (their `unlisted: true` entries became fully commented entries on 2026-12-08 —
@@ -101,11 +131,11 @@ updating only the key still 403s (this is exactly what happened on
 
 Current consumers (updated 2026-12-09):
 
-| Consumer             | Key alias    | Secret (delivery)                                                                        | Team         | Allowed models                                                                                    |
-| -------------------- | ------------ | ---------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
-| OpenShift Lightspeed | `lightspeed` | `openshift-lightspeed/lightspeed-llm-credentials` (`apitoken`)                           | `lightspeed` | `qwen4-35b-a3b`, `qwen4-35b-a3b-agentic`                                                          |
-| pr-agent             | `pr-agent`   | `pr-agent/pr-agent-secret` (`openai_api_key`)                                            | `pr-agent`   | `qwen4-35b-a3b`                                                                                   |
-| Open WebUI           | `open-webui` | `llm/open-webui-config` (`LITELLM_API_KEY`, from Vault `homelab/llm/litellm/open-webui`) | `open-webui` | `claude-sonnet-5`, `claude-opus-5`, `qwen4-35b-a3b`, `qwen3.8-flash-next`, `qwen3-embedding-0.6b` |
+| Consumer             | Key alias    | Secret (delivery)                                                                        | Team         | Allowed models                                                                 |
+| -------------------- | ------------ | ---------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------ |
+| OpenShift Lightspeed | `lightspeed` | `openshift-lightspeed/lightspeed-llm-credentials` (`apitoken`)                           | `lightspeed` | `qwen4-35b-a3b`, `qwen4-35b-a3b-agentic`                                       |
+| pr-agent             | `pr-agent`   | `pr-agent/pr-agent-secret` (`openai_api_key`)                                            | `pr-agent`   | `qwen4-35b-a3b`                                                                |
+| Open WebUI           | `open-webui` | `llm/open-webui-config` (`LITELLM_API_KEY`, from Vault `homelab/llm/litellm/open-webui`) | `open-webui` | `kimi-k3.1-pro`, `qwen4-35b-a3b`, `qwen3.8-flash-next`, `qwen3-embedding-0.6b` |
 
 Open WebUI used to authenticate with the LiteLLM **master key** (it was the
 gateway's largest consumer by volume); on 2026-12-09 it was migrated to the
