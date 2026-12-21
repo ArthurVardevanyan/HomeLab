@@ -69,8 +69,9 @@ manually here.
    **sensor-proxy** Service on port 443 (→ proxy-https 9444) and the
    `openshift-console` → sensor-proxy `NetworkPolicy` are present.
 
-Enablement is managed in [`okd/okd-configuration/base/operators/console.yaml`](../../okd/okd-configuration/base/operators/console.yaml),
-which GitOps-manages the cluster Console `spec.plugins` list.
+Enablement is managed in [`okd/openshift-console/base/console.yaml`](../../okd/openshift-console/base/console.yaml),
+which the `openshift-console` ArgoCD app uses to GitOps-manage the cluster Console
+`spec.plugins` list (operator-driven reordering is ignored — Red Hat KB 7069676).
 
 ## Re-vendoring the chart manifests
 
