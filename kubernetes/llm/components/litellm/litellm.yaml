@@ -25,6 +25,10 @@ model_list:
         cf-aig-allowed-providers: primalabs
       input_cost_per_token: 0.0000018
       output_cost_per_token: 0.000009
+      # PrimaLabs cache-read rate; without this, cached input tokens fall back
+      # to the full input price in LiteLLM spend tracking (agentic workloads
+      # are ~98% cache reads, so spend would be ~7x overstated vs Cloudflare).
+      cache_read_input_token_cost: 0.00000018
       timeout: 900
       num_retries: 2
       # NOTE: no retry_after here — LiteLLM forwards it to the provider and
