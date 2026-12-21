@@ -1,113 +1,107 @@
-# Stackrox Secure
+# StackRox Secure
+
+Secured clusters are deployed as [`SecuredCluster` custom resources][cr]
+reconciled by the [StackRox operator](../stackrox-operator) — the
+hand-vendored Helm renders, the `manual-certs` component, and the per-component
+TLS ExternalSecrets were removed in the issue #931 migration. This app
+contains the CR, the per-cluster Cluster Registration Secret (CRS)
+ExternalSecret, the `stackrox` namespace, and the SCC sidecar.
 
 ## Table of Contents
 
-- [Stackrox Secure](#stackrox-secure)
+- [StackRox Secure](#stackrox-secure)
   - [Table of Contents](#table-of-contents)
-  - [TLS secret names and `helmManaged`](#tls-secret-names-and-helmmanaged)
-  - [OpenShift Console Plugin (OKD overlay)](#openshift-console-plugin-okd-overlay)
-    - [Why is this hand-vendored?](#why-is-this-hand-vendored)
-    - [Updating the ConsolePlugin on StackRox version bumps](#updating-the-consoleplugin-on-stackrox-version-bumps)
-  - [Re-vendoring the chart manifests](#re-vendoring-the-chart-manifests)
+  - [Layout](#layout)
+  - [Per-cluster configuration](#per-cluster-configuration)
+  - [Cluster Registration Secret (CRS)](#cluster-registration-secret-crs)
+  - [What changed in the operator migration](#what-changed-in-the-operator-migration)
 
-## TLS secret names and `helmManaged`
+## Layout
 
-The chart picks per-component TLS secret names based on the `helmManaged`
-value, which defaults to `true`. With the default, "secured cluster
-certificate refresh" is enabled (`templates/_certrefresh.tpl`) and the
-workloads mount Central-provisioned secrets:
+| Path                        | Contents                                                            |
+| --------------------------- | ------------------------------------------------------------------- |
+| `base/secured-cluster.yaml` | `SecuredCluster` CR skeleton (OKD defaults + shared resources)      |
+| `base/namespace.yaml`       | `stackrox` namespace (PSA `privileged`, `app-ingress`, `ca-bundle`) |
+| `components/openshift/`     | SCCs (`stackrox-{sensor,admission-control,collector}`)              |
+| `overlays/okd/`             | CRS ESO, VPAs, OpenShift component                                  |
+| `overlays/microshift/`      | CRS ESO + Pi CR overrides                                           |
+| `overlays/microshift-dc2/`  | CRS ESO + Pi CR overrides                                           |
+| `overlays/sandbox/`         | CRS ESO + CR overrides (dry run — no ArgoCD app)                    |
 
-| Workload            | `helmManaged=true` (chart default)        | `helmManaged=false`     |
-| ------------------- | ----------------------------------------- | ----------------------- |
-| `collector`         | `tls-cert-collector`                      | `collector-tls`         |
-| `admission-control` | `tls-cert-admission-control`              | `admission-control-tls` |
-| `sensor`            | `tls-cert-sensor` (+ legacy `sensor-tls`) | `sensor-tls`            |
+## Per-cluster configuration
 
-Nothing in this repository creates the `tls-cert-*` secrets: they are written
-at runtime by Sensor after it registers with Central using a cluster
-registration secret (CRS). Certificates here are provisioned statically from
-Vault by the ExternalSecrets in `base/secret.yaml`, under the
-`<component>-tls` names. Rendering with the chart default therefore produces
-manifests the cluster cannot satisfy, and pods fail with:
+The base CR targets OKD (`clusterName: homelab`, in-cluster endpoint, CORE_BPF
+collection, 2 admission-control replicas). Overlays patch the CR:
 
-```text
-MountVolume.SetUp failed for volume "certs" : secret "tls-cert-collector" not found
-```
+| Field                          | okd (`homelab`)                                                | microshift / microshift-dc2                                  | sandbox      |
+| ------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------ | ------------ |
+| `clusterName`                  | `homelab`                                                      | `microshift` / `microshift-dc2`                              | `sandbox`    |
+| `centralEndpoint`              | `central.stackrox.svc:443`                                     | `central-stackrox.app.okd.homelab.arthurvardevanyan.com:443` | gateway host |
+| `admissionControl.replicas`    | 2                                                              | 1                                                            | 2 (base)     |
+| `perNode.collector.collection` | `CORE_BPF`                                                     | `NoCollection` (compliance-only Pi)                          | `CORE_BPF`   |
+| `monitoring.openshift.enabled` | true (default)                                                 | **false** (no monitoring stack)                              | true         |
+| `scannerV4.scannerComponent`   | AutoSense (default; sibling Central exists → no local scanner) | **Disabled** (no sibling Central)                            | AutoSense    |
 
-`components/manual-certs` patches the collector and admission-control volumes
-back to the manually-managed names, and is included by every overlay (`okd`,
-`sandbox`, `microshift`, `microshift-dc2`). Sensor is left alone: in refresh
-mode it mounts both names as optional, so it is unaffected.
+The Pis must set `monitoring.openshift.enabled: false` and
+`scannerV4.scannerComponent: Disabled` explicitly: MicroShift has no
+OpenShift monitoring stack, and without a sibling `Central` CR in the namespace
+the operator's AutoSense policy would deploy a local scanner-v4 on the Pi.
 
-Migrating to CRS-based certificate refresh would replace
-`components/manual-certs` and the cert fields in Vault; see #843 for that
-conversion.
+The `advanced-cluster-security` ConsolePlugin is rendered by the operator on
+OKD; the Pi operator deployments disable it via
+`ROX_OCP_CONSOLE_INTEGRATION=false` (see the [operator README](../stackrox-operator/README.md#layout)).
 
-## OpenShift Console Plugin (OKD overlay)
+## Cluster Registration Secret (CRS)
 
-The OKD overlay includes a `ConsolePlugin` CR that embeds ACS vulnerability
-management into the OpenShift web console (vulnerability tab on Deployments,
-ImageStreams, etc.).
+Each overlay syncs a per-cluster CRS from Vault into the
+`cluster-registration-secret` Secret (key `crs`) in the `stackrox` namespace.
+The operator reads it (`crs.DeserializeSecret`) and refuses to render the
+secured workloads until it exists — it requeues until ESO delivers it.
 
-### Why is this hand-vendored?
-
-The upstream community Helm chart [`stackrox/stackrox-secured-cluster-services`](https://github.com/stackrox/stackrox-helm-charts) contains a
-template for the ConsolePlugin, but it is gated behind `installMethod ==
-operator`. Since we deploy with pure Helm manifests (no StackRox operator), the
-plugin CR is never rendered by `helm template`. We therefore vendor it
-manually here.
-
-### Updating the ConsolePlugin on StackRox version bumps
-
-1. Check the community operator fork's templates:
-   [`stackrox-charts/stackrox`](https://github.com/stackrox/stackrox-helm-charts)
-   → `templates/console-plugin.yaml`.
-2. Diff against `kubernetes/stackrox-secure/overlays/okd/console-plugin.yaml`.
-3. If the upstream `displayName`, `basePath`, or proxy aliases changed, update
-   the fields in the vendored file.
-4. Ensure the base overlay still exposes the required backend:
-   **sensor-proxy** Service on port 443 (→ proxy-https 9444) and the
-   `openshift-console` → sensor-proxy `NetworkPolicy` are present.
-
-Enablement is managed in [`okd/openshift-console/base/console.yaml`](../../okd/openshift-console/base/console.yaml),
-which the `openshift-console` ArgoCD app uses to GitOps-manage the cluster Console
-`spec.plugins` list (operator-driven reordering is ignored — Red Hat KB 7069676).
-
-## Re-vendoring the chart manifests
-
-`base/` is a `helm template` render of the upstream chart, with the
-`createSecrets` templates dropped in favour of External Secrets. Only the
-files that actually changed should be replaced; a full re-render also
-rewrites `managedBy` and `configFingerprint` in
-`overlays/<cluster>/cluster-name.yaml`, which is hand-maintained and does not
-match chart defaults (`slimCollector: true`, admission control listeners
-disabled).
+Generate a CRS with `roxctl` (run inside the central pod — roxctl is not
+installed locally):
 
 ```bash
-# Target Cluster
-export CLUSTER="homelab"
-#   --set env.openshift=k8s
+export KUBECONFIG="$HOME/.kube/okd"
+ADMIN_PASSWORD="$(kubectl -n stackrox get secret central-admin-password \
+  -o jsonpath='{.data.password}' | base64 -d)"
 
-helm template -n stackrox stackrox-secured-cluster-services stackrox/stackrox-secured-cluster-services \
- -f notes/stackrox-init-bundle.yaml \
- --set scanner.disable=true \
- --set scannerV4.disable=true \
- --set clusterName="${CLUSTER}" \
- --set createSecrets=false \
- --set helmManaged=false \
- --set sensor.resources.requests.memory=125Mi \
- --set sensor.resources.requests.cpu=125m \
- --set sensor.resources.limits.memory=500Mi \
- --set sensor.resources.limits.cpu=500m   --set env.openshift=4  >/tmp/secure.yaml
+kubectl -n stackrox exec deploy/central -- \
+  roxctl --ca-pem /run/secrets/stackrox.io/certs/ca.pem \
+  --password "${ADMIN_PASSWORD}" \
+  central crs generate microshift -o /tmp/crs-microshift.yaml
+kubectl -n stackrox exec -i deploy/central -- cat /tmp/crs-microshift.yaml \
+  > /tmp/crs-microshift.yaml
 
- kubectl kustomize kubernetes/stackrox-secure/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+# Store the decoded data.crs value in Vault:
+yq '.data.crs' /tmp/crs-microshift.yaml | base64 -d \
+  | vault kv patch secret/homelab/stackrox/microshift crs=@-
 ```
 
-`helmManaged=false` keeps the `collector-tls`/`admission-control-tls` secret
-names (see above). It also sets `managedBy: MANAGER_TYPE_MANUAL`, which
-changes the cluster config fingerprint: if you let a re-render touch
-`cluster-name.yaml`, update
-`secret/homelab/stackrox/<cluster> #config-fingerprint` in Vault to the new
-`configFingerprint`, since both the `helm-cluster-config` secret and the
-sensor's `ROX_HELM_CLUSTER_CONFIG_FP` read that one field. Alternatively keep
-`helmManaged=true` at render time and rely on `components/manual-certs`.
+Full cutover procedure (including revoking old CRSs and Vault cleanup):
+[operator README — cutover runbook](../stackrox-operator/README.md#cutover-runbook-issue-931).
+
+## What changed in the operator migration
+
+- Sensor, admission-control, the collector DaemonSet, RBAC, webhooks,
+  services, NetworkPolicies, monitoring, and all TLS secrets
+  (`sensor-tls`, `admission-control-tls`, `collector-tls`, `service-ca`,
+  `tls-cert-*`) are rendered by the operator — the vendored
+  `deployment.yaml`, `daemon-set.yaml`, `rbac.yaml`, `service.yaml`,
+  `webhook.yaml`, `network-policy.yaml`, `config-map.yaml`, and
+  `base/secret.yaml` are gone.
+- `components/manual-certs` is retired: certificate refresh is now
+  CRS-driven, so the chart's default `helmManaged=true` behavior
+  (`tls-cert-*` secret names written by Sensor at registration time) works
+  as-is.
+- The `config-fingerprint` ExternalSecret and the Vault `config-fingerprint`
+  keys are retired — the operator computes its own config fingerprint (this
+  also fixes the dc2 sensor `config-fingerprint: 2` panic).
+- The vendored `console-plugin.yaml` (OKD overlay) is gone: the operator
+  renders the `advanced-cluster-security` ConsolePlugin itself when the
+  install method is `operator`.
+- Cluster names are hardcoded in the CRs (`homelab`, `microshift`,
+  `microshift-dc2`, `sandbox`); the `cluster-name` Vault keys and
+  `helm-cluster-config` secrets are no longer used.
+
+[cr]: https://pkg.go.dev/github.com/stackrox/stackrox/operator/api/v1alpha1#SecuredCluster

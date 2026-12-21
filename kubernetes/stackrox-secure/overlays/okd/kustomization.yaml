@@ -3,25 +3,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base
-  - ./cluster-name.yaml
-  - ./console-plugin.yaml
-  - ./prometheusRule.yaml
-  - ./serviceMonitor.yaml
+  - ./crs.yaml
   - ./vpa.yaml
 components:
-  - ../../components/manual-certs
   - ../../components/openshift
-patches:
-  - patch: |-
-      - op: replace
-        path: /spec/template/spec/containers/0/env/5
-        value: { "name": "ROX_CENTRAL_ENDPOINT", "value": "central.stackrox.svc:443" }
-      - op: replace
-        path: /spec/template/spec/containers/0/env/9
-        value: { "name": "ROX_HELM_CLUSTER_CONFIG_FP", "value": "<path:secret/data/homelab/stackrox/homelab#config-fingerprint>" }
-      - op: replace
-        path: /spec/template/spec/containers/0/env/8
-        value: { "name": "ROX_OPENSHIFT_API", "value": "true" }
-    target:
-      kind: Deployment
-      name: sensor
