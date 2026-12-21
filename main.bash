@@ -1564,7 +1564,7 @@ delete_okd() {
   cd "${HOMELAB}/terraform/sandbox/cluster"
   terraform destroy -auto-approve
 
-  if grep -q "${SWAP_PATH}" <<< "$(swapon --show)"; then
+  if grep -q "${SWAP_PATH}" <<< "$(swapon --show || true)"; then
     swapoff /home/swapfile.img
   fi
 
@@ -1609,7 +1609,7 @@ delete_okd_agent() {
     "${OKD}"/*.qcow2 \
     "${OKD}"/okd
 
-  if grep -q "${SWAP_PATH}" <<< "$(swapon --show)"; then
+  if grep -q "${SWAP_PATH}" <<< "$(swapon --show || true)"; then
     swapoff /home/swapfile.img
   fi
 
@@ -1640,7 +1640,7 @@ install_okd_libvirt_prep() {
     mkswap "${SWAP_PATH}"
   fi
 
-  if ! grep -q "${SWAP_PATH}" <<< "$(swapon --show)"; then
+  if ! grep -q "${SWAP_PATH}" <<< "$(swapon --show || true)"; then
     swapon "${SWAP_PATH}"
   fi
 
