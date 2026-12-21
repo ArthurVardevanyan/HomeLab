@@ -1,0 +1,36 @@
+---
+# VPA for the operator manager. OKD-only: the Pi clusters do not run the VPA
+# controller (same reason stackrox-secure keeps its VPAs in the okd overlay).
+# RequestsOnly + InPlaceOrRecreate because the deployment derives
+# MEMORY_LIMIT_BYTES from limits.memory via a resourceFieldRef — limits must
+# stay static or the operator's internal render budget goes stale until the
+# container restarts.
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: stackrox-operator-controller-manager
+  namespace: stackrox-operator
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  labels:
+    app: stackrox-operator
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: stackrox-operator-controller-manager
+  updatePolicy:
+    updateMode: "InPlaceOrRecreate"
+  resourcePolicy:
+    containerPolicies:
+      - containerName: manager
+        minAllowed:
+          cpu: 5m
+          memory: 16Mi
+        maxAllowed:
+          cpu: 200m
+          memory: 512Mi
+        controlledResources:
+          - cpu
+          - memory
+        controlledValues: RequestsOnly # "RequestsAndLimits"

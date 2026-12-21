@@ -60,10 +60,14 @@ spec:
               port: health
             initialDelaySeconds: 5
             periodSeconds: 10
+          # limits.memory also feeds MEMORY_LIMIT_BYTES above (the operator's
+          # internal chart-render budget), so it is deliberately generous but
+          # not the chart's 1Gi default: steady-state usage is ~2m/117Mi and
+          # the VPA (okd overlay) right-sizes the requests.
           resources:
             limits:
               cpu: 200m
-              memory: 1Gi
+              memory: 512Mi
             requests:
               cpu: 100m
               memory: 200Mi
