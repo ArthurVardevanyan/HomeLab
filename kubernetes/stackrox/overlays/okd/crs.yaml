@@ -1,0 +1,27 @@
+---
+# Cluster Registration Secret (CRS) for the homelab (OKD) cluster. Generate it
+# and store the once-decoded data.crs value in Vault using the procedure in
+# ../../README.md#cluster-registration-secret-crs.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: cluster-registration-secret
+  namespace: stackrox
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  refreshInterval: "1h"
+  secretStoreRef:
+    name: vault
+    kind: ClusterSecretStore
+  target:
+    name: cluster-registration-secret
+    # creationPolicy: "Merge"
+  data:
+    - secretKey: crs
+      remoteRef: # checkov:skip=CKV_SECRET_6 PlaceHolder Values
+        conversionStrategy: Default
+        decodingStrategy: None
+        key: homelab/stackrox/homelab
+        property: crs
+        metadataPolicy: None
