@@ -40,7 +40,7 @@ ExternalSecrets, and cluster-specific sidecars.
 | `base/deployment.yaml` | `stackrox-operator-controller-manager` (PSA `restricted` + `RuntimeDefault` seccomp patch) |
 | `base/service.yaml`    | Metrics service                                                                            |
 | `base/namespace.yaml`  | `stackrox-operator` namespace (PSA `restricted`)                                           |
-| `overlays/okd`         | Unmodified base                                                                            |
+| `overlays/okd`         | Adds a VPA for the operator manager (Pi clusters run no VPA controller)                    |
 | `overlays/microshift*` | Sets `ROX_OCP_CONSOLE_INTEGRATION=false` (see below)                                       |
 
 The Pi overlays disable the OpenShift console integration because MicroShift
@@ -192,8 +192,13 @@ operator derives `central-htpasswd` from the `central-admin-password` secret.
 ### 5. Generate and store CRSs
 
 `roxctl` is not installed locally; either install it or exec into the central
-pod. Generate one CRS per cluster and store the **decoded** `data.crs` value
-in Vault:
+pod. If a CRS with that name already exists (e.g. from the pre-cutover
+stack), generation fails with `init bundle or CRS already exists` — revoke
+the old one first (`roxctl central crs revoke <name>`, same flags as below);
+the stale CRSs have no consumers left once the old operands are gone, so
+revoking is safe. Generate one CRS per cluster and store the **once-decoded**
+`data.crs` value in Vault (it is `base64(base64(JSON{version,CAs,cert,key}))`;
+the sensor reads the Secret as `base64(JSON)`):
 
 ```bash
 export KUBECONFIG="$HOME/.kube/okd"
@@ -202,27 +207,47 @@ ADMIN_PASSWORD="$(kubectl -n stackrox get secret central-admin-password \
 
 for cluster in homelab microshift microshift-dc2 sandbox; do
   kubectl -n stackrox exec deploy/central -- \
-    roxctl --ca-pem /run/secrets/stackrox.io/certs/ca.pem \
+    roxctl -e central.stackrox.svc:443 \
+    --ca /run/secrets/stackrox.io/certs/ca.pem \
     --password "${ADMIN_PASSWORD}" \
     central crs generate "${cluster}" -o "/tmp/crs-${cluster}.yaml"
   kubectl -n stackrox exec -i deploy/central -- \
     cat "/tmp/crs-${cluster}.yaml" > "/tmp/crs-${cluster}.yaml"
-  # Extract the raw CRS (base64-decoded data.crs) and store it in Vault:
-  yq '.data.crs' "/tmp/crs-${cluster}.yaml" | base64 -d \
-    | vault kv patch "secret/homelab/stackrox/${cluster}" crs=@-
+  crs="$(yq -r '.data.crs' "/tmp/crs-${cluster}.yaml" | base64 -d)"
+  vault kv patch "secret/homelab/stackrox/${cluster}" "crs=${crs}"
 done
 ```
 
 One CRS file can register multiple clusters, but per-cluster paths keep
-rotation independent. Force ESO re-sync on the `cluster-registration-secret`
-ExternalSecrets (or wait up to `refreshInterval: 1h`).
+rotation independent. ESO picks the value up on its next refresh
+(`refreshInterval: 1h`); to force it sooner, touch the ExternalSecret's
+metadata (any annotation patch re-triggers the reconcile). `vault kv patch
+... crs=@-` does **not** work (no stdin support) — use the argument form
+above.
 
 ### 6. Sync the secured-cluster apps
 
+The preserved database still contains the pre-cutover cluster registrations,
+and Central refuses to register a CRS for a cluster name that already exists
+(`PermissionDenied: ... already-existing cluster "homelab"`). Delete the
+stale registrations first — UI: Platform Configuration → Clusters → delete,
+or via the API:
+
+```bash
+kubectl -n stackrox port-forward svc/central 8443:443 &
+curl -sk -u "admin:${ADMIN_PASSWORD}" https://localhost:8443/v1/clusters
+curl -sk -X DELETE -u "admin:${ADMIN_PASSWORD}" \
+  https://localhost:8443/v1/clusters/<cluster-id>
+```
+
 Sync `stackrox-secured-cluster-services` (OKD), then the microshift and dc2
 apps. The operator refuses to render secured workloads until
-`cluster-registration-secret` exists — it requeues until ESO delivers it.
-Verify registration in the Central UI (Clusters page) on each cluster.
+`cluster-registration-secret` exists — it requeues until ESO delivers it. A
+stale pre-migration Secret of the same name is no obstacle: ESO overwrites it
+and adopts it (ownerReference) on its next refresh. If the sensor stays in
+`Init:Error` after the Secret updates, delete its pod to force an immediate
+re-registration. Verify registration in the Central UI (Clusters page) on
+each cluster.
 
 ### 7. Clean up Vault and obsolete resources
 
