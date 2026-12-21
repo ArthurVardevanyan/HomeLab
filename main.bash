@@ -845,7 +845,7 @@ install_addons() {
   echo "${URL}"
 
   rm -rf /tmp/kubernetes
-  cp -r kubernetes /tmp/
+  cp -R kubernetes /tmp/
 
   echo -e "\n${BLUE}Traefik:${NC}"
   kubectl apply -f /tmp/kubernetes/traefik/traefik-namespace.yaml
@@ -1542,7 +1542,7 @@ delete_okd() {
   cd "${HOMELAB}/terraform/sandbox/cluster"
   terraform destroy -auto-approve
 
-  if swapon --show | grep -q "${SWAP_PATH}"; then
+  if grep -q "${SWAP_PATH}" <<< "$(swapon --show)"; then
     swapoff /home/swapfile.img
   fi
 
@@ -1587,7 +1587,7 @@ delete_okd_agent() {
     "${OKD}"/*.qcow2 \
     "${OKD}"/okd
 
-  if swapon --show | grep -q "${SWAP_PATH}"; then
+  if grep -q "${SWAP_PATH}" <<< "$(swapon --show)"; then
     swapoff /home/swapfile.img
   fi
 
@@ -1618,7 +1618,7 @@ install_okd_libvirt_prep() {
     mkswap "${SWAP_PATH}"
   fi
 
-  if ! (swapon --show | grep -q "${SWAP_PATH}"); then
+  if ! grep -q "${SWAP_PATH}" <<< "$(swapon --show)"; then
     swapon "${SWAP_PATH}"
   fi
 
