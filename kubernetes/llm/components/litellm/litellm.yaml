@@ -2,17 +2,27 @@
 model_list:
   # --- Public Model Alias 1: Kimi K3.1 Pro (hosted, via Cloudflare AI Gateway) ---
   # Open-weight frontier model for work the local qwen4 can't handle. Served
-  # by Cloudflare AI Gateway (Unified Billing, ZDR) with the provider pinned
-  # to PrimaLabs (US) — Moonshot AI direct is also listed on the gateway but
-  # keeps prompts in China; see the README's Cloudflare gateway checklist.
-  # Costs use the pinned PrimaLabs list price ($1.80 / $9.00 per M tokens).
+  # by the Cloudflare AI Gateway named "llm" (Unified Billing, ZDR) with the
+  # provider pinned to PrimaLabs (US) — Moonshot AI direct is also listed on
+  # the gateway but keeps prompts in China; see the README's Cloudflare
+  # gateway checklist. The api_base is composed from the account_id stored in
+  # Vault; the token is Run-scoped to the gateway, so every request must name
+  # it via the cf-aig-gateway-id header. Costs use the pinned PrimaLabs list
+  # price ($1.80 / $9.00 per M tokens).
   - model_name: kimi-k3.1-pro
     model_info:
       disable_background_health_check: true
     litellm_params:
       model: openai/moonshotai/kimi-k3.1-pro
-      api_base: "<path:secret/data/homelab/llm/cloudflare#url>"
-      api_key: "<path:secret/data/homelab/llm/cloudflare#api-key>"
+      api_base: "https://api.cloudflare.com/client/v4/accounts/<path:secret/data/homelab/llm/cloudflare#account_id>/ai/v1"
+      api_key: "<path:secret/data/homelab/llm/cloudflare#api_key>"
+      extra_headers:
+        cf-aig-gateway-id: llm
+        # Hard-pin to the US PrimaLabs endpoint: allowed-providers fails the
+        # request (400) if PrimaLabs can't serve, instead of silently falling
+        # back to Moonshot AI direct (China-hosted). Works regardless of the
+        # gateway's multi-provider routing setting.
+        cf-aig-allowed-providers: primalabs
       input_cost_per_token: 0.0000018
       output_cost_per_token: 0.000009
       timeout: 900

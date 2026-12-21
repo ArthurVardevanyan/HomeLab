@@ -77,12 +77,15 @@ requesting one makes llama-swap evict qwen4 and load the old single-GPU models.
 | `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below      |
 
 `kimi-k3.1-pro` replaced the Anthropic `claude-sonnet-5` / `claude-opus-5`
-aliases on 2026-12-21. It calls the **Cloudflare AI Gateway** unified
-chat-completions endpoint (OpenAI-compatible) with the account URL and API
-token from Vault `homelab/llm/cloudflare` (`url` and `api-key` AVP
-placeholders, same pattern as `qwen3.8-flash-next`). The gateway is
-configured to pin `kimi-k3.1-pro` to the **PrimaLabs** provider (US) instead
-of Moonshot AI direct, which keeps prompts out of China-hosted endpoints.
+aliases on 2026-12-21. It calls the **Cloudflare AI Gateway** named `llm`
+(unified chat-completions endpoint, OpenAI-compatible) with the account ID
+and API token from Vault `homelab/llm/cloudflare` (`account_id` and
+`api_key` AVP placeholders; the base URL is composed in
+`litellm.yaml`). The token is Run-scoped to the gateway, so requests carry
+`cf-aig-gateway-id: llm`, and `cf-aig-allowed-providers: primalabs`
+hard-pins the request to the **US PrimaLabs** endpoint — if PrimaLabs
+can't serve it, Cloudflare returns 400 instead of falling back to
+Moonshot AI direct (China-hosted).
 
 Costs use the pinned PrimaLabs list price ($1.80 / $9.00 per million input /
 output tokens); the 5% Unified Billing credit fee is not modeled per token.
@@ -91,19 +94,16 @@ so the fixed cost is $0 and the variable cost is only the tokens used.
 
 **Cloudflare gateway checklist** (outside git, done once per account):
 
-1. Create an AI Gateway at Dash → AI → AI Gateway.
-2. Under **Routing**, pin `moonshotai/kimi-k3.1-pro` to `primalabs`
-   (multi-provider routing) so requests never reach Moonshot AI direct.
-3. Under **Logging**, disable request/response logging — logging is ON by
+1. Create an AI Gateway named `llm` at Dash → AI → AI Gateway.
+2. Under **Logging**, disable request/response logging — logging is ON by
    default and persists prompts to Cloudflare. ZDR covers the provider hop,
    not gateway logs.
-4. Under **Privacy**, enable Zero Data Retention for Unified Billing requests.
-5. Load credits (5% purchase fee) and mint an API token; write both to Vault
-   at `secret/homelab/llm/cloudflare` as `url` (the gateway's chat-completions
-   base, e.g.
-   `https://api.cloudflare.com/client/v4/accounts/<account-id>/ai/v1`) and
-   `api-key`.
-6. Verify third-party unified billing works on the account's plan tier with a
+3. Under **Privacy**, enable Zero Data Retention for Unified Billing requests.
+4. Load credits (5% purchase fee) and mint an API token with **AI Gateway
+   Run** scoped to the `llm` gateway (Individual AI Gateway Run); write the
+   account ID and token to Vault at `secret/homelab/llm/cloudflare` as
+   `account_id` and `api_key`.
+5. Verify third-party unified billing works on the account's plan tier with a
    test request before relying on it.
 
 Commented out: `qwen3.6-35b-a3b`, `qwen3.6-35b-a3b-agentic`, `qwen3.8-27b`
