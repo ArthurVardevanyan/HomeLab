@@ -22,6 +22,7 @@ routing with GPU affinity via a custom `llama_swap_affinity` plugin.
       - [KV cache efficiency](#kv-cache-efficiency)
   - [Deployment](#deployment)
   - [OIDC / SSO](#oidc--sso)
+    - [Admin UI login](#admin-ui-login)
   - [Metrics](#metrics)
   - [Storage](#storage)
   - [Database](#database)
@@ -109,8 +110,9 @@ Current consumers (updated 2026-12-09):
 Open WebUI used to authenticate with the LiteLLM **master key** (it was the
 gateway's largest consumer by volume); on 2026-12-09 it was migrated to the
 dedicated virtual key above so a web-facing compromise can no longer expose
-full gateway admin. The master key remains for the admin UI and runbook
-operations only.
+full gateway admin. The master key remains for runbook API calls only — since
+`disable_env_credential_login` it no longer signs in to the admin UI (see
+[Admin UI login](#admin-ui-login)).
 
 To update after a model switch, run from inside the litellm pod with the
 master key (`litellm-config/LITELLM_MASTER_KEY`) — update the key AND its
@@ -451,6 +453,21 @@ role via `user_header_mappings`, enabling per-user cost tracking.
 
 The LiteLLM proxy is exposed externally at `litellm.arthurvardevanyan.com` via
 a Gateway API HTTPRoute (in `components/litellm-gateway/`).
+
+### Admin UI login
+
+The Admin UI accepts **only database users and Zitadel SSO** — `litellm.yaml`
+sets `general_settings.disable_env_credential_login: true`, which closes the
+shared bootstrap login (`UI_USERNAME`/`UI_PASSWORD`, or the master key as the
+password when `UI_PASSWORD` is unset, which it is here). Admins are invited as
+`proxy_admin` users (Internal Users → Invite User; with SSO configured, use the
+user row's **Reset password** action to set a local password). The master key
+remains valid for **API and runbook calls only** (`/key/update`, `/team/update`,
+etc.) and no longer signs in to the UI.
+
+If you get locked out (e.g. the flag landed before any `proxy_admin` user
+existed), remove the setting and let ArgoCD roll the pods — the environment
+login comes back and the master key works on the login page again.
 
 ## Metrics
 
