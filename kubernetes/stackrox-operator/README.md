@@ -110,49 +110,69 @@ stack is verified.
 
 ### 2. Delete the old applications
 
-Delete the ArgoCD applications **before** syncing the new ones, so the old
-Helm-rendered resources (and their ExternalSecret-managed TLS secrets) are
-pruned instead of fighting the operator over ownership:
+Deregister the four ArgoCD applications **without cascade** — `argocd app
+delete` cascades by default, and the old apps still own resources this
+cutover must keep: the CNPG `Cluster/stackrox` (Central's data), its
+`ScheduledBackup`, the `stackrox` Namespace, and the `scanner-v4-db` PVC.
+A cascading delete would destroy the database. Deregistering with cascade
+off leaves every live resource in place; step 2b then removes the old
+operands by label so the operator renders its own without Helm ownership
+conflicts. All four apps — including the two Pi ones, which are
+remote-destination apps — live in the **OKD** ArgoCD (the Pi clusters run no
+ArgoCD), so one kubeconfig covers the whole runbook.
+
+**2a. Deregister** (no `argocd` CLI locally; the `cascade-deletion`
+annotation is what makes the Application finalizer skip pruning):
 
 ```bash
 export KUBECONFIG="$HOME/.kube/okd"
-argocd app delete stackrox-central-services stackrox-secured-cluster-services \
-  --cascade || kubectl -n argocd delete application \
-  stackrox-central-services stackrox-secured-cluster-services --cascade
-
-export KUBECONFIG="$HOME/.kube/microshift"
-kubectl -n argocd delete application stackrox-secured-cluster-services-microshift --cascade
-# (same for the microshift-dc2 cluster)
+for app in stackrox-central-services stackrox-secured-cluster-services \
+  stackrox-secured-cluster-services-microshift \
+  stackrox-secured-cluster-services-dc2; do
+  kubectl -n argocd patch application "${app}" --type=merge \
+    -p '{"metadata":{"annotations":{"argocd.argoproj.io/cascade-deletion":"false"}}}'
+  kubectl -n argocd delete application "${app}" --wait=false
+done
 ```
 
-If prune is unavailable, delete the rendered workloads and the retired
-ExternalSecrets manually (deleting an ExternalSecret garbage-collects its
-target Secret):
+**2b. Delete the old operands** — on OKD first, then the same two commands
+on each Pi (the Pi workloads carry the same `part-of` label; the Pi ESOs are
+a subset of the names below, hence `--ignore-not-found`). Deleting an
+ExternalSecret garbage-collects its target Secret:
 
 ```bash
 kubectl -n stackrox delete externalsecret \
   central-htpasswd central-tls scanner-v4-db-password scanner-v4-db-tls \
   scanner-v4-indexer-tls scanner-v4-matcher-tls \
-  config-fingerprint service-ca admission-control-tls collector-tls sensor-tls
-kubectl -n stackrox delete deploy,ds,svc,netpol,cm,secret,secrettoken \
-  -l app.kubernetes.io/part-of=stackrox-central-services
-# ... and the secured-cluster equivalents
+  config-fingerprint service-ca admission-control-tls collector-tls sensor-tls \
+  --ignore-not-found
+kubectl -n stackrox delete deploy,ds,svc,netpol,cm,secret \
+  -l 'app.kubernetes.io/part-of in (stackrox-central-services,stackrox-secured-cluster-services)' \
+  --ignore-not-found
 ```
 
-Keep: the `scanner-v4-db` PVC (the operator reuses it; the CR pins
-`rook-ceph-block-ci`/50Gi), the `stackrox` namespace, the CNPG cluster, and
-the cert-manager `ca-bundle` ConfigMap.
+The selector matches only old chart operands (verified on the live
+namespace); `ca-bundle`, the CNPG cluster, and its instance PVCs
+(`stackrox-1*`/`stackrox-4*`) carry no `part-of` label. **Never delete**:
+the CNPG `Cluster/stackrox` + `ScheduledBackup/stackrox`, the
+`scanner-v4-db` PVC (the operator reuses it; the CR pins
+`rook-ceph-block-ci`/50Gi), the `stackrox` namespace, or the `ca-bundle`
+ConfigMap. The central/secure apps keep their existing names, so their
+tracking-id annotations survive step 2a and the re-synced apps adopt the
+remaining CNPG resources.
 
 ### 3. Sync the operator apps
 
-```bash
-kubectl -n argocd patch application stackrox-operator \
-  --type=merge -p '{"operation":{"initiatedAt":0}}'  # or use the ArgoCD UI
-kubectl -n stackrox-operator rollout status deploy/stackrox-operator-controller-manager
-```
+After the PR is merged, sync the parent `argocd` application (manual sync —
+UI, or `argocd app sync argocd`) so the three new `stackrox-operator*`
+registrations are created, then sync them the same way (all three are
+registered in the OKD ArgoCD), then verify:
 
-(Same for `stackrox-operator-microshift` / `stackrox-operator-microshift-dc2`
-on the Pi clusters.)
+```bash
+export KUBECONFIG="$HOME/.kube/okd"
+kubectl -n stackrox-operator rollout status deploy/stackrox-operator-controller-manager
+# Pi operators: same check with ~/.kube/microshift / ~/.kube/microshift-dc2
+```
 
 ### 4. Sync Central and verify
 
