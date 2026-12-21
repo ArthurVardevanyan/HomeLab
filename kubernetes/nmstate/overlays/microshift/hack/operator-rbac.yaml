@@ -1,0 +1,177 @@
+---
+# NOTE: intentionally duplicated from the microshift-dc2 overlay
+# (kubernetes/nmstate/overlays/microshift-dc2/hack/operator-rbac.yaml) — both
+# MicroShift clusters run the same nmstate operator and hit the same escalation
+# bug. Keep the rules in sync across both overlays until they are extracted
+# into a shared component.
+#
+# The nmstate operator (v0.85.x) renders its handler manifests and applies them
+# with server-side apply, including RBAC roles for the nmstate-handler service
+# account. Kubernetes refuses to let an actor grant RBAC permissions it does not
+# itself hold (without the escalate verb), and the operator's OLM-provided
+# ClusterRole only carries a subset of what it tries to grant:
+#
+#   roles.rbac.authorization.k8s.io "nmstate-handler" is forbidden: ... is
+#   attempting to grant RBAC permissions not currently held:
+#   {APIGroups:[apps], Resources:[daemonsets], Verbs:[*]}
+#   {APIGroups:[apps], Resources:[deployments], Verbs:[*]}
+#   {APIGroups:[apps], Resources:[deployments/finalizers], Verbs:[update]}
+#   {APIGroups:[apps], Resources:[replicasets], Verbs:[*]}
+#   {APIGroups:[apps], Resources:[statefulsets], Verbs:[*]}
+#   {APIGroups:[coordination.k8s.io], Resources:[leases], Verbs:[get create update]}
+#
+# Every reconcile of the NMState controller therefore dies in applyRBAC. On
+# this cluster the handler DaemonSet and its RBAC were created before the
+# operator upgrade, so the data plane (node networking) keeps working even
+# while the NMState CR sits Degraded. The operator can no longer update or
+# recreate the handler, so any RBAC/DaemonSet drift would go unreconciled.
+#
+# This supplementary ClusterRole makes the operator hold the permissions it
+# grants (so the self-grant check passes) plus the update/patch/watch verbs
+# server-side apply needs to write or update already-existing objects.
+#
+# Layer 2 (discovered after layer 1 was fixed, 2026-12-20): the operator sets
+# ownerReferences with blockOwnerDeletion from the handler manifests onto the
+# NMState CR. The API server rejects blockOwnerDeletion unless the applier can
+# also update the owner's finalizers, and the OLM role only carries
+# create/delete/get/list on nmstate.io resources:
+#
+#   roles.rbac.authorization.k8s.io "nmstate-handler" is forbidden: cannot set
+#   blockOwnerDeletion if an ownerReference refers to a resource you can't set
+#   finalizers on
+#
+# Hence the nmstate.io rules below (update/patch plus finalizers/status
+# subresources).
+#
+# Layer 3 (discovered 2026-12-20 after layer 2 was fixed): with the Role
+# unblocked, the operator next renders the handler's CLUSTER-scoped
+# nmstate-handler ClusterRole, and the escalation check (ConfirmNoEscalation)
+# rejects it because the operator does not hold what it grants:
+#
+#   clusterroles.rbac.authorization.k8s.io "nmstate-handler" is forbidden:
+#   user ...nmstate-operator is attempting to grant RBAC permissions not
+#   currently held: {configmaps,*} {namespaces,*} {nodes,*} {pods,*}
+#   {mutatingwebhookconfigurations,*} {validatingwebhookconfigurations,*}
+#   {nmstate.io,*,*} {tokenreviews,create} {subjectaccessreviews,create}
+#   {securitycontextconstraints/privileged,use}
+#
+# The handler grant uses LITERAL wildcards, and an explicit verb list does not
+# satisfy a "*" grant, so enumeration alone cannot pass unless this role also
+# carries the matching wildcards. The "handler parity" rules at the bottom
+# mirror the nmstate-handler grant verbatim so the operator holds (and can
+# therefore re-grant and bind) everything the handler ClusterRole contains.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: nmstate-operator-extra
+  annotations:
+    # The operator grants verbs:["*"] (and, for nmstate.io, resources:["*"])
+    # to its handler role; the SSA self-grant / escalation check requires the
+    # operator to hold a literal wildcard (an explicit verb list does not
+    # satisfy it), so this role must carry the matching wildcards too.
+    gitops-ci.k8s.io/exempt-rbac-wildcards: "verbs,resources"
+rules:
+  # Workloads the operator grants to (and manages for) the handler.
+  - apiGroups: ["apps"]
+    resources:
+      - daemonsets
+      - deployments
+      - deployments/finalizers
+      - replicasets
+      - statefulsets
+    verbs: ["*"]
+  # Leader election leases for the handler components (the operator grants
+  # these as an explicit verb set, so holding them explicitly is enough).
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # The nmstate.io API itself. The operator owns these CRs and stamps
+  # ownerReferences (blockOwnerDeletion) from the handler manifests onto the
+  # NMState CR, which requires update access to the owner's finalizers; the
+  # OLM role only carries create/delete/get/list.
+  - apiGroups: ["nmstate.io"]
+    resources:
+      - nmstates
+      - nmstates/finalizers
+      - nmstates/status
+      - nodehandlers
+      - nodehandlers/finalizers
+      - nodehandlers/status
+      - nodehandlerstatuses
+      - nodehandlerstatuses/status
+      - nodestatuses
+      - nodestatuses/status
+      - nodestatetimesyncs
+      - nodestatetimesyncs/finalizers
+      - nodestatetimesyncs/status
+      - nodestatetimesyncstatuses
+      - nodestatetimesyncstatuses/status
+    verbs: ["get", "list", "watch", "update", "patch"]
+  # SSA write verbs for the RBAC objects it manages (OLM role has
+  # create/delete/get/list only).
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles", "clusterrolebindings", "roles", "rolebindings"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  # SSA write verbs for the core objects it manages.
+  - apiGroups: [""]
+    resources:
+      - configmaps
+      - endpoints
+      - events
+      - namespaces
+      - persistentvolumeclaims
+      - pods
+      - secrets
+      - serviceaccounts
+      - services
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["mutatingwebhookconfigurations"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["console.openshift.io"]
+    resources: ["consoleplugins"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  # ── handler parity (Layer 3) ─────────────────────────────────────────────
+  # The operator re-grants these to the nmstate-handler ClusterRole with
+  # literal wildcards; the escalation check only passes if the operator itself
+  # holds a literal wildcard. Mirrors the nmstate-handler grant so
+  # applyRBAC can create AND bind the handler ClusterRole.
+  - apiGroups: [""]
+    resources: ["configmaps", "namespaces", "nodes", "pods"]
+    verbs: ["*"]
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources:
+      ["mutatingwebhookconfigurations", "validatingwebhookconfigurations"]
+    verbs: ["*"]
+  - apiGroups: ["nmstate.io"]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+  - apiGroups: ["authorization.k8s.io"]
+    resources: ["subjectaccessreviews"]
+    verbs: ["create"]
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: nmstate-operator-extra
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: nmstate-operator-extra
+subjects:
+  - kind: ServiceAccount
+    name: nmstate-operator
+    namespace: nmstate
