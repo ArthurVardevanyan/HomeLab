@@ -70,10 +70,15 @@ spec:
               value: "openai"
             - name: OPENAI__API_BASE
               value: "http://litellm-svc.llm.svc.cluster.local.:4000/v1"
+            # Token budget for the review prompt. Kept well below the serving
+            # model's 131072-token context window to leave room for output.
+            # Raised from 32768 (2x) so larger PR diffs fit instead of being
+            # dropped with the "Review coverage" footer. Both vars are kept in
+            # sync; either can be the binding constraint for this custom model.
             - name: CONFIG__CUSTOM_MODEL_MAX_TOKENS
-              value: "32768"
+              value: "65536"
             - name: CONFIG__MAX_MODEL_TOKENS
-              value: "32768"
+              value: "65536"
             # Empty string here is not a no-op: PR Agent splits it on "," into
             # [''] and appends that to the model list, so every timeout is
             # immediately followed by a guaranteed second failure ("Invalid
