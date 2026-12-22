@@ -18,6 +18,10 @@ spec:
         # components/litellm/litellm.yaml). The engine has no other egress
         # needs — models load from the llm-models PVC and the kernel pack
         # ships inside the image (deny-all policy respected).
+        # NOTE: this is only the ingress half. litellm is itself under an
+        # egress allowlist, so the matching egress rule
+        # (allow-litellm-egress-to-xe-serve) lives in
+        # ../litellm/network-policy.yaml — both halves are required.
         - podSelector:
             matchLabels:
               app: litellm
