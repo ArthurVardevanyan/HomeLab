@@ -243,7 +243,11 @@ spec:
             # document_chunk.vector column was migrated from vector(768) to
             # halfvec(2560) and the stale ivfflat index dropped manually
             # (2026-12-22); Open WebUI recreates the hnsw index at startup.
-            # KBs were re-indexed afterwards via POST /api/v1/knowledge/reindex.
+            # All stored vectors were rebuilt afterwards via the admin
+            # POST /api/v1/retrieval/reindex (full 4-stage run: memories,
+            # knowledge metadata, knowledge files, unlinked files); 96
+            # orphaned chunks whose source files were already deleted were
+            # removed, leaving the table 100% embedded.
             - name: PGVECTOR_INITIALIZE_MAX_VECTOR_LENGTH
               value: "2560"
             - name: PGVECTOR_USE_HALFVEC
