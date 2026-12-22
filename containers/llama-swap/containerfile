@@ -3,7 +3,7 @@
 # Base: vLLM XPU nightly (0.36.0rc1 generation, vllm bbeefbde 2026-12-18,
 #       Python 3.14; includes the Qwen4 XPU enablement vllm#71866 and the
 #       Arc B-series QSA launch config + NVFP4 KV support vllm#71939)
-#       + llama-swap v284 SYCL binaries + cookbook MTP + APC + GDN +
+#       + llama-swap v285 SYCL binaries + cookbook MTP + APC + GDN +
 #       backward-copy patches
 #
 # Qwen4-35B-A3B needs a base with the vllm/models/qwen4_exp/xpu/ tree:
@@ -18,7 +18,7 @@
 #
 # renovate: datasource=docker depName=vllm/vllm-openai-xpu versioning=loose
 FROM docker.io/vllm/vllm-openai-xpu:nightly@sha256:3d7f505cbe158356eaea15bbd9511d7e55f94602c57ff7a18f063b960c4edb54 AS vllm-base
-FROM ghcr.io/mostlygeek/llama-swap:v284-intel-b13449@sha256:ab59601bba86fc59f6bf5f63451d68e3810a7b41c5dad22341dc7734324f65ab AS llama-swap-bin
+FROM ghcr.io/mostlygeek/llama-swap:v285-intel-b13559@sha256:9cb335050a8c6752ed073436737fd50e7785d1d8fafe4c3a20fa292c6687878c AS llama-swap-bin
 
 # vllm-wrapper — not shipped in llama-swap release archives, built from source
 #
@@ -26,7 +26,7 @@ FROM ghcr.io/mostlygeek/llama-swap:v284-intel-b13449@sha256:ab59601bba86fc59f6bf
 #       stage needs the patch too. Stages don't share filesystems (COPY in
 #       one stage does NOT reach another). So we copy the patch here.
 FROM docker.io/library/golang:1.27-bookworm AS vllm-wrapper-build
-ARG LS_VERSION=284
+ARG LS_VERSION=285
 # renovate: datasource=github-releases depName=mostlygeek/llama-swap
 COPY patches/vllm-wrapper-combined.diff /tmp/patches/vllm-wrapper-combined.diff
 RUN --mount=type=cache,target=/go/pkg/mod \
