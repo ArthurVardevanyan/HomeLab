@@ -137,9 +137,17 @@ data:
                   path: /healthz/ready
                   port: 15021
               resources:
+                # Raised after the coraza v0.6.0 cutover: envoy-coraza's
+                # per-request CRS evaluation roughly tripled sustained CPU
+                # under bot/scan traffic. The old 450m limit put hot pods
+                # (~300m) on the verge of CFS throttling, which would make
+                # the WAF'd gateway slower than running without it; the
+                # 200m request matches actual steady-state so the HPA's
+                # 150% target (~300m/pod) stops staircase-scaling to max
+                # on every bot wave.
                 requests:
-                  cpu: 100m
+                  cpu: 200m
                   memory: 1Gi
                 limits:
-                  cpu: 450m
+                  cpu: "1"
                   memory: 2Gi
