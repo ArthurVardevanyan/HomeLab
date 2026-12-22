@@ -11,6 +11,11 @@ spec:
   # from the dc1 MicroShift box (kube-vip BGP, as a /32 that wins while it is
   # up). Deliberately a separate pool from metallb-pool: it needs different
   # BGP advertisement semantics (aggregationLength) and pools must not overlap.
-  # See https://github.com/ArthurVardevanyan/HomeLab/issues/964
+  # The pool must be exactly /26: MetalLB rejects any aggregation whose length
+  # is more specific than the pool CIDR, so a /32 pool cannot advertise a
+  # /26. autoAssign is disabled so nothing else can allocate from this range;
+  # the anycast Service pins 10.101.9.53 explicitly (via the address-pool and
+  # loadBalancerIPs annotations). See issue #964.
   addresses:
-    - 10.101.9.53/32
+    - 10.101.9.0/26
+  autoAssign: false
