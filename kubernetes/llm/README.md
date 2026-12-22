@@ -37,16 +37,15 @@ For GPU provisioning, see [intel-device-plugins](../intel-device-plugins/README.
 | Component                                     | Description                                                                   |
 | --------------------------------------------- | ----------------------------------------------------------------------------- |
 | [llama-swap](components/llama-swap/README.md) | LLM orchestrator: model matrix, B70 tuning, SYCL, metrics-exporter sidecar    |
-| [embeddings](components/embeddings/)          | Dedicated llama.cpp embedding server (qwen3-embedding-0.6b), since 2026-12-22 |
 | [xe-serve](components/xe-serve/README.md)     | Standalone Level-Zero engine serving qwen4-35b-a3b (XeBit4), since 2026-12-22 |
 | [LiteLLM](components/litellm/README.md)       | API gateway & GPU-aware routing plugin                                        |
 | [Open WebUI](components/open-webui/README.md) | Chat front-end: OIDC, RAG, embeddings, storage                                |
 
 ## Backends / Overlays
 
-| Overlay        | Backend                                                                                                                                              | Hardware               | Notes                                                                                                                                                                                               |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `overlays/okd` | **xe-serve** (qwen4-35b-a3b chat) + **llama-swap** (on-demand vLLM XPU 35B/27B, scaled to 0) + **embeddings** (dedicated llama.cpp embedding server) | Intel Arc Pro B70 (2×) | GPU-unit split (16 total): xe-serve 9, media-ingest 2, embeddings 2, llama-swap 0 (2 when scaled up) — see [GPU budget after the split](components/llama-swap/README.md#gpu-budget-after-the-split) |
+| Overlay        | Backend                                                                                                 | Hardware               | Notes                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `overlays/okd` | **xe-serve** (qwen4-35b-a3b chat) + **llama-swap** (resident embed-spread + on-demand vLLM XPU 35B/27B) | Intel Arc Pro B70 (2×) | GPU-unit split (16 total): xe-serve 9, llama-swap 2, media-ingest 2 — see [GPU budget after the split](components/llama-swap/README.md#gpu-budget-after-the-split) |
 
 ## GPU Monitoring
 
@@ -232,8 +231,9 @@ Verify from inside the pod:
 
 ```bash
 export KUBECONFIG=$HOME/.kube/okd
-# llama.cpp metrics (embeddings pod — llama-server native /metrics on :8080)
-oc -n llm exec deploy/embeddings -c embeddings -- curl -sS localhost:8080/metrics | grep '^llamacpp:' | head -5
+# llama.cpp metrics (embed-spread — llama-server native /metrics on :8080,
+# scraped via the metrics-exporter sidecar on :9100)
+oc -n llm exec deploy/llama-swap -c metrics-exporter -- curl -sS localhost:9100/metrics | grep '^llamacpp:' | head -5
 # vLLM metrics (chat models)
 oc -n llm exec deploy/llama-swap -c metrics-exporter -- curl -sS localhost:9100/metrics | grep '^vllm:' | head -5
 ```
@@ -296,10 +296,9 @@ llamacpp:requests_deferred{model=~"$model"}
 `kubernetes/grafana/base/dashboards/llama-swap.json` contains both the
 host-level llama-swap panels (Memory/CPU/Network, from the proxy metrics
 above), the per-model `llamacpp:*` panels (Overview/Performance/Concurrency/
-Efficiency/Diagnostics rows, re-scoped to `{model="embed-spread"}` — stale
-since 2026-12-22: `embed-spread` moved out to the dedicated
-[embeddings](../embeddings/) pod, so those panels read empty until re-scoped
-to the embeddings pod's `llamacpp:*` series), and the per-model `vllm:*`
+Efficiency/Diagnostics rows, scoped to `{model="embed-spread"}` — the
+resident embedding model, back in llama-swap as of 2026-12-22 after its
+brief move to a dedicated pod), and the per-model `vllm:*`
 panels (new "vLLM Chat Models" and "Speculative Decoding (MTP)" rows),
 templated on a `$model` variable
 (`label_values(exporter_model_last_success_timestamp_seconds, model)`,
@@ -315,9 +314,9 @@ Thanos stack (static `llm` scrape job).
 Since 2026-12-22 the default chat model **qwen4-35b-a3b runs on xe-serve**
 (native Level-Zero engine, XeBit4 GPTQ-G16 export, TP=2 — see
 [components/xe-serve](components/xe-serve/README.md)), routed straight from
-LiteLLM; llama-swap keeps the on-demand 35B/27B vLLM profiles, and
-embeddings run in a dedicated llama.cpp container
-([components/embeddings/](components/embeddings/)). On the identical
+LiteLLM; llama-swap keeps the on-demand 35B/27B vLLM profiles and the
+resident `embed-spread` embedding model (a dedicated llama.cpp pod was
+tried on 2026-12-22 and dropped from the cutover PR). On the identical
 fixed-flag bench the swap measured ~3× decode and ~1.7× prefill against the
 previous FP8+vLLM path with true sub-second TTFT and MTP-1 acceptance 86%
 (full A/B/C data: llama-swap README "Measured Performance (2026-12-22)" and

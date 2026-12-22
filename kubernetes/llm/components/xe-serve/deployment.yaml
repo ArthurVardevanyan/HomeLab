@@ -14,8 +14,8 @@ spec:
   # Primary chat backend (see kubernetes/llm/README.md "Serving architecture"
   # and components/xe-serve/README.md). Serves qwen4-35b-a3b (XeBit4 export)
   # on both GPUs. GPU-unit budget (sharedDevNum 8 => 8 units per card, 16
-  # total): xe-serve 9 / media-ingest 2 / embeddings 2 = 13, llama-swap at
-  # 0 replicas (2 units when scaled up). xe-serve's 9-unit request is
+  # total): xe-serve 9 / llama-swap 2 / media-ingest 2 = 13 of 16 (3 free).
+  # xe-serve's 9-unit request is
   # deliberate N+1: no single card holds 9 units, so the TP=2 ranks are
   # guaranteed to spread one per card regardless of scheduler policy (the
   # old 2-unit request was the "unit lottery" — see components/xe-serve/
@@ -140,16 +140,16 @@ spec:
             failureThreshold: 3
           resources:
             requests:
-              cpu: "4"
-              memory: 16Gi
+              cpu: 500m
+              memory: 8Gi
               ephemeral-storage: "2Gi"
               # 9 = N+1 over the 8 units any single card exposes
               # (sharedDevNum 8): forces one TP rank per card regardless
               # of scheduler policy. Budget 9+2+4+1 = 16 = 2 cards x 8.
               gpu.intel.com/xe: "9"
             limits:
-              cpu: "12"
-              memory: 64Gi
+              cpu: "4"
+              memory: 12Gi
               ephemeral-storage: "4Gi"
               gpu.intel.com/xe: "9"
           volumeMounts:
@@ -159,8 +159,11 @@ spec:
               mountPath: /tmp
         # xe-serve launcher GUI (monitor-only sidecar; same image/binary).
         # Serves the web UI on :8090 (behind components/xe-serve-gateway)
-        # and probes the in-pod engine's /health on --serve-port 8080 to
-        # render live state. No GPU units: /api/start is inert here (a
+        # and probes the in-pod engine's /health on --serve-port 8080. The
+        # web page still renders the engine "Stopped" (the launcher only
+        # credits children it forked itself); GET /api/state with the key
+        # returns the true snapshot in server.health. No GPU units:
+        # /api/start is inert here (a
         # sidecar-spawned engine would fail on the port conflict and the
         # missing allocation), so this is a read-only view. The UI page is
         # unauthenticated; /api/* is key-guarded. parse_launcher_args has

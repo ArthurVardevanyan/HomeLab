@@ -10,6 +10,17 @@ upstream:
     - ^/slots$
     - ^/metrics$
 
+hooks:
+  on_startup:
+    preload:
+      # embed-spread only — 0.6B Q8_0 uses ~2 GB across both GPUs.
+      # qwen4-35b-a3b is served by xe-serve (components/xe-serve/) since
+      # 2026-12-22 and no longer a llama-swap profile; 35b-gpu0 / 27b-gpu1
+      # stay on demand: requesting either fills the free slots of the two
+      # cards xe-serve does not hold. flash-next is disabled (commented
+      # out) - see its comment block below.
+      - embed-spread
+
 macros:
   # vllm-wrapper with level-2 sleep (PVC-backed, weights discarded on sleep).
   #
@@ -254,14 +265,31 @@ models:
   #     sleepLevel: 0
 
   # ==========================================
-  # 5. Qwen3 Embedding 0.6B — REMOVED 2026-12-22: moved to the standalone
-  #    embeddings deployment (components/embeddings/), which runs the same
-  #    /app/llama-device-wrapper.sh + hermetic /app/rt runtime (the ABI
-  #    history of why plain /app/llama-server fails in this image lives in
-  #    containers/llama-swap/containerfile). LiteLLM routes
-  #    qwen3-embedding-0.6b to embeddings-svc directly; the GGUF stays on
-  #    the llm-models PVC (model-downloader cronjob still fetches it).
+  # 5. Qwen3 Embedding 0.6B (spread across both GPUs)
+  #    Root cause of the earlier failure (fixed via llama-device-wrapper.sh
+  #    + the hermetic /app/rt runtime — see containerfile): this image's
+  #    default LD_LIBRARY_PATH puts /opt/venv/lib (vLLM's SYCL 9 stack)
+  #    first, so plain /app/llama-server bound vLLM's Intel OpenMP runtime
+  #    instead of the oneAPI 2025.3 runtime it was built against (all of
+  #    libiomp5/libimf/libsvml/libintlc/libirng differ by md5 between the
+  #    two). That ABI mismatch segfaulted on CPU (-ngl 0, immediately after
+  #    "llama threadpool init") and hung on GPU (-ngl 99, host-side stall
+  #    mid-layer-0 attention — VRAM allocated, GPU idle, one CPU thread
+  #    pinned). It was NOT a CPU-dispatch/Zen 2/haswell issue (haswell is
+  #    the correct ggml CPU variant for this node's Ryzen 5 3600), and NOT
+  #    a Battlemage-specific bug — llama-swap's upstream mostlygeek/
+  #    llama-swap image runs this exact command/env with no changes needed.
+  #    Returned 2026-12-22: the standalone components/embeddings/ pod was
+  #    dropped from the cutover PR; embeddings live here again, preloaded.
   # ==========================================
+  embed-spread:
+    cmd: /app/llama-device-wrapper.sh --port ${PORT} --host 127.0.0.1 --cont-batching -m /data/models/Qwen3-Embedding-0.6B-Q8_0.gguf --split-mode layer --tensor-split 1,1 -ngl 99 -t 8 --threads 8 --ctx-size 81920 --cache-type-k q8_0 --cache-type-v q8_0 --embedding --ubatch-size 256 --jinja --poll 0 --kv-unified --parallel 20 --metrics
+    env:
+      - "ONEAPI_DEVICE_SELECTOR=level_zero:0,1"
+      - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
+      - "GGML_SYCL_ENABLE_GRAPH=1"
+    ttl: 0
+    concurrencyLimit: 20
 
   # ==========================================
   # 4. Qwen 3.8 Flash-Next (qwen4_exp) — llama.cpp GGUF path
@@ -333,8 +361,7 @@ matrix:
     # M35-1: 35b-gpu1
     M27-1: 27b-gpu1
     # Spread models
-    # S35-e: embed-spread  # removed 2026-12-22 with the profile (embeddings
-    #                       moved to components/embeddings/)
+    S35-e: embed-spread
     # Both-GPU vLLM chat model (TP=2) — disabled 2026-12-22 (xe-serve cutover)
     # MQ4: qwen4-35b-a3b
     # Both-GPU llama.cpp chat model (see flash-next above)
@@ -366,9 +393,7 @@ matrix:
     # dual_27b-spread: M27-0 & M27-1 & S35-e
 
     # --- Dual with embed spread (35B + 27B mixed + embed on both) ---
-    # Disabled 2026-12-22: S35-e removed with embed-spread (embeddings moved
-    # to the standalone components/embeddings/ deployment).
-    # dual_35b0-27b1-spread: M35-0 & M27-1 & S35-e
+    dual_35b0-27b1-spread: M35-0 & M27-1 & S35-e
     # dual_27b0-35b1-spread: M27-0 & M35-1 & S35-e
 
     # --- Qwen4-35B-A3B (TP=2 on both GPUs) + embed on both ---
@@ -377,8 +402,8 @@ matrix:
     # out with it.
     # qwen4_spread: MQ4 & S35-e
 
-    # --- Flash-Next on both GPUs ---
-    # Requesting flash-next evicts 35b-gpu0/27b-gpu1;
+    # --- Flash-Next on both GPUs + embed on both ---
+    # Requesting flash-next evicts 35b-gpu0/27b-gpu1 (keeps embed-spread);
     # requesting either of those evicts flash-next.
     # flash_next: MFLASH & S35-e
 

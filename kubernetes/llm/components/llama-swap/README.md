@@ -74,18 +74,17 @@ spillover.
 | ----------------------- | --------- | ---------------------------------------------- | ------- |
 | `35b-gpu0` / `35b-gpu1` | vLLM      | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision)  | 256K    |
 | `27b-gpu0` / `27b-gpu1` | vLLM      | Qwen3.8-27B (dense, GPTQ-Int4, with vision)    | 131K    |
+| `embed-spread`          | llama.cpp | Qwen3-Embedding-0.6B (Q8_0 GGUF)               | 120K    |
 | `flash-next`            | llama.cpp | Qwen3.8-Flash-Next (UD-IQ4_XS GGUF, both GPUs) | 256K    |
 
-`embed-spread` (llama.cpp Qwen3-Embedding-0.6B) was removed 2026-12-22 —
-embeddings now run in the dedicated
-[embeddings](../embeddings/README.md) pod. `flash-next` is commented out in
-`llama-swap.yaml` (inactive; listed for reference).
+`flash-next` is commented out in `llama-swap.yaml` (inactive; listed for
+reference).
 
 **qwen4-35b-a3b is no longer a llama-swap profile** — since 2026-12-22
 the default chat model is served by the standalone xe-serve deployment
 ([../xe-serve/README.md](../xe-serve/README.md)), which takes 9 of the 16
-GPU units; llama-swap holds 2, media-ingest keeps 4, and the embeddings pod
-holds 1. The vLLM FP8 profile qwen4 replaces is documented in
+GPU units; llama-swap holds 2 and media-ingest holds 2. The vLLM FP8
+profile qwen4 replaces is documented in
 [Measured Performance (2026-12-22)](#measured-performance-2026-12-22).
 
 > `embed-spread` previously failed to load: plain `/app/llama-server` was
@@ -102,14 +101,17 @@ holds 1. The vLLM FP8 profile qwen4 replaces is documented in
 > the `embed-spread` model comment in `llama-swap.yaml` for the full
 > writeup.
 
-The **matrix** uses sets that pick exactly one model per GPU. **No set is
-currently active** (all commented out in `llama-swap.yaml`): since the
-2026-12-22 xe-serve cutover and the embeddings move-out nothing is resident
-by default — `35b-gpu0` / `35b-gpu1` / `27b-gpu0` / `27b-gpu1` are all
-`unlisted: true` and load strictly on demand, and requesting any model
-evicts every other resident llama-swap model. There is no startup preload
-(the `hooks.on_startup.preload` block was removed together with
-`embed-spread`). The set taxonomy below is kept for reference.
+The **matrix** uses sets that pick exactly one model per GPU. The solver picks
+a set, guaranteeing at most one model per GPU. **Only
+`dual_35b0-27b1-spread` (`35b-gpu0` + `27b-gpu1` + `embed-spread`) is
+currently active**; the others below are commented out in `llama-swap.yaml`
+and listed for reference. `embed-spread` is the sole startup preload;
+`35b-gpu0` and `27b-gpu1` load on demand alongside it — with llama-swap's
+2 GPU units they no longer evict the chat model (the old `qwen4_spread`
+set is gone; see
+[PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881) for the
+pre-cutover topology). A model in no active set (`35b-gpu1`, `27b-gpu0`)
+can only run alone, so requesting it evicts every other llama-swap model.
 
 - **Dual** (same model on both GPUs): `dual_35b`, `dual_27b`
   — requires both GPUs, provides redundancy and doubles throughput for
@@ -118,9 +120,11 @@ evicts every other resident llama-swap model. There is no startup preload
   `dual_27b0-35b1` — allows mixing model families across GPUs for maximum
   flexibility.
 
-(The former "embed spread" set types embedded the `embed-spread` model
-alongside chat on both GPUs; that model was removed 2026-12-22 with the
-embeddings move-out, so those set types no longer exist.)
+- **Embed spread** (chat models + embedding on both GPUs): `dual_35b-spread`,
+  `dual_27b-spread`, `dual_35b0-27b1-spread`, `dual_27b0-35b1-spread` —
+  embedding model runs alongside chat on both GPUs.
+- **Embed spread standalone** (`embed_spread`): embedding-only mode when no
+  chat is needed.
 
 | Set type      | Effect                                                                   |
 | ------------- | ------------------------------------------------------------------------ |
@@ -288,10 +292,10 @@ bisected: graph-only boots clean, cache-only fails).
 > next request cold-starts it. The wake-sequence and liveness material below
 > still describes the wrapper's behavior if sleep is re-enabled.
 >
-> The `matrix:` section has **no active sets** (all commented out since
-> 2026-12-22: `dual_35b0-27b1-spread` lost its `S35-e` member with the
-> embeddings move-out, and `flash_next` was already inactive). All vLLM
-> models have `ttl: 0`.
+> The `matrix:` section has **one active set**: `dual_35b0-27b1-spread`
+> (`35b-gpu0` + `27b-gpu1` + `embed-spread`), restored 2026-12-22 when the
+> embeddings move-out was dropped (`flash_next` remains inactive together
+> with the disabled flash-next profile). All vLLM models have `ttl: 0`.
 >
 > `35b-gpu1` and `27b-gpu0` are in no matrix set and are `unlisted: true`
 > (hidden from `/v1/models`). A model that is in no set can only run alone, so
@@ -351,8 +355,9 @@ normal TTL-triggered sleep is never mistaken for a crash.
 
 ### Startup preload and `GET /`
 
-> Historical: the `hooks.on_startup.preload` block was removed 2026-12-22
-> together with `embed-spread`; nothing is preloaded anymore. The
+> `hooks.on_startup.preload` preloads `embed-spread` only (the block moved
+> to the dedicated embeddings pod on 2026-12-22 and was restored the same
+> day). The
 > `vllm-wrapper` `GET /` behavior described below remains in place (harmless;
 > it also backs the kubelet probes).
 
@@ -372,8 +377,9 @@ is covered by the `TestHandler*` tests it adds.
 
 ### Preload times (with vllm-wrapper)
 
-> No models are resident by default anymore (matrix sets inactive and preload
-> removed since 2026-12-22). All models have `ttl: 0`, so nothing unloads
+> `embed-spread` (llama.cpp, ~2 GB spread across both GPUs) is the sole
+> preload; all vLLM models load on demand. All models have `ttl: 0`, so
+> nothing unloads
 > from idleness. Sleep mode is currently disabled, so an evicted model is
 > stopped and cold-started on its next request (the warm-swap figures below
 > apply only if sleep is re-enabled).
@@ -838,9 +844,9 @@ xe-serve knobs live only in the xe-serve README.
 
 The node exposes a flat pool of **16 GPU units** (`gpu.intel.com/xe`): the
 device plugin advertises 8 units per card (`sharedDevNum: 8`, 2× Arc Pro
-B70). Steady state after the 2026-12-22 wave is **xe-serve 9 + media-ingest
-2 + embeddings 2 = 13 of 16** — this pod is scaled to `replicas: 0`, so its
-units are free. xe-serve requests 9 = N+1 over what a single card holds: the
+B70). Steady state after the 2026-12-22 wave is **xe-serve 9 + llama-swap
+2 + media-ingest 2 = 13 of 16** (3 free). xe-serve requests 9 = N+1 over
+what a single card holds: the
 request can never pack onto one card, so the TP=2 ranks are guaranteed one
 per card regardless of allocation policy. (Before `sharedDevNum` was raised
 4→8, xe-serve requested only 2 — units are scheduling tokens, not card locks
@@ -849,19 +855,17 @@ and TP=2 would fail to boot. The delete-and-reroll runbook lives in the
 [xe-serve README → Rollout / rollback](../xe-serve/README.md#rollout--rollback)
 and should no longer be needed.)
 
-media-ingest (2) and the dedicated [embeddings](../embeddings/README.md)
-pod (2, layer-split across both cards like the old `embed-spread`) request
-2 each so **both cards become visible in each pod**; the `balanced` policy
-splits 2-unit requests while per-card availability is even, and the 3 free
-units keep it even. When a 2-unit request does pack onto one card both
-workloads degrade gracefully to single-card operation (transcode sees one
-render node; llama.cpp layer-splits on one device) — unlike xe-serve, they
-never crash, so no reroll is required. Scale this deployment back up
-(`kubectl -n llm scale deploy llama-swap --replicas=1`) to use the on-demand
-`35b-gpu0` / `27b-gpu1` vLLM profiles; its 2-unit request then applies
-(profiles pin to their own card via `ZE_AFFINITY_MASK`; if the scheduler
-packs both units onto one card the profiles collide and the delete-and-reroll
-procedure applies).
+This pod and media-ingest each request 2 units so **both cards become
+visible in each pod**: `embed-spread` layer-splits the 0.6B model
+(`--split-mode layer --tensor-split 1,1`) and media-ingest enumerates both
+`/dev/dri/renderD*` nodes. The `balanced` policy splits a 2-unit request
+only while per-card availability is exactly even (it is a pool equalizer,
+not a spread guarantee); when packed, both workloads degrade gracefully to
+single-card operation — unlike xe-serve, they never crash, so no reroll is
+required. The on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles pin their own
+card via `ZE_AFFINITY_MASK`; if the scheduler ever packs both of this pod's
+units onto one card those profiles collide and the delete-and-reroll
+procedure applies.
 
 ## Memory model
 
@@ -1071,12 +1075,13 @@ clinfo | grep -i "Device Name"
 
 ## Scaling
 
-The `matrix:` section is **active** with two sets. `dual_35b0-27b1-spread`
+The `matrix:` section is **active**: `dual_35b0-27b1-spread`
 (`35b-gpu0`, `27b-gpu1`, `embed-spread`) is preloaded via
-`hooks.on_startup.preload` and stays resident together. `flash_next`
-(`flash-next` + `embed-spread`) is on demand: requesting `flash-next` evicts the
-35B/27B chat models but keeps `embed-spread`, and requesting a chat model
-evicts `flash-next`. Requests for a model in no set evict everything (the
+`hooks.on_startup.preload` and stays resident together. The `flash_next`
+set (`flash-next` + `embed-spread`) exists but is commented out with the
+disabled flash-next profile: requesting `flash-next` would evict the
+35B/27B chat models but keep `embed-spread`, and requesting a chat model
+would evict `flash-next`. Requests for a model in no set evict everything (the
 matrix solver treats a model in no set as able to run only alone).
 
 `flash-next` (Qwen3.8 Flash-Next, llama.cpp GGUF) is currently **disabled**
