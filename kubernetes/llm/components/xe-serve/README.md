@@ -74,11 +74,17 @@ for externally started engines, not a manifest change.
 The kernel pack ships inside the image: no egress needed under the
 namespace deny-all policy.
 
-**Known follow-up — PLE mlock.** The boot log warns that mlock failed
-(`RLIMIT_MEMLOCK` = 0.01 GiB < 19.37 GiB PLE table) and the engine fell back
-to the unpinned mmap-fast path — a measured -35 to -40 tok/s penalty. This is
-not fixable under the `restricted-v2` SCC (no `IPC_LOCK` capability; the
-container runtime caps rlimits), so it stays a known follow-up.
+**PLE mlock — resolved 2026-12-22.** The original boot log warned that mlock
+failed (`RLIMIT_MEMLOCK` = 0.01 GiB < 19.37 GiB PLE table), so the engine fell
+back to the unpinned mmap-fast path — a measured -35 to -40 tok/s penalty and
+sustained major page faults during generation. The blocker was the container
+runtime's rlimit, not the `restricted-v2` SCC (mlock within `RLIMIT_MEMLOCK`
+needs no capability; the engine only checks the rlimit value before attempting
+mlock, so `CAP_IPC_LOCK` alone would not help). The gpu pool's CRI-O
+`default_ulimits` now sets `memlock=unlimited:unlimited`
+(`okd/okd-configuration/components/collector-inotify-fix/96-gpu-crio-limit-files.yaml`),
+mirroring upstream's documented `--ulimit memlock=-1:-1`; the engine then
+selects `ram-pinned` residency (mlock + `MADV_HUGEPAGE`) automatically.
 
 ## Measured Performance (bf16/256K, 2026-12-22)
 
