@@ -554,9 +554,9 @@ deployed via CloudNativePG (`components/cnpg-litellm/`):
 
 The public `qwen3-embedding` alias routes to llama-swap's single
 `embed-spread` deployment. The profile uses the BF16 Hugging Face checkpoint
-with vLLM's pooling runner, `--tensor-parallel-size 2`, a 32K context, and
-`--max-num-seqs 20`. It is preloaded, has `ttl: 0`, and keeps
-`concurrencyLimit: 20`; LiteLLM limits it to 480 RPM and 10 parallel requests.
+with vLLM's pooling runner, `--tensor-parallel-size 2`, a memory-constrained
+24K context (the checkpoint also supports 32K), and `--max-num-seqs 20`. It is preloaded, has `ttl: 0`, and keeps
+`concurrencyLimit: 20`; LiteLLM allows 1200 RPM and 20 parallel requests.
 
 The alias was renamed from `qwen3-embedding-0.6b` to the size-agnostic
 `qwen3-embedding` on 2026-12-22 so it stays accurate whichever checkpoint the

@@ -68,7 +68,7 @@ compatible set of models for the available GPU units.
 | ----------------------- | ------- | --------------------------------------------- | ------- |
 | `35b-gpu0` / `35b-gpu1` | vLLM    | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision) | 256K    |
 | `27b-gpu0` / `27b-gpu1` | vLLM    | Qwen3.8-27B (dense, GPTQ-Int4, with vision)   | 131K    |
-| `embed-spread`          | vLLM    | Qwen3-Embedding-4B (BF16 pooling, TP=2)       | 32K     |
+| `embed-spread`          | vLLM    | Qwen3-Embedding-4B (BF16 pooling, TP=2)       | 24K     |
 
 **qwen4-35b-a3b is no longer a llama-swap profile** — since 2026-12-22
 the default chat model is served by the standalone xe-serve deployment
@@ -700,7 +700,7 @@ includes weights, KV cache, and vLLM engine overhead:
 | qwen4-35b-a3b (TP=2)           | ~28 GiB/GPU   | ~1.7 GiB/GPU (3.4 GiB total) | ~0.3–0.9 GiB |
 | 35B-A3B (256K)                 | ~23.4 GiB     | ~4.8 GiB (fp8)               | ~3.8 GiB     |
 | 27B (190K)                     | ~18.2 GiB     | ~2.9 GiB (fp8)               | ~9.8 GiB     |
-| embed-spread (32K, BF16, TP=2) | ~3.75 GiB/GPU | ~1–1.5 GiB/GPU (0.20 budget) | ~24 GiB/GPU  |
+| embed-spread (24K, BF16, TP=2) | ~3.82 GiB/GPU | ~1.7 GiB/GPU (0.20 budget)   | ~24 GiB/GPU  |
 
 > qwen4 row measured 2026-12-08 via `xpu-smi` (32.3/32.6 GiB on GPU0,
 > 31.8/32.6 GiB on GPU1): it runs nearly VRAM-full by design
@@ -712,14 +712,15 @@ includes weights, KV cache, and vLLM engine overhead:
 > Figures for the other rows are approximate and predate the
 > `--gpu-memory-utilization 0.93` tuning pass; the ratios (weights dominate,
 > KV cache is small relative to weights on both hybrid GDN models) still
-> hold. The BF16 TP=2 embedding row is a design estimate: the 0.20 budget
-> (~6.1 GiB/card) leaves ~1–2 GiB after the ~3.75 GiB/GPU of weights for
-> SYCL/torch overhead plus the KV pool. 0.20 was chosen because a 0.25
-> budget (7.57 GiB) failed vLLM's startup memory check when only ~6.7 GiB
-> was free on the card (xe-serve in a deep session, 2026-12-22); vLLM's
-> internal queue absorbs concurrency beyond the KV pool instead of needing
-> a bigger budget. Replace the KV figure after the first `xpu-smi`
-> measurement. Query `vllm:cache_config_info` on the model's proxied
+> hold. The BF16 TP=2 embedding row is from the 2026-12-22 vLLM startup
+> diagnostic at the 0.20 budget (~6.1 GiB/card): model loading used
+> ~3.82 GiB/GPU and ~1.73 GiB remained available for KV cache. The
+> checkpoint's 32K context needs ~2.25 GiB, so vLLM rejected it and estimated
+> 25152 tokens as the maximum; the profile uses 24576 (24K) instead. The 0.20
+> budget was chosen because 0.25 (7.57 GiB) failed vLLM's startup memory check
+> when only ~6.7 GiB was free on the card (xe-serve in a deep session). vLLM's
+> internal queue absorbs concurrency beyond the KV pool instead of needing a
+> bigger budget. Query `vllm:cache_config_info` on the model's proxied
 > `/metrics` endpoint for exact live `kv_cache_size_tokens` and
 > `kv_cache_max_concurrency`.
 

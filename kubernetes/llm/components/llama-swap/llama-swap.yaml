@@ -229,21 +229,24 @@ models:
   #    trialing the same-family 4B to measure the real per-card VRAM cost
   #    alongside the resident xe-serve engine (~12.6 GiB/card idle, up to
   #    ~29.3 GiB/card in deep sessions of the 30.3 GiB-usable cards). 4B
-  #    needs ~3.75 GiB/GPU of BF16 weights (7.5 GiB / TP=2) plus engine
+  #    needs ~3.8 GiB/GPU of BF16 weights (7.5 GiB / TP=2) plus engine
   #    overhead; the KV pool stays small because vLLM queues internally —
   #    bursts wait in the queue instead of requiring a bigger budget.
   #    --gpu-memory-utilization 0.20 (~6.1 GiB/card) is the largest value
   #    that fits the tightest observed free VRAM (~6.7 GiB with xe-serve in
   #    a deep session; 0.25 = 7.57 GiB failed the startup memory check on
-  #    2026-12-22). If even 0.20 does not fit, revert the cmd path to
+  #    2026-12-22). At 0.20 the 4B leaves ~1.73 GiB for KV, while its
+  #    checkpoint supports 32K but vLLM measured 32K as needing ~2.25 GiB.
+  #    The 24K limit (24576) fits the available KV cache with a small margin;
+  #    vLLM estimated 25152 as the maximum context at this budget. If even
+  #    0.20 does not fit, revert the cmd path to
   #    /data/models/Qwen3-Embedding-0.6B with 0.15 — both checkpoints stay
   #    on the PVC, and the Q8_0 GGUF remains for full llama.cpp rollback.
   #
-  #    --max-model-len is the checkpoint family's official 32K context (the
-  #    former llama.cpp profile requested a nonstandard 80K).
+  #    The former llama.cpp profile requested a nonstandard 80K context.
   # ==========================================
   embed-spread:
-    cmd: "${cmd_base_vllm} /data/models/Qwen3-Embedding-4B --host 127.0.0.1 --port ${PORT} --runner pooling --tensor-parallel-size 2 --dtype bfloat16 --max-model-len 32768 --gpu-memory-utilization 0.20 --max-num-seqs 20 --served-model-name embed-spread"
+    cmd: "${cmd_base_vllm} /data/models/Qwen3-Embedding-4B --host 127.0.0.1 --port ${PORT} --runner pooling --tensor-parallel-size 2 --dtype bfloat16 --max-model-len 24576 --gpu-memory-utilization 0.20 --max-num-seqs 20 --served-model-name embed-spread"
     env:
       # ONEAPI_DEVICE_SELECTOR has no effect on vLLM/torch XPU device
       # enumeration; ZE_AFFINITY_MASK plus the worker-affinity patch is the
