@@ -70,6 +70,7 @@ for externally started engines, not a manifest change.
 | `--mtp-k 1`          | 86% acceptance      | measured better than k=3 in this engine                                                                                                                                                                                                                                                                                            |
 | `--max-concurrent 8` | recipe default      | bench scaled to c8 without saturation                                                                                                                                                                                                                                                                                              |
 | GPU units            | 9 of 16             | 9 = sharedDevNum (8) + 1. The N+1 request can never pack onto a single card, so the scheduler draws from **both** physical cards regardless of allocation policy (TP=2 needs one unit visible per card; a plain "2" could pack onto one card). Steady-state budget on gpu-1: xe-serve 9 + llama-swap 2 + media-ingest 2 = 13 of 16 |
+| Memory limit         | 40Gi (request 8Gi)  | must exceed the mmap'd weights (~28 GiB) + host working set — cgroup v2 charges the engine's mmap'd file pages to the container; see "Memory limit sizing" below                                                                                                                                                                   |
 
 The kernel pack ships inside the image: no egress needed under the
 namespace deny-all policy.
@@ -79,6 +80,22 @@ namespace deny-all policy.
 to the unpinned mmap-fast path — a measured -35 to -40 tok/s penalty. This is
 not fixable under the `restricted-v2` SCC (no `IPC_LOCK` capability; the
 container runtime caps rlimits), so it stays a known follow-up.
+
+**Memory limit sizing (2026-12-22 incident).** The limit must exceed the
+mmap'd weights (~28 GiB) plus the host working set (~4 GiB prefix cache +
+anon), because cgroup v2 charges the engine's mmap'd weight pages — read
+through the unpinned mmap-fast path above — to the container cgroup. The
+original `12Gi` limit forced continuous direct reclaim of those pages:
+~10.6M `workingset_refault_file`, 12.1M `pgscan_direct`, and a sustained
+2,400–4,700 major page faults/s on gpu-1 (`NodeMemoryMajorPagesFaults`
+alert, 2026-12-22) despite ~52 GiB node-free and zero swap — the reclaim was
+cgroup-limit driven, not node pressure (`kubectl top` undercounts it: the
+evicted-then-refaulted pages sit in `inactive_file`, which working set
+subtracts). At `40Gi` the model stays resident (cgroup grows to ~27 GiB,
+`pgscan_direct` flatlines) and the alert cleared; residual faults are
+traffic-correlated engine-internal mmap behavior, not reclaim thrash.
+Requests stay at 8Gi — scheduling is unchanged and gpu-1 has headroom even
+with the llama-swap vLLM profiles resident.
 
 ## Measured Performance (bf16/256K, 2026-12-22)
 
