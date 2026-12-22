@@ -24,6 +24,7 @@ footage stored on the UNAS NFS share.
   - [Exposure](#exposure)
   - [GPU](#gpu)
   - [Rootless](#rootless)
+  - [Generative AI (planned)](#generative-ai-planned)
   - [Setup checklist](#setup-checklist)
 
 ## Topology
@@ -113,6 +114,44 @@ Known unknowns to verify at first sync (upstream docs are Docker-only):
    and media-ingest already prove the device plugin path works
    non-root on this node.
 3. First-boot write access to the NFS/RBD volumes via fsGroup.
+
+## Generative AI (planned)
+
+Frigate's GenAI features (event descriptions, review summaries) call an
+OpenAI-compatible chat API with image inputs. The homelab already serves
+that interface: `qwen4-35b-a3b` on xe-serve **v0.19.0** with native Qwen4
+vision enabled (PR #970; verified 2026-12-22 — `image_url` chat through
+LiteLLM answered correctly). A commented `genai` block in
+[config/config.yml](config/config.yml) sketches the wiring.
+
+Scope — what the VLM does and does not replace:
+
+- **GenAI descriptions/summaries: yes.** Send snapshots to Qwen4-35B via
+  LiteLLM, get prose back. This is the only Frigate feature the VLM is for.
+- **Detection: no.** The OpenVINO SSDLite/YOLO detector above stays; a 35B
+  VLM is not a per-frame detector.
+- **Semantic search: no.** Frigate uses CLIP-style joint image+text
+  embeddings (its own ONNX model). `qwen3-embedding` is text-only and does
+  not cover the image-embedding half.
+
+Planned rollout when GenAI is enabled:
+
+1. Add a dedicated LiteLLM alias `qwen4-35b-a3b-vision` with reasoning
+   **off** by default (Qwen4 defaults to `reasoning_effort: high`, which
+   adds latency and verbose thinking to simple caption prompts; Frigate
+   cannot pass `chat_template_kwargs` itself) and a dedicated virtual key
+   for the frigate namespace.
+2. Point the `genai` block at LiteLLM with that alias and key.
+3. Keep xe-serve's `--vision-residency ram`: the ViT encodes on the GPU
+   with only ~620 MiB transient VRAM per encode and 0 MiB steady-state.
+   Moving the ViT to permanent VRAM residency is not worth it — it pins
+   ~1 GiB/card and shrinks the chat KV pool to speed up only the encode,
+   while the 35B decode dominates caption latency.
+4. Re-evaluate a **dedicated small VLM** (Qwen3-VL-4B class on one card
+   with its own memory cap) only if real event volume shows caption
+   latency or chat-slot contention; a small model isolates camera bursts
+   from interactive chat. Home-NVR event rates are expected to be fine on
+   the shared 35B.
 
 ## Setup checklist
 

@@ -59,6 +59,25 @@ detectors:
 # Use the `s` or `c` variants; yolov9-m hits an OpenVINO f16 bug on Arc
 # Battlemage until Frigate 0.19.
 
+# Generative AI (planned, not enabled yet) — event descriptions and review
+# summaries via the homelab Qwen4-35B VLM (xe-serve v0.19.0 + native Qwen4
+# vision, PR #970). Enable only after the dedicated LiteLLM alias and key
+# exist (see README "Generative AI (planned)"):
+#   - alias qwen4-35b-a3b-vision with reasoning off by default (Qwen4
+#     otherwise thinks at "high" on simple caption prompts);
+#   - a dedicated LiteLLM virtual key, delivered to this namespace as the
+#     FRIGATE_LITELLM_API_KEY environment variable via base/secret.yaml.
+# Detection and semantic search are unaffected: detection stays on the
+# OpenVINO detector above, and semantic search keeps Frigate's own CLIP-
+# style ONNX embeddings (qwen3-embedding is text-only).
+#
+# genai:
+#   enabled: true
+#   provider: openai
+#   base_url: http://litellm-svc.llm.svc.cluster.local:4000/v1
+#   api_key: "{FRIGATE_LITELLM_API_KEY}"
+#   model: qwen4-35b-a3b-vision
+
 mqtt:
   enabled: false # No broker in-cluster; the Home Assistant integration uses Frigate's HTTP API
 
