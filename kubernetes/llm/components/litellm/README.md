@@ -13,6 +13,7 @@ routing with GPU affinity via a custom `llama_swap_affinity` plugin.
     - [Public model aliases](#public-model-aliases)
     - [API keys, teams, and model allowlists](#api-keys-teams-and-model-allowlists)
     - [Pricing model](#pricing-model)
+      - [Re-derivation (2026-12-22, xe-serve cutover)](#re-derivation-2026-12-22-xe-serve-cutover)
       - [Recomputing costs](#recomputing-costs)
     - [Router settings](#router-settings)
     - [Response \& cache](#response--cache)
@@ -183,6 +184,28 @@ Costs are based on actual wall-plug electricity consumption measured against
 token throughput. For the current methodology, see
 [`notes/power.log`](../../../notes/power.log) (smart plug data) and the
 recomputation procedure below.
+
+#### Re-derivation (2026-12-22, xe-serve cutover)
+
+The flat August 2026 rate above was really prefill cost in disguise: fleet
+traffic is ~99% input tokens (1.128B input vs 8.24M output). On 2026-12-22
+`qwen4-35b-a3b` moved from llama-swap/vLLM (FP8) to the standalone xe-serve
+engine ([`components/xe-serve/`](../xe-serve/)). Identical fixed-flag benches
+on the same hardware measured prefill at ~4,000 tok/s (was ~2,300) and decode
+at ~420–553 tok/s aggregate at c4–c8 (was ~139), at unchanged wall power.
+Cost per token scales with throughput at fixed power, so the August plug-data
+anchor ($0.227/kWh all-in, $0.0128/M blended) splits by phase:
+
+- **input** = 0.0128 × 2300/4000 ≈ **$0.007/M** (7e-9 $/token) — prefill
+- **output** = 0.0128 × 2300/450 ≈ **$0.065/M** (6.5e-8 $/token) — decode
+
+The flat rate had been subsidizing decode ~16x: decode is memory-bound and
+costs roughly 8x more per token than prefill on this hardware, so a blend
+dominated by input tokens priced it far below cost. The next full smart-plug
+recompute (the runbook below; requires `notes/power.log`, which is not in
+this checkout) should confirm these split rates around late January 2027,
+once xe-serve has a month of fleet traffic. Until then the split rates are
+benchmarks anchored to August plug data, not new plug data.
 
 #### Recomputing costs
 
