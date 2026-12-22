@@ -10,7 +10,8 @@ shopt -s failglob
 #   Rate control: -rc_mode {ICQ, CQP, CBR, VBR} — see README for measured facts
 #   Default: ICQ, resolution-tiered ICQ_QUALITY_1440/ICQ_QUALITY_2160,
 #   plus GoPro-specific ICQ_QUALITY_GOPRO (no size gating)
-# GPU: xe:"4", 2 pipelines per card (8 total on node, coexists with llama-swap)
+# GPU: xe:"2" (spread 1+1 → both render nodes visible; pipeline count is
+#      per discovered card, so capacity is unchanged from the xe:"4" days)
 # Source: NAS SMB (unas-arthur remote)
 # Dest: new folder on the same NAS, mirrored layout
 # Completion: rclone move original → <source>/_ingested/<relpath> after verified upload

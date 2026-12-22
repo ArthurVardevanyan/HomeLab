@@ -12,7 +12,14 @@ metadata:
     checkov.io/skip2: CKV_K8S_22=Model Cache Requires Writable Root FS
     checkov.io/skip3: CKV_K8S_23=Upstream Image Requires Root
 spec:
-  # replicas: 1
+  # Scaled to 0 (2026-12-22): with xe-serve serving the default chat model
+  # and embeddings in their own pod, nothing is resident here anymore (all
+  # matrix sets inactive, no preload). Its 2 gpu.intel.com/xe units return
+  # to the pool so xe-serve 9 + media-ingest 2 + embeddings 2 = 13 of 16
+  # keeps per-card availability even for the balanced spread policy. Scale
+  # back up (`kubectl -n llm scale deploy llama-swap --replicas=1`) to use
+  # the on-demand 35b-gpu0/27b-gpu1 vLLM profiles.
+  replicas: 0
   revisionHistoryLimit: 0
   progressDeadlineSeconds: 1800
   strategy:
@@ -96,14 +103,14 @@ spec:
             periodSeconds: 15
             timeoutSeconds: 5
             failureThreshold: 3
-          # GPU budget on gpu-1 is 16 units (sharedDevNum 8 per card):
-          # xe-serve 9 + llama-swap 2 + media-ingest 4 + embeddings 1
-          # (dedicated embeddings pod, components/embeddings/). llama-swap's
-          # 2 units cover the on-demand 35b-gpu0/27b-gpu1 vLLM profiles (one
-          # card each, ZE_AFFINITY_MASK); nothing is preloaded since the
-          # 2026-12-22 embeddings move-out. If the scheduler packs both
-          # llama-swap units onto one card, the gpu0/gpu1 profiles collide;
-          # see components/xe-serve/README.md "Rollout / rollback".
+          # GPU budget on gpu-1 is 16 units (sharedDevNum 8 per card).
+          # Steady state today: xe-serve 9 + media-ingest 2 + embeddings 2
+          # = 13 (llama-swap scaled to 0). The 2-unit request below only
+          # applies when scaled back up: it covers the on-demand
+          # 35b-gpu0/27b-gpu1 vLLM profiles (one card each,
+          # ZE_AFFINITY_MASK); nothing is preloaded. Packed onto one card
+          # the gpu0/gpu1 profiles collide — see components/xe-serve/
+          # README.md "Rollout / rollback".
           resources:
             requests:
               cpu: "2"

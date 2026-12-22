@@ -44,9 +44,9 @@ For GPU provisioning, see [intel-device-plugins](../intel-device-plugins/README.
 
 ## Backends / Overlays
 
-| Overlay        | Backend                                                                                                                                 | Hardware               | Notes                                                                                                                                                                            |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `overlays/okd` | **xe-serve** (qwen4-35b-a3b chat) + **llama-swap** (on-demand vLLM XPU 35B/27B) + **embeddings** (dedicated llama.cpp embedding server) | Intel Arc Pro B70 (2×) | GPU-unit split (16 total): xe-serve 9, llama-swap 2, media-ingest 4, embeddings 1 — see [GPU budget after the split](components/llama-swap/README.md#gpu-budget-after-the-split) |
+| Overlay        | Backend                                                                                                                                              | Hardware               | Notes                                                                                                                                                                                               |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `overlays/okd` | **xe-serve** (qwen4-35b-a3b chat) + **llama-swap** (on-demand vLLM XPU 35B/27B, scaled to 0) + **embeddings** (dedicated llama.cpp embedding server) | Intel Arc Pro B70 (2×) | GPU-unit split (16 total): xe-serve 9, media-ingest 2, embeddings 2, llama-swap 0 (2 when scaled up) — see [GPU budget after the split](components/llama-swap/README.md#gpu-budget-after-the-split) |
 
 ## GPU Monitoring
 

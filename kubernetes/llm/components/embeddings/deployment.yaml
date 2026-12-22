@@ -14,12 +14,16 @@ metadata:
 spec:
   # Qwen3-Embedding-0.6B moved out of llama-swap (embed-spread profile) into
   # its own pod on 2026-12-22; LiteLLM routes qwen3-embedding-0.6b to
-  # embeddings-svc directly. Single device now: the pod requests exactly
-  # 1 gpu.intel.com/xe unit, so the old --split-mode layer / --tensor-split
-  # 1,1 (which spanned both cards) are gone. GPU budget on gpu-1 (16 units,
-  # sharedDevNum 8 per card): xe-serve 9 + llama-swap 2 + media-ingest 4 +
-  # embeddings 1 = 16, fully allocated — new GPU workloads pend until
-  # something is scaled down (see
+  # embeddings-svc directly. The pod requests 2 gpu.intel.com/xe units so
+  # both cards are visible and --split-mode layer / --tensor-split 1,1 span
+  # them exactly like the old embed-spread profile (units are time-slicing
+  # tokens, not capacity — 2 spread units beat 1 or 4 packed for VRAM
+  # balance). Spread is best-effort (balanced policy splits 2-unit requests
+  # only while per-card availability is even; packed = single-card fallback,
+  # degrades gracefully). GPU budget on gpu-1 (16 units, sharedDevNum 8 per
+  # card): xe-serve 9 + media-ingest 2 + embeddings 2 = 13, llama-swap
+  # scaled to 0 (its 2 units are free for the on-demand vLLM profiles when
+  # it is scaled back up) (see
   # kubernetes/intel-device-plugins/base/gpu-device-plugin.yaml).
   replicas: 1
   revisionHistoryLimit: 0
@@ -62,9 +66,10 @@ spec:
         - image: registry.arthurvardevanyan.com/homelab/llama-swap:v285-intel-b13559-511d20e9@sha256:2239b4b4713fdcef0eb4d86d2f1a799661d10ed1ff0c1719fb9a7bae09818a14
           imagePullPolicy: IfNotPresent
           name: embeddings
-          # Flags carried over from the old embed-spread profile, minus
-          # --split-mode layer / --tensor-split 1,1 (single device now) and
-          # ${PORT} (fixed 8080, exposed by embeddings-svc). --host 0.0.0.0
+          # Flags carried over from the old embed-spread profile (including
+          # --split-mode layer / --tensor-split 1,1 — the pod requests 2
+          # units so both cards are visible), minus ${PORT} (fixed 8080,
+          # exposed by embeddings-svc). --host 0.0.0.0
           # instead of 127.0.0.1 so LiteLLM can reach it through the Service.
           # --flash-attn on and --alias are additions from the cutover:
           # flash-attn matches cmd_base_llama's proven setting on this node
@@ -80,6 +85,10 @@ spec:
             - --cont-batching
             - -m
             - /data/models/Qwen3-Embedding-0.6B-Q8_0.gguf
+            - --split-mode
+            - layer
+            - --tensor-split
+            - 1,1
             - -ngl
             - "99"
             - -t
@@ -109,10 +118,13 @@ spec:
           env:
             # ONEAPI_DEVICE_SELECTOR is intentionally NOT set: the image
             # default (level_zero:*) resolves to whatever the device plugin
-            # makes visible, and with 1 allocated unit that is the allocated
-            # card alone (the old profile pinned level_zero:0,1 to span both
-            # cards). The two vars below were set by embed-spread and are
-            # kept as-is.
+            # makes visible, and with 2 spread units that is both cards —
+            # the same view --tensor-split 1,1 consumes (the old profile
+            # pinned level_zero:0,1; the selector is unnecessary when the
+            # allocation itself spans the cards). If the units ever land
+            # packed on one card, level_zero:* sees that card alone and
+            # layer-split degrades to single-device (graceful). The two
+            # vars below were set by embed-spread and are kept as-is.
             - name: SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS
               value: "1"
             - name: GGML_SYCL_ENABLE_GRAPH
@@ -164,12 +176,12 @@ spec:
               cpu: "1"
               memory: 2Gi
               ephemeral-storage: "1Gi"
-              gpu.intel.com/xe: "1"
+              gpu.intel.com/xe: "2"
             limits:
               cpu: "2"
               memory: 4Gi
               ephemeral-storage: "2Gi"
-              gpu.intel.com/xe: "1"
+              gpu.intel.com/xe: "2"
           volumeMounts:
             # Same models PVC as llama-swap/xe-serve (RWO block: single-node
             # attach, and this pod is pinned to gpu-1 like both of them).

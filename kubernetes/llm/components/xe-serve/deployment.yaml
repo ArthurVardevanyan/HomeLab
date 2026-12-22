@@ -14,12 +14,12 @@ spec:
   # Primary chat backend (see kubernetes/llm/README.md "Serving architecture"
   # and components/xe-serve/README.md). Serves qwen4-35b-a3b (XeBit4 export)
   # on both GPUs. GPU-unit budget (sharedDevNum 8 => 8 units per card, 16
-  # total): xe-serve 9 / llama-swap 2 / media-ingest 4 / embeddings 1.
-  # xe-serve's 9-unit request is deliberate N+1: no single card holds 9
-  # units, so the TP=2 ranks are guaranteed to spread one per card
-  # regardless of scheduler policy. Rollout note: the engine fails fast if
-  # both units land on one card (weights would not fit twice); a CrashLoop
-  # after sync means unit spread, not the engine.
+  # total): xe-serve 9 / media-ingest 2 / embeddings 2 = 13, llama-swap at
+  # 0 replicas (2 units when scaled up). xe-serve's 9-unit request is
+  # deliberate N+1: no single card holds 9 units, so the TP=2 ranks are
+  # guaranteed to spread one per card regardless of scheduler policy (the
+  # old 2-unit request was the "unit lottery" — see components/xe-serve/
+  # README.md "Rollout / rollback").
   replicas: 1
   revisionHistoryLimit: 0
   progressDeadlineSeconds: 1800

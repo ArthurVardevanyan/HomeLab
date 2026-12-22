@@ -838,26 +838,30 @@ xe-serve knobs live only in the xe-serve README.
 
 The node exposes a flat pool of **16 GPU units** (`gpu.intel.com/xe`): the
 device plugin advertises 8 units per card (`sharedDevNum: 8`, 2× Arc Pro
-B70). After the 2026-12-22 wave the budget is **xe-serve 9 + llama-swap 2 +
-media-ingest 4 + embeddings 1 = 16** — exactly saturated, so any new GPU
-consumer pends until units are freed. xe-serve requests 9 = N+1 over what a
-single card holds: the request can never pack onto one card, so the TP=2
-ranks are guaranteed one per card regardless of allocation policy. (Before
-`sharedDevNum` was raised 4→8, xe-serve requested only 2 — units are
-scheduling tokens, not card locks — which left the **kubelet unit lottery**:
-both units could land on one card and TP=2 would fail to boot. The
-delete-and-reroll runbook lives in the
+B70). Steady state after the 2026-12-22 wave is **xe-serve 9 + media-ingest
+2 + embeddings 2 = 13 of 16** — this pod is scaled to `replicas: 0`, so its
+units are free. xe-serve requests 9 = N+1 over what a single card holds: the
+request can never pack onto one card, so the TP=2 ranks are guaranteed one
+per card regardless of allocation policy. (Before `sharedDevNum` was raised
+4→8, xe-serve requested only 2 — units are scheduling tokens, not card locks
+— which left the **kubelet unit lottery**: both units could land on one card
+and TP=2 would fail to boot. The delete-and-reroll runbook lives in the
 [xe-serve README → Rollout / rollback](../xe-serve/README.md#rollout--rollback)
 and should no longer be needed.)
 
-llama-swap's 2 units cover the on-demand `35b-gpu0` / `27b-gpu1` vLLM
-profiles, which pin to their own card via `ZE_AFFINITY_MASK` and never share
-a card with each other. Nothing is resident by default anymore (all matrix
-sets are inactive; `embed-spread` moved to the dedicated
-[embeddings](../embeddings/README.md) pod, which holds 1 unit). Requesting a
-model evicts any other resident llama-swap model. If the scheduler packs
-both llama-swap units onto one card, the two per-card profiles collide — the
-delete-and-reroll procedure applies.
+media-ingest (2) and the dedicated [embeddings](../embeddings/README.md)
+pod (2, layer-split across both cards like the old `embed-spread`) request
+2 each so **both cards become visible in each pod**; the `balanced` policy
+splits 2-unit requests while per-card availability is even, and the 3 free
+units keep it even. When a 2-unit request does pack onto one card both
+workloads degrade gracefully to single-card operation (transcode sees one
+render node; llama.cpp layer-splits on one device) — unlike xe-serve, they
+never crash, so no reroll is required. Scale this deployment back up
+(`kubectl -n llm scale deploy llama-swap --replicas=1`) to use the on-demand
+`35b-gpu0` / `27b-gpu1` vLLM profiles; its 2-unit request then applies
+(profiles pin to their own card via `ZE_AFFINITY_MASK`; if the scheduler
+packs both units onto one card the profiles collide and the delete-and-reroll
+procedure applies).
 
 ## Memory model
 

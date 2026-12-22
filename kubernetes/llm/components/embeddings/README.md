@@ -3,8 +3,10 @@
 Dedicated llama.cpp embedding server for `qwen3-embedding-0.6b` (Q8_0 GGUF),
 serving the OpenAI-compatible `/v1/embeddings` API on :8080. Split out of
 llama-swap's `embed-spread` profile on 2026-12-22: embeddings no longer
-compete with chat models for GPU slots or get evicted by the matrix, and they
-get an independent lifecycle and their own (single) GPU unit.
+compete with chat models for GPU slots or get evicted by the matrix, and
+they get an independent lifecycle — while still layer-splitting across both
+cards exactly like the old profile (2 GPU units, `--split-mode layer
+--tensor-split 1,1`).
 
 ## Table of Contents
 
@@ -30,10 +32,10 @@ writeup lives in the old `embed-spread` profile's comment block in
 
 ## Flags
 
-Carried over from the old `embed-spread` profile, with these changes:
+Carried over from the old `embed-spread` profile **including** `--split-mode
+layer` / `--tensor-split 1,1` — the pod requests 2 GPU units so both cards
+are visible and the layer-split spans them exactly as before. Changes:
 
-- `--split-mode layer` / `--tensor-split 1,1` dropped — the pod gets **one**
-  GPU unit (single device), not the layer-split pair.
 - `--host 0.0.0.0` (was 127.0.0.1) so LiteLLM can reach it through the
   Service; fixed `--port 8080` (was `${PORT}`), exposed by `embeddings-svc`.
 - `--flash-attn on` — matches `cmd_base_llama`'s proven setting on this node
@@ -48,13 +50,18 @@ The model loads from the shared `llm-models` PVC
 
 ## Resources and GPU budget
 
-Requests 1 cpu / 2Gi / 1 `gpu.intel.com/xe` unit; limits 2 cpu / 4Gi / 1 unit
-(0.6B Q8_0 weights are ~1–2 GB; the 81920 ctx KV pool adds a few hundred MB).
-GPU-unit budget on gpu-1 (16 total, sharedDevNum 8 per card): **xe-serve 9 +
-llama-swap 2 + media-ingest 4 + embeddings 1**. `ONEAPI_DEVICE_SELECTOR` is
-intentionally unset — the image default (`level_zero:*`) resolves to whatever
-the device plugin makes visible, which with 1 allocated unit is the allocated
-card alone.
+Requests 1 cpu / 2Gi / 2 `gpu.intel.com/xe` units; limits 2 cpu / 4Gi / 2
+units (0.6B Q8_0 weights are ~1–2 GB; the 81920 ctx KV pool adds a few
+hundred MB — units are scheduling tokens, not capacity reservations).
+Steady-state GPU budget on gpu-1 (16 total, sharedDevNum 8 per card):
+**xe-serve 9 + media-ingest 2 + embeddings 2 = 13**, llama-swap at 0
+replicas (2 units when scaled up). `ONEAPI_DEVICE_SELECTOR` is intentionally
+unset — the image default (`level_zero:*`) resolves to the allocated cards,
+which with a spread pair is both, exactly the view `--tensor-split 1,1`
+consumes. If the pair ever packs onto one card the pod sees that card alone
+and layer-split degrades to single-device (the `balanced` policy splits
+2-unit requests while per-card availability is even — with llama-swap at 0
+there are 3 free units keeping it even).
 
 ## LiteLLM wiring
 

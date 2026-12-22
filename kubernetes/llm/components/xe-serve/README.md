@@ -62,14 +62,14 @@ cert-manager, blackbox probe included).
 
 ## Sizing
 
-| Knob                 | Value                 | Why                                                                                                                                                                                                                                                                                                                            |
-| -------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--tp 2`             | required              | ~28 GiB weights do not fit one 30.3 GiB-usable card                                                                                                                                                                                                                                                                            |
-| `--kv-quant int8`    | ~2.0x tokens per byte | halves bytes/token vs bf16 so the topology-clamped pool holds ~256K tokens; at bf16 the VRAM cap would limit the window to ~193K tokens (see "How much more context is there?")                                                                                                                                                |
-| `--max-seq 229376`   | ~256K pooled tokens   | fleet prompts p50 48K, **p90 155K**; the retired vLLM served 224K. 229376 fits inside the int8 pool's ~256K-token group limit; requests over 229,376 tokens are rejected by the engine. Re-run the 80K NIAH probe + long-context bench after rollout (baselines at bf16/131K: 225.4/421.0/553.2 tok/s at c1/c4/c8)             |
-| `--mtp-k 1`          | 86% acceptance        | measured better than k=3 in this engine                                                                                                                                                                                                                                                                                        |
-| `--max-concurrent 8` | recipe default        | bench scaled to c8 without saturation                                                                                                                                                                                                                                                                                          |
-| GPU units            | 9 of 16               | 9 = sharedDevNum (8) + 1. The N+1 request can never pack onto a single card, so the scheduler draws from **both** physical cards regardless of allocation policy (TP=2 needs one unit visible per card; a plain "2" could pack onto one card). Budget on gpu-1: xe-serve 9 + llama-swap 2 + media-ingest 4 + embeddings 1 = 16 |
+| Knob                 | Value                 | Why                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--tp 2`             | required              | ~28 GiB weights do not fit one 30.3 GiB-usable card                                                                                                                                                                                                                                                                                                    |
+| `--kv-quant int8`    | ~2.0x tokens per byte | halves bytes/token vs bf16 so the topology-clamped pool holds ~256K tokens; at bf16 the VRAM cap would limit the window to ~193K tokens (see "How much more context is there?")                                                                                                                                                                        |
+| `--max-seq 229376`   | ~256K pooled tokens   | fleet prompts p50 48K, **p90 155K**; the retired vLLM served 224K. 229376 fits inside the int8 pool's ~256K-token group limit; requests over 229,376 tokens are rejected by the engine. Re-run the 80K NIAH probe + long-context bench after rollout (baselines at bf16/131K: 225.4/421.0/553.2 tok/s at c1/c4/c8)                                     |
+| `--mtp-k 1`          | 86% acceptance        | measured better than k=3 in this engine                                                                                                                                                                                                                                                                                                                |
+| `--max-concurrent 8` | recipe default        | bench scaled to c8 without saturation                                                                                                                                                                                                                                                                                                                  |
+| GPU units            | 9 of 16               | 9 = sharedDevNum (8) + 1. The N+1 request can never pack onto a single card, so the scheduler draws from **both** physical cards regardless of allocation policy (TP=2 needs one unit visible per card; a plain "2" could pack onto one card). Steady-state budget on gpu-1: xe-serve 9 + media-ingest 2 + embeddings 2 = 13, llama-swap at 0 replicas |
 
 The kernel pack ships inside the image: no egress needed under the
 namespace deny-all policy.
@@ -210,10 +210,13 @@ card affinity (sharedDevNum = 8 per card on the two B70s of gpu-1, 16 total).
 xe-serve's 9-unit request (N+1) is larger than one card holds, so the
 scheduler must spread the TP=2 ranks across both cards regardless of
 allocation policy — the unit lottery no longer applies to this workload; a
-CrashLoop after sync is something other than spread. llama-swap's 2-unit
-request remains lottery-exposed — after the first sync check
-`kubectl -n llm get pod -l app=llama-swap -o wide` and the device plugin's
-allocation; see the llama-swap README "GPU budget after the split".
+CrashLoop after sync is something other than spread. The other spread
+consumers — media-ingest (2 units) and embeddings (2 units, layer-split) —
+request 2 each so both cards become visible, and the `balanced` policy
+splits those requests while per-card availability is even (llama-swap runs
+at 0 replicas, leaving 3 units free to keep it even); when packed they
+degrade to single-card operation instead of crashing. See the llama-swap
+README "GPU budget after the split".
 
 **Health/readiness**: `/health` (200) and `/v1/models`; there is no
 `/ready`. The image warns "running as root" — accepted via checkov skips
