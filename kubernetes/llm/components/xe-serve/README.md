@@ -19,6 +19,7 @@ on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles.
   - [Tunables: xe-serve vs the retired vLLM profile](#tunables-xe-serve-vs-the-retired-vllm-profile)
     - [Context window \& KV pool: before → after](#context-window--kv-pool-before--after)
     - [How the pool is sized](#how-the-pool-is-sized)
+    - [VRAM reporting: capacity vs allocation](#vram-reporting-capacity-vs-allocation)
     - [Resource requests \& VPA](#resource-requests--vpa)
   - [Rollout / rollback](#rollout--rollback)
   - [Metrics](#metrics)
@@ -217,6 +218,35 @@ paged KV pool, at measured ~3× decode throughput.
 
 The fleet p90 prompt length (~155K tokens) already exceeded the old 131072
 window; the verified 256K rollout above removes that ceiling.
+
+### VRAM reporting: capacity vs allocation
+
+The boot log's `physical pool=18.92 / 19.47 GiB` is the per-rank **capacity
+ceiling** (`vmem_max_chunks × 2 MiB`), not the amount immediately allocated.
+With base VRAM around 10 GiB per rank and the default 1 GiB safety reserve,
+deep sessions can take xe-serve to approximately **29.3 GiB per 30.3 GiB
+card**. The retired vLLM profile was capped lower at approximately 26.1 GiB
+(`--gpu-memory-utilization 0.86`) and used FP8 KV with less aggregate session
+capacity, so its lower reported VRAM does not imply that its cache was more
+efficient.
+
+For TP=2, `/health`'s `vram_gib` and `vram_kv_pool_gib` **sum both ranks**.
+The post-benchmark idle snapshot below is therefore fleet-wide for the two
+GPUs, not per-card usage:
+
+| Measurement                        | Post-benchmark idle value | Meaning                                             |
+| ---------------------------------- | ------------------------- | --------------------------------------------------- |
+| `/health vram_gib`                 | 25.29 GiB                 | engine allocations across both ranks                |
+| `/health vram_kv_pool_gib`         | 5.02 GiB                  | currently physical KV pages across both ranks       |
+| `xe_serve_scheduler_free_slots`    | 8                         | no active requests                                  |
+| `xe_serve_scheduler_pending`       | 0                         | no queued requests                                  |
+| `xe_serve_kv_pool_exhausted_total` | 0                         | no pool-exhaustion events since this engine started |
+
+Idle slots may retain physical pages for prefix/session reuse; the scheduler
+treats those pages as available and evicts them on demand. Consequently a high
+watermark can remain after requests finish without indicating a leak. External
+GPU tools may also include driver/runtime allocations beyond the engine's own
+`alloc_device_bytes_` counter.
 
 ### Resource requests & VPA
 
