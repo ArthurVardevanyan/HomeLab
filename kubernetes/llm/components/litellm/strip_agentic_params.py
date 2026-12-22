@@ -1,14 +1,27 @@
-"""LiteLLM hook: make OpenShift Lightspeed agentic runs work on vLLM.
+"""LiteLLM hook: make OpenShift Lightspeed agentic runs work on xe-serve.
 
 The Lightspeed agentic sandbox sends every turn with both `tools` and
 `response_format` (json_schema), and marks its built-in tools `strict: true`.
-On vLLM this breaks in two ways:
+The backend is xe-serve (native Level-Zero engine, components/xe-serve/),
+which breaks the sandbox's request shape in two ways (probed against the
+serving v0.18.0 build on 2026-12-22):
 
-1. `response_format` constrains decoding from the first token, so the model can
-   never emit a tool call (vllm-project/vllm#39929). The agent skips
-   investigation and answers immediately.
-2. `strict: true` tools trigger a structural tag that the guidance backend
-   rejects with HTTP 500 `KeyError: 'triggers'` (vllm-project/vllm#55152).
+1. `response_format` combined with `tools` is rejected outright with HTTP 400
+   "structured response_format cannot be combined with tools or stop strings"
+   — every turn would fail. (The retired vLLM backend instead silently
+   suppressed tool calls, vllm-project/vllm#39929.)
+2. `response_format` schemas are accepted only for a subset of JSON Schema
+   keywords. The engine rejects `pattern`, `maxLength`, `minLength`,
+   `minItems`, `maxItems`, `minimum`, `maximum`, `exclusiveMinimum`,
+   `exclusiveMaximum`, `multipleOf`, `minProperties`, `maxProperties`,
+   `uniqueItems`, `patternProperties`, `dependencies`, `format`, `nullable`,
+   `prefixItems`, `allOf`, `not`, `if`/`then`/`else` and tuple `items`, each
+   even when it appears alone, with HTTP 400 "unsupported keyword <name>".
+   The sandbox's `final_output` schema (derived from the AnalysisResult CRD)
+   is full of them.
+
+`tools[].function.strict` is accepted by xe-serve (no vllm#55152 equivalent);
+the hook still strips it as a safety net.
 
 Only model names ending in `-agentic` are touched, and only requests that carry
 tools. Every other model alias and client is untouched.
@@ -22,8 +35,9 @@ history is then compacted to a token budget by `_compact_history`.
 Phase 2 (post-call): if the model's turn contains tool calls, it is passed
 through unchanged. If it has no tool calls, it is the final answer. Prompt
 instructions alone did not make the model answer in JSON, so the hook makes a
-second call with the original `response_format` and no tools, asking the model
-to convert its answer, and returns that schema-enforced JSON instead.
+second call with the original `response_format` (sanitized for the backend,
+see below) and no tools, asking the model to convert its answer, and returns
+that JSON instead.
 
 Since sandbox v2.0.2 the runs use the DeepAgents/LangGraph harness, which
 changes three things the hook adapts to:
@@ -38,11 +52,10 @@ changes three things the hook adapts to:
   `write_todos`, `task`), not `exec_command` with `cmd`. Shell-style calls are
   rewritten to `execute`, and calls that already use a built-in are left alone.
 - The harness ends runs with tool-free "shaping" calls that preserve the
-  output schema verbatim, and vLLM's xgrammar rejects a `pattern` combined
-  with `maxLength`/`minLength` on the same string (HTTP 400 "No compatible
-  structured output backend"). Those length constraints are dropped from
-  schema-bearing tool-free requests; the AnalysisResult CRD still enforces
-  the lengths server-side.
+  output schema verbatim. xe-serve rejects the schema's constraint keywords
+  (see above) with HTTP 400, so `_sanitize_response_format` drops every
+  keyword the engine does not accept from schema-bearing tool-free requests;
+  the AnalysisResult CRD still enforces the dropped constraints server-side.
 """
 
 import copy
@@ -64,7 +77,7 @@ TRUNCATION_NOTE = (
     "namespace) and try again.]"
 )
 
-# Context budget. vLLM serves 262,144 tokens, but real runs peak at 30-150K
+# Context budget. xe-serve serves 262,144 tokens, but real runs peak at 30-150K
 # (median call 32K, fixed floor ~17K for the prompt and 34 tool definitions).
 CHARS_PER_TOKEN = 4
 CONTEXT_TRIGGER_TOKENS = 75000
@@ -359,7 +372,7 @@ def _compact_history(messages: list, tools: Any) -> int:
     CONTEXT_TARGET_TOKENS. The newest KEEP_RECENT_TOOL_RESULTS are never
     touched, and system, user and assistant messages are kept as they are.
     Elision is rounded up to blocks of ELIDE_BLOCK results, so the prompt
-    prefix only changes every few turns and vLLM's prefix cache stays useful.
+    prefix only changes every few turns and the engine's prefix cache stays useful.
     """
     if _estimate_tokens(messages, tools) <= CONTEXT_TRIGGER_TOKENS:
         return 0
@@ -424,8 +437,13 @@ def _match_crd(response_format: dict) -> dict:
     gap failed a run with `422 Unprocessable Entity`:
 
     - `remediationPlan.actions` may be empty, but the CRD requires minItems 1.
+      (xe-serve rejects `minItems`/`maxItems` in response_format schemas, so
+      the injected bounds are stripped before the call by
+      `_sanitize_response_format`; the CRD still rejects empty actions
+      server-side, and CONVERT_INSTRUCTION tells the model to list actions.)
     - The CRD has `remediationPlan.risk` and `diagnosis.confidence` enums the
       sandbox schema omits, so the model invented values such as "Low-Medium".
+      (Enums ARE supported by xe-serve, so this alignment is enforced.)
     - The CRD requires `options[].rbac` to have at least one property (it must
       be omitted for advisory-only options), but the model emitted `rbac: {}`.
       That one is fixed after conversion by `_drop_empty_rbac`, because forcing
@@ -518,41 +536,82 @@ def _drop_empty_rbac(text: str) -> str:
         return text
 
 
-# vLLM's xgrammar backend rejects a JSON Schema string that carries both
-# `pattern` and a length constraint (`maxLength` or `minLength`): HTTP 400
-# "No compatible structured output backend was found for this request". The
-# combination fails at any nesting depth, while pattern alone, length alone,
-# enum and default all pass (verified against the serving vLLM build). The
-# AnalysisResult CRD enforces the lengths server-side and carries patterns
-# only on operator-written fields, so dropping the lengths from the
-# model-facing schema loses nothing.
-def _relax_pattern_lengths(node: Any) -> int:
-    """Recursively drop length constraints from pattern-bearing schemas."""
+# JSON Schema keywords xe-serve's structured-output backend rejects, each with
+# HTTP 400 "response_format JSON schema: unsupported keyword <name>" even when
+# it appears alone (probed against the serving v0.18.0 build, 2026-12-22).
+# The sandbox's final_output schema (derived from the AnalysisResult CRD)
+# carries most of them. Dropping them loses nothing: the AnalysisResult CRD
+# still enforces these constraints server-side, and its patterns are on
+# operator-written fields only. The keywords the engine DOES accept — type,
+# properties, required, items (object form), enum, anyOf, oneOf, const,
+# default, additionalProperties, $ref/$defs, title/description — are kept.
+XESERVE_UNSUPPORTED_SCHEMA_KEYS = frozenset(
+    (
+        "pattern",
+        "maxLength",
+        "minLength",
+        "minItems",
+        "maxItems",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "minProperties",
+        "maxProperties",
+        "uniqueItems",
+        "patternProperties",
+        "dependencies",
+        "format",
+        "nullable",
+        "prefixItems",
+        "allOf",
+        "not",
+        "if",
+        "then",
+        "else",
+    )
+)
+
+
+def _sanitize_schema(node: Any) -> int:
+    """Recursively strip JSON Schema keywords xe-serve rejects; return count.
+
+    Tuple-form `items` (a list of subschemas) is also rejected ("each
+    subschema must be an object or boolean"), so it collapses to its first
+    subschema; an empty tuple drops `items` entirely.
+    """
     dropped = 0
     if isinstance(node, dict):
-        if "pattern" in node:
-            for key in ("maxLength", "minLength"):
-                if key in node:
-                    del node[key]
-                    dropped += 1
+        for key in XESERVE_UNSUPPORTED_SCHEMA_KEYS:
+            if key in node:
+                del node[key]
+                dropped += 1
+        items = node.get("items")
+        if isinstance(items, list):
+            if items:
+                node["items"] = items[0]
+            else:
+                del node["items"]
+            dropped += 1
         for value in node.values():
-            dropped += _relax_pattern_lengths(value)
+            dropped += _sanitize_schema(value)
     elif isinstance(node, list):
         for item in node:
-            dropped += _relax_pattern_lengths(item)
+            dropped += _sanitize_schema(item)
     return dropped
 
 
-def _relax_schema_lengths(response_format: Any) -> int:
-    """Relax a json_schema `response_format` in place; return drop count."""
+def _sanitize_response_format(response_format: Any) -> int:
+    """Sanitize a json_schema `response_format` in place; return drop count."""
     if not isinstance(response_format, dict) or response_format.get("type") != "json_schema":
         return 0
     schema = (response_format.get("json_schema") or {}).get("schema")
-    return _relax_pattern_lengths(schema)
+    return _sanitize_schema(schema)
 
 
 async def _convert_to_json(request_data: dict, response_format: dict, answer: str) -> str:
-    """Second call: no tools, schema enforced, convert the final answer."""
+    """Second call: no tools, sanitized schema, convert the final answer."""
     # There is no public API to access the router; this internal import is the
     # only way. The image is pinned by digest via Renovate, so the module
     # path is stable. If the import fails the hook already returns the
@@ -562,9 +621,9 @@ async def _convert_to_json(request_data: dict, response_format: dict, answer: st
     if llm_router is None:
         raise RuntimeError("LiteLLM router is not initialised")
     response_format = _match_crd(response_format)
-    dropped = _relax_schema_lengths(response_format)
+    dropped = _sanitize_response_format(response_format)
     if dropped:
-        logger.info("dropped %d pattern+length constraints from the conversion schema", dropped)
+        logger.info("dropped %d schema keywords xe-serve rejects from the conversion schema", dropped)
     messages = copy.deepcopy(request_data.get("messages") or [])
     messages.append({"role": "assistant", "content": answer or "(no answer text)"})
     messages.append({"role": "user", "content": CONVERT_INSTRUCTION})
@@ -635,12 +694,12 @@ class StripAgenticParams(CustomLogger):
         if not tools:
             # Tool-free json_schema call: the harness's structured-output
             # shaping (final-answer conversion, and the step-limit recovery
-            # path). xgrammar rejects pattern+length combinations in the
-            # schema, so relax them here instead of failing with HTTP 400.
-            dropped = _relax_schema_lengths(data.get("response_format"))
+            # path). xe-serve rejects the schema's constraint keywords with
+            # HTTP 400, so strip them here instead of failing the run.
+            dropped = _sanitize_response_format(data.get("response_format"))
             if dropped:
                 logger.warning(
-                    "relaxed %d pattern+length constraints vLLM's structured-output backend rejects",
+                    "stripped %d schema keywords xe-serve's structured-output backend rejects",
                     dropped,
                 )
             return data

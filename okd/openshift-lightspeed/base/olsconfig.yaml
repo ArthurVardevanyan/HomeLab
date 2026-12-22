@@ -15,12 +15,12 @@ spec:
           name: lightspeed-llm-credentials
         models:
           - name: qwen4-35b-a3b
-            # The vLLM backend serves this model with --max-model-len 229376
-            # (kubernetes/llm/components/llama-swap/llama-swap.yaml). Without
+            # xe-serve serves this model with max_model_len 262144
+            # (kubernetes/llm/components/xe-serve/deployment.yaml). Without
             # this, OLS budgets against its 128k default and long tool-heavy
             # chats abort with "Tool results exceeded the remaining token
-            # budget" (README issue 13). Keep in lockstep with --max-model-len.
-            contextWindowSize: 229376
+            # budget" (README issue 13). Keep in lockstep with the engine.
+            contextWindowSize: 262144
             parameters:
               toolBudgetRatio: 0.5
         name: openai
@@ -41,14 +41,15 @@ spec:
     logLevel: INFO
     credentialHotReload: false
     # The tool-result inspection classifier calls the plain LLM with
-    # response_format: json_schema, which the homelab vLLM backend does not
-    # honor (README issue 5), so every chat tool result fails the safety
-    # inspection. Disabled until the backend supports structured output for
-    # this model; the operator renders this into the olsconfig ConfigMap, so
-    # the OLS operator can run with its normal replica count.
+    # response_format: json_schema. Its pydantic-derived schema uses only
+    # keywords xe-serve accepts (type/properties/enum/required/
+    # additionalProperties), so the classifier works on the current backend
+    # (re-enabled 2026-12-23). It was disabled while the vLLM backend
+    # mishandled the request (README issue 12); if classifier_error returns,
+    # check the backend's structured-output support first.
     guardrails:
       toolResultInspection:
-        enabled: false
+        enabled: true
     conversationCache:
       postgres:
         maxConnections: 2000
