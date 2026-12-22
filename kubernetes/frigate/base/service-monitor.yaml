@@ -1,0 +1,22 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: frigate
+  namespace: frigate
+  labels:
+    app.kubernetes.io/instance: frigate
+    app.kubernetes.io/name: frigate
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/service: frigate
+      app.kubernetes.io/instance: frigate
+  endpoints:
+    # /api/metrics is served on the internal (5000) port; the external port
+    # requires an authenticated session.
+    - port: internal
+      path: /api/metrics
+      scheme: http
