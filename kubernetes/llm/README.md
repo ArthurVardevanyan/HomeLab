@@ -321,13 +321,14 @@ fixed-flag bench the swap measured ~3× decode and ~1.7× prefill against the
 previous FP8+vLLM path with true sub-second TTFT and MTP-1 acceptance 86%
 (full A/B/C data: llama-swap README "Measured Performance (2026-12-22)" and
 `notes/xe-serve-eval.md`). The bench ran at the then-current 131072 window;
-the int8 KV rollout of 2026-12-22 widened it to 229376 tokens
+a same-day int8 KV rollout widened it to 229376, then the bf16/256K rollout
+set the current `--max-seq 262144`
 (post-rollout benchmark pending — see
 [xe-serve README](components/xe-serve/README.md#context-window--kv-pool-before--after)).
 
 | Model         | Backend              | Context | Decode (bench c1/c4/c8, 2026-12-22) |
 | ------------- | -------------------- | ------- | ----------------------------------- |
-| qwen4-35b-a3b | xe-serve XeBit4 TP=2 | 131K    | 225 / 421 / 553 tok/s aggregate     |
+| qwen4-35b-a3b | xe-serve XeBit4 TP=2 | 256K    | 225 / 421 / 553 tok/s aggregate     |
 | 35b-gpu0      | vLLM GPTQ            | 256K    | ~55–72 tok/s                        |
 | 27b-gpu1      | vLLM GPTQ            | 168K    | ~40–44 tok/s                        |
 
@@ -355,14 +356,16 @@ for the full session-level breakdown, MTP acceptance-rate analysis, and
 known gaps (position-4 acceptance tuning, long-running decay test,
 concurrency, etc.).
 
-> **Context limits.** xe-serve's `--max-seq 131072` is the hard cap for
-> qwen4-35b-a3b since 2026-12-22 (was 229376 on vLLM). Prompts over 131072
-> tokens are rejected by the engine; fleet prompt sizes are p50 48K / p90
-> 155K, so long-tail sessions that used the old 224K window need client-side
-> compaction below the cap — Open WebUI's threshold moved to 98304 in this
-> PR, and OpenCode's per-model context cap must be lowered to ≤131072 in
-> its own config (out of repo). Raising the window needs ~2x the KV pool
-> (12.7/10.6 GiB/GPU at 131K); `--kv-dtype int8-shared` is the lever. See
+> **Context limits.** xe-serve's `--max-seq 262144` (256K) is the hard cap for
+> qwen4-35b-a3b since the 2026-12-22 bf16/256K rollout (was 131072 at cutover,
+> 229376 in a brief int8 KV detour, 229376 on the retired vLLM). Prompts over
+> 262144 tokens are rejected by the engine; fleet prompt sizes are p50 48K /
+> p90 155K, so long-tail sessions are compacted below the cap — Open WebUI's
+> compaction threshold moved to 229376 in this PR, and OpenCode's per-model
+> limits (context 262144 / input 229376 / output 32768) are set in
+> `machineConfigs/desktop/home/arthur/.config/opencode/opencode.json`. The
+> 8 slots are overprovisioned: ~6 concurrent full-length sessions fit the KV
+> pool, and deeper bursts queue gracefully. See
 > [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
 > for the old vLLM-era config.
 >

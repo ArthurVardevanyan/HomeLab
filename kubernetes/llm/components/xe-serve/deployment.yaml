@@ -56,17 +56,26 @@ spec:
         # (github.com/SergiioB/xe-serve). Serves the XeBit4 GPTQ-G16 export
         # of Qwen4-35B-A3B. Args follow the official 2x Arc Pro B70 recipe
         # (TP=2, MTP-1 speculative decode, 8 serve slots, 2K prefill chunk).
-        # --max-seq history: 8192 -> 131072 (fleet qwen4 traffic is p50 48K /
-        # p90 155K tokens, README Measured Performance 2026-12-18; passed the
-        # 80K passkey-NIAH probe in the 2026-12-22 eval window) -> 229376
-        # with --kv-quant int8 (2026-12-22): int8 KV halves bytes/token, so
-        # the unified pool (~128K pooled tokens per rank at bf16) stretches
-        # to ~256K and covers the wider window; bf16 would VRAM-clamp at
-        # ~193K. The fail-closed head_dim=256 layout check
-        # (qwen4_model.cpp:2090) only fires for int4/manifold/k8v4 layouts -
-        # plain int8 is exempt (and Qwen4 head_dim is 256 regardless). The
-        # kernel pack ships inside the image, so no internet egress is needed
-        # under the deny-all policy.
+        # --max-seq history: 8192 -> 131072 -> 229376 (int8 KV, 2026-12-22)
+        # -> 262144 (256K, bf16 KV). 262144 matches the published Qwen4
+        # max-model-len and the xe-serve launcher default for cards with
+        # >=28 GiB VRAM; fleet qwen4 traffic is p50 48K / p90 155K.
+        # Capacity model (source-verified, src/qwen4_kv_layout.hpp): the
+        # per-session ceiling is max-seq; the aggregate KV pool is sized to
+        # eight slots at this depth but only ~6 full 256K sessions fit
+        # rank 0 (~19.03 of ~19.19 GiB; rank 0 also holds the MTP cache and
+        # binds the group), so 8 slots are intentionally OVERPROVISIONED -
+        # ordinary mixed-depth traffic uses all 8, and a burst of seven or
+        # eight near-full sessions is absorbed by KV-admission queueing and,
+        # if needed, decoder parking (both are graceful; no hard reject).
+        # /health's kv_pool_capacity_tokens is the LARGEST SINGLE FRESH
+        # REQUEST (clamped to max-seq = 262144), not the aggregate pool.
+        # bf16 is the highest-fidelity KV layout (int8 halves bytes/token
+        # but quantizes K/V; this fleet prefers quality at this window). The
+        # fail-closed head_dim=256 layout check (qwen4_model.cpp:2090) only
+        # fires for int4/manifold/k8v4 - bf16/int8 are exempt (and Qwen4
+        # head_dim is 256 regardless). The kernel pack ships inside the
+        # image, so no internet egress is needed under the deny-all policy.
         # renovate: datasource=docker depName=ghcr.io/sergiiob/xe-serve
         - image: ghcr.io/sergiiob/xe-serve:v0.18.0@sha256:472c2b59bafd36fada6afb4c3f674bb00265adc7031ccd06875957eba393d7a0
           imagePullPolicy: IfNotPresent
@@ -87,9 +96,9 @@ spec:
             - --mtp-k
             - "1"
             - --max-seq
-            - "229376"
+            - "262144"
             - --kv-quant
-            - int8
+            - bf16
             - --prefill-chunk
             - "2048"
             - --max-concurrent

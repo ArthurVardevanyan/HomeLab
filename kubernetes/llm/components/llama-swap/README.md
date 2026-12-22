@@ -831,7 +831,9 @@ counting caveats above apply even harder to the C numbers (the bench
 counts xe-serve's `reasoning_content` deltas but not vLLM's `reasoning`
 ones), so read the ratio as ~2.5–3.5×, not a clean 3.2×.
 
-The full tunable-by-tunable comparison of the xe-serve engine against this
+The 131072 window above is the cutover-day value; it was subsequently raised
+(first to 229376 via int8 KV, then to 262144 with bf16/256K). The full
+tunable-by-tunable comparison of the xe-serve engine against this
 retired vLLM profile (concurrency, context window, KV pool sizing, memory
 budget policy, VRAM usage) is in [xe-serve README →
 Tunables](../xe-serve/README.md#tunables-xe-serve-vs-the-retired-vllm-profile).
