@@ -118,6 +118,18 @@ spec:
           # The third unit is forced onto card1 by the balance rule, so
           # both render nodes are passed in. xe-serve's N+1=9 trick can't
           # be reused here (9+9+2=20 > 16); 3 units fits at 14/16.
+          #
+          # Memory limit 32Gi (raised from 12Gi on 2026-12-22): vLLM's
+          # embed-spread working set is ~7.2 GiB anon (2x TP worker +
+          # EngineCore + frontend) plus the mmap'd ~7.5 GiB BF16 4B
+          # checkpoint. At the old 12Gi cap cgroup v2 charged those mmap'd
+          # model pages and the kernel evicted/refaulted them continuously
+          # (memory.events max=3757, workingset_refault_file=179k,
+          # pgmajfault=3508) — the same page-cache thrash xe-serve hit before
+          # its 40Gi raise (#971). 32Gi holds the ~16 GiB working set plus the
+          # model's page cache with headroom, and still fits a hypothetical
+          # on-demand 35b reload (~31 GiB measured 2026-12-08). The request
+          # stays 8Gi; the VPA (RequestsOnly, max 16Gi) grows it as needed.
           resources:
             requests:
               cpu: 500m
@@ -126,7 +138,7 @@ spec:
               gpu.intel.com/xe: "3"
             limits:
               cpu: "4"
-              memory: 12Gi
+              memory: 32Gi
               ephemeral-storage: "2Gi"
               gpu.intel.com/xe: "3"
           volumeMounts:
