@@ -237,8 +237,17 @@ spec:
               value: pgvector
             - name: PGVECTOR_CREATE_EXTENSION
               value: "true"
+            # 2560 = Qwen3-Embedding-4B output dim (embed-spread, BF16).
+            # The pgvector engine requires >2000 dims to use the halfvec
+            # column type + hnsw index (PGVECTOR_USE_HALFVEC). The existing
+            # document_chunk.vector column was migrated from vector(768) to
+            # halfvec(2560) and the stale ivfflat index dropped manually
+            # (2026-12-22); Open WebUI recreates the hnsw index at startup.
+            # KBs were re-indexed afterwards via POST /api/v1/knowledge/reindex.
             - name: PGVECTOR_INITIALIZE_MAX_VECTOR_LENGTH
-              value: "768"
+              value: "2560"
+            - name: PGVECTOR_USE_HALFVEC
+              value: "true"
             - name: ENABLE_RAG_HYBRID_SEARCH
               value: "true"
             - name: RAG_TOP_K
