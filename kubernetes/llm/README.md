@@ -45,7 +45,7 @@ For GPU provisioning, see [intel-device-plugins](../intel-device-plugins/README.
 
 | Overlay        | Backend                                                                                                 | Hardware               | Notes                                                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `overlays/okd` | **xe-serve** (qwen4-35b-a3b chat) + **llama-swap** (resident embed-spread + on-demand vLLM XPU 35B/27B) | Intel Arc Pro B70 (2×) | GPU-unit split (16 total): xe-serve 9, llama-swap 2, media-ingest 2 — see [GPU budget after the split](components/llama-swap/README.md#gpu-budget-after-the-split) |
+| `overlays/okd` | **xe-serve** (qwen4-35b-a3b chat) + **llama-swap** (resident embed-spread + on-demand vLLM XPU 35B/27B) | Intel Arc Pro B70 (2×) | GPU-unit split (16 total): xe-serve 9, llama-swap 3, media-ingest 2 — see [GPU budget after the split](components/llama-swap/README.md#gpu-budget-after-the-split) |
 
 ## GPU Monitoring
 

@@ -653,7 +653,7 @@ xe-serve knobs live only in the xe-serve README.
 The node exposes a flat pool of **16 GPU units** (`gpu.intel.com/xe`): the
 device plugin advertises 8 units per card (`sharedDevNum: 8`, 2× Arc Pro
 B70). Steady state after the 2026-12-22 wave is **xe-serve 9 + llama-swap
-2 + media-ingest 2 = 13 of 16** (3 free). xe-serve requests 9 = N+1 over
+3 + media-ingest 2 = 14 of 16** (2 free). xe-serve requests 9 = N+1 over
 what a single card holds: the
 request can never pack onto one card, so the TP=2 ranks are guaranteed one
 per card regardless of allocation policy. (Before `sharedDevNum` was raised
@@ -663,18 +663,25 @@ and TP=2 would fail to boot. The delete-and-reroll runbook lives in the
 [xe-serve README → Rollout / rollback](../xe-serve/README.md#rollout--rollback)
 and should no longer be needed.)
 
-This pod and media-ingest each request 2 units so **both cards become
+This pod requests **3 units** and media-ingest 2 so **both cards become
 visible in each pod**: `embed-spread` spreads its 4B BF16 model across the
 cards with vLLM TP=2, and media-ingest enumerates both `/dev/dri/renderD*`
-nodes. The `balanced` policy splits a 2-unit request only while per-card
-availability is exactly even (it is a pool equalizer, not a spread
-guarantee). media-ingest degrades gracefully to single-card operation when
-packed; the TP=2 embedding profile — like xe-serve — requires one unit per
-card and may need the delete-and-reroll procedure if the scheduler packs both
-units. The on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles pin their own card
-via `ZE_AFFINITY_MASK`; if the scheduler ever packs both of this pod's units
-onto one card those profiles collide and the delete-and-reroll procedure
-applies.
+nodes. The plugin's `balancedPolicy` fills the less-loaded card first and
+breaks ties toward card0 — it is a pool equalizer, not a spread guarantee.
+With xe-serve at card0=4/card1=5 and media-ingest holding one unit per card,
+a 2-unit request deterministically packs onto card0 (observed 2026-12-22 as
+`card0-1 + card0-3`), leaving the pod with a single `renderD128` node:
+`torch.xpu.device_count()=1`, and the TP=2 rank-1 worker then aborts in
+vLLM's triton driver check (`ZE_AFFINITY_MASK=1` → 0 visible devices →
+`HAS_TRITON=False` → "vLLM's model runner requires Triton"). The third unit
+is pushed onto card1 by the balance rule, so both render nodes are passed
+in. xe-serve's N+1=9 guarantee cannot be reused here (9+9+2=20 > 16), so 3
+units is the smallest request that yields one unit per card under the
+current steady-state balance. media-ingest degrades gracefully to
+single-card operation when packed. The on-demand `35b-gpu0` / `27b-gpu1`
+vLLM profiles pin their own card via `ZE_AFFINITY_MASK`; if a future
+allocation change ever packs this pod's units onto one card again, those
+profiles and TP=2 embeddings collide and the unit count must be revisited.
 
 ## Memory model
 
