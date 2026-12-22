@@ -146,7 +146,10 @@ metadata:
 spec:
   rules: |
     # -- Coraza Engine Configuration (from coraza.conf-recommended)
-$(sed -n '/^[^#]/{ s/^/    /; p; }' "${CONF_FILE}" || true)
+    # envoy-coraza rejects SecAuditLog, SecDebugLog and SecUploadDir outright
+    # (operator validateRuleText), so filter them out even if upstream
+    # re-enables them in coraza.conf-recommended.
+$(sed -n '/^[^#]/{ /^Sec\(AuditLog\|DebugLog\|UploadDir\)\([[:space:]]\|$\)/d; s/^/    /; p; }' "${CONF_FILE}" || true)
 EOF
 
   # Format
