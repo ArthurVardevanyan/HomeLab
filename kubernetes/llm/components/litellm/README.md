@@ -18,10 +18,7 @@ authentication, caching, and cost tracking.
       - [Recomputing costs](#recomputing-costs)
     - [Router settings](#router-settings)
     - [Response \& cache](#response--cache)
-    - [GPU affinity plugin](#gpu-affinity-plugin)
-      - [Session recency protection](#session-recency-protection)
-      - [vLLM load balancing (Option C — implemented)](#vllm-load-balancing-option-c--implemented)
-      - [KV cache efficiency](#kv-cache-efficiency)
+    - [KV cache efficiency](#kv-cache-efficiency)
   - [Deployment](#deployment)
   - [OIDC / SSO](#oidc--sso)
     - [Admin UI login](#admin-ui-login)
@@ -46,10 +43,10 @@ response in OpenAI format.
 
 The public surface includes the xe-serve qwen4 chat aliases, an external
 flash-next alias, local 35B/27B chat aliases (commented out), and the resident
-`embed-spread` embedding profile. LiteLLM's **GPU affinity plugin
-(`llama_swap_affinity.py`) is currently commented out**; the active llama-swap
-matrix set keeps `embed-spread` resident alongside on-demand chat profiles, and
-routing uses LiteLLM's built-in `least-busy` strategy.
+`embed-spread` embedding profile. The historical GPU affinity plugin
+(`llama_swap_affinity.py`) was **removed on 2026-12-22** — routing uses
+LiteLLM's built-in default strategy; the active llama-swap matrix set keeps
+`embed-spread` resident alongside on-demand chat profiles.
 
 LiteLLM also provides **response caching** (via Dragonfly Redis-compatible
 cache, 24h TTL) and **cost tracking** (per-model input/output cost per token,
@@ -300,25 +297,18 @@ circuit as the LLM system (gpu-1 node) for accurate readings.
 
 ### Router settings
 
-> **GPU affinity plugin (`llama_swap_affinity.plugin`) is currently
-> commented out.** See the [Architecture](#architecture) note above. The
-> remaining router settings apply but the plugin-based routing is disabled.
-
-- **`routing_strategy: least-busy`** — baseline strategy; superseded by the GPU
-  affinity plugin for the models it covers (see below).
-- **`cache_responses: true`** — caches API responses in Dragonfly for repeated
-  requests.
-- **`plugins: [llama_swap_affinity.plugin]`** — the custom routing plugin
-  (mounted at `/etc/litellm/llama_swap_affinity.py` alongside `litellm.yaml`).
-  Resolved via the dotted-path convention (`litellm.proxy.types_utils.utils.get_instance_fn`).
-  **Currently commented out** in `litellm.yaml` — all models remain resident
-  on their assigned GPUs so this plugin is not needed.
-- **`disable_cooldowns: true`** — required by the plugin (currently disabled).
-  If a deployment the plugin narrows to were ever dropped via LiteLLM's
-  failure-count cooldown, the intersection with `healthy_deployments` would
-  be empty and the request would hard-fail instead of falling back.
+- **`optional_pre_call_checks: [enforce_model_rate_limits]`** — enforces
+  per-key/per-model rate limits before routing.
+- **`router_settings` (Redis/Dragonfly-backed)** — `redis_host`/`redis_port`/
+  `redis_password` plus `polling_interval: 0.03` share router state across the
+  two replicas.
+- **No explicit `routing_strategy`** — LiteLLM's built-in default applies. The
+  historical GPU affinity plugin that overrode routing was removed on
+  2026-12-22 (see [References](#references) for the original design notes in
+  git history).
 - **`health_check_interval: 300`** — backend health check period (seconds).
-- **`store_model_in_db: false`** — models are defined in config, not the database.
+- **`store_model_in_db: true`** — models are mirrored into the database
+  (manageable via the Admin UI).
 - **`user_api_key_cache_ttl: 300`** — user API key validation cache TTL (seconds).
 - **`user_header_mappings`** — maps the `X-OpenWebUI-User-Email` header to the
   `customer` role for cost attribution.
@@ -334,112 +324,7 @@ a Redis-compatible cache backend:
   validating API key lookups.
 - **Authentication**: `enable_redis_auth_cache: true` — Dragonfly requires auth.
 
-### GPU affinity plugin
-
-> **Currently commented out.** With the llama-swap matrix disabled and all
-> models resident on their assigned GPUs, the affinity plugin is no longer
-> needed. The plugin code remains on disk (not deleted) for easy re-enabling.
-
-`llama_swap_affinity.py` implements custom routing logic by overriding LiteLLM's
-built-in `least-busy` counter for the two model groups. It narrows the
-candidate list using llama-swap's ground truth:
-
-1. **Embedding models**: always narrow to the resident GPU. The llama-swap matrix
-   guarantees at most one model per GPU, so routing to a non-resident GPU would
-   evict the active chat model. The `/running` cache uses a 5s TTL. No session
-   stickiness (embeddings don't need KV cache reuse).
-2. **Cold start** (no candidate is resident): leave the candidate list untouched.
-   The GPU-preference ordering in `litellm.yaml`'s model_list decides which GPU
-   gets loaded first.
-3. **One resident**: determine which model is the exclusive occupant of the
-   victim GPU (if any). Only exclusive occupants can block overflow — spread
-   co-residents (e.g. `embed-spread` on both GPUs, resident again since
-   2026-12-22 after its brief move to a dedicated pod) do not evict when a sibling
-   model loads. If an exclusive occupant exists and is busy or recently served,
-   narrow to the resident to protect the active session. If no exclusive occupant
-   is present (only spread co-residents), expose both GPUs so llama-swap loads
-   the sibling model and reaches a declared set like `dual_35b-spread` or
-   `dual_27b-spread`. Embedding models always narrow.
-4. **Both ready**: check for session stickiness first, then fall back to
-   round-robin. Since both GPUs hold the same model, evicting either one for
-   the other is harmless. Same-model pairs (`dual_35b`, `dual_27b`) are handled
-   by this path and reach a valid matrix set that evicts nothing.
-   - **Session stickiness**: the plugin computes a sha256 fingerprint from the
-     model name and the first user message content (truncated to 500 chars), then
-     looks up an in-memory pin map. If a valid pin (not expired, 1h TTL) exists
-     and the pinned GPU is ready, the request is routed there to keep the
-     conversation's KV cache hot. If the pinned GPU is not ready, it falls back
-     to round-robin and creates a new pin. The pin map has an LRU eviction cap of
-     10,000 entries.
-   - **Round-robin**: when no pin applies, the plugin alternates between the two
-     GPUs on each request — this breaks the observed skew where LiteLLM's built-in
-     counter always chose the first-listed deployment.
-
-Note: all active backends now use vLLM, so the plugin's historical
-`/slots` polling path is obsolete; if re-enabled, load balancing would use
-vLLM `/metrics` for every candidate. The `/running` cache uses a 5s TTL for
-embeddings and 1s TTL for chat. The plugin's HTTP calls use a 1s timeout, and
-its outer fail-open behavior prevents routing from blocking entirely when
-llama-swap is unreachable.
-
-The `/slots` and `/metrics` polls are proxied through llama-swap's
-`upstream.ignorePaths` guard (see `llama-swap.yaml`) which prevents these paths
-from ever triggering a model load/swap — defense-in-depth against a bug in the
-plugin doing otherwise.
-
-#### Session recency protection
-
-The plugin tracks the last time each model was routed via a Redis-backed
-recency store (`llama-swap-affinity:recency:v1` keys), with an in-memory
-fallback when Redis is unavailable. If a GPU was served within the 300s
-recency window, the plugin treats it as "in use" and narrows to the resident
-GPU for other models — preventing session eviction during the user's
-read-and-reply period, tool-call round trips (when slot count drops to zero
-but the session is actively waiting on external I/O), or other natural pauses.
-This fills the gap between mid-generation protection (busy slots) and a user's
-normal conversation rhythm.
-
-The recency store is stamped on every routing decision: overflow exposes,
-narrowed-to-resident, sticky-to-pinned, rebalanced-from-sticky, narrowed-to-least-busy,
-and the `ready_candidates < 2` early exit.
-
-Note: after a pod restart, the in-memory map is empty but Redis-backed entries
-persist for up to 300s.
-
-#### vLLM load balancing (Option C — implemented)
-
-Chat models (qwen3.6-35b-a3b, qwen3.8-27b) run via vLLM upstream backends.
-vLLM exposes a `/metrics` endpoint (Prometheus format) with
-`vllm:num_requests_running` / `vllm:num_requests_waiting` counters, but lacks
-a `/slots`-style endpoint.
-
-The `/metrics` path is reachable through llama-swap
-(`/upstream/<model>/metrics` → HTTP 200), confirmed with live traffic reading
-`vllm:num_requests_running 2.0` on a loaded GPU.
-
-The `/metrics` path **is** now covered by llama-swap's `upstream.ignorePaths`
-guard (`^/metrics$` added) — polling `/metrics` on an unloaded model no longer
-triggers a model swap.
-
-Implementation:
-
-1. `^/metrics$` added to `upstream.ignorePaths` in `llama-swap.yaml`
-2. `/metrics` polled per candidate, parsing 2 metric lines each
-3. `vllm:num_requests_running` used as the load signal in `_pick_least_busy`
-   for vLLM candidates (replaces the previous unknown/None fallback)
-
-Cost note: `/metrics` is ~690 lines per scrape — caching with a 1s TTL keeps
-the hot-path budget reasonable. The metrics cache (`_vllm_metrics_cache`)
-stores `(running, waiting, expiry_ts)` per model.
-
-Same-model pairs (e.g. `dual_35b`: `35b-gpu0` + `35b-gpu1` both `ready`)
-reach the two-resident path automatically. With vLLM metrics now available,
-the plugin can proactively create pairs by exposing both GPUs when the
-resident is fully loaded and the victim GPU has no exclusive occupant.
-Spread co-residents (e.g. the former `embed-spread`) do not block overflow
-since they share the GPU and do not evict when a sibling loads.
-
-#### KV cache efficiency
+### KV cache efficiency
 
 The former llama.cpp embedding panels estimated cache reuse from
 `llamacpp:prompt_tokens_total` versus LiteLLM input tokens. Those panels were
@@ -469,7 +354,7 @@ scheduled on the GPU node (`gpu-1`) via `nodeSelector`:
   same path (30s, 5 failures), readiness on `/health/readiness` (15s, 3 failures).
 - **Termination**: 30s grace period.
 - **Volumes**: config (`litellm-config` ConfigMap, read-only) mounted at
-  `/etc/litellm` (contains `litellm.yaml` and `llama_swap_affinity.py`).
+  `/etc/litellm` (contains `litellm.yaml` and `strip_agentic_params.py`).
 - **Service account**: minimal permissions, `automountServiceAccountToken: false`.
 - **Security**: non-root, dropped capabilities (`ALL`), `RuntimeDefault`
   seccomp profile, no privilege escalation.

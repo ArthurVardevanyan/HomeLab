@@ -442,7 +442,7 @@ kubernetes/llm/
 │   │   │                        # also runs the metrics-exporter sidecar
 │   │   │                        # (containers/llama-swap-metrics-exporter/)
 │   │   └── llama-swap.yaml      # the actual model matrix config
-│   ├── litellm/                 # gateway + llama_swap_affinity routing plugin
+│   ├── litellm/                 # gateway (LiteLLM proxy config + plugins)
 │   ├── open-webui/              # chat front-end
 │   ├── searxng/                  # web-search backend for Open WebUI
 │   ├── model-downloader/         # CronJob (suspended) to (re)fetch GGUF/HF artifacts

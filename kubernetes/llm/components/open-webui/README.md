@@ -60,8 +60,8 @@ path when qwen4-35b-a3b cut over to xe-serve:
   (#33833) resolve to the direct peer (the router pod), not the client behind
   the Route, so there is no built-in substitute.
 - The retry overlapped with LiteLLM's own `num_retries`, and the "No
-  deployments left" error was tied to the now-disabled `llama_swap_affinity`
-  routing plugin.
+  deployments left" error was tied to the `llama_swap_affinity` routing
+  plugin (since removed on 2026-12-22).
 
 Neither header-forwarding patch is merged upstream yet — both remain open:
 
