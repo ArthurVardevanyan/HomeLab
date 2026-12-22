@@ -3,12 +3,27 @@ kind: Kustomization
 apiVersion: kustomize.config.k8s.io/v1beta1
 resources:
   - ../../base
+  - ./bgp-network-policy.yaml
     # - ./vlan3.yaml
     # - ./vlan11.yaml
 components:
   - ../../components/l2
+  - ../../components/bgp
   - ../../components/rollout
 patches:
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/14/value
+        value: "10.101.1.7"
+      - op: replace
+        path: /spec/template/spec/containers/0/env/19/value
+        value: "10.101.10.1:65000::true"
+      - op: replace
+        path: /spec/template/spec/containers/0/env/20/value
+        value: "eth0"
+    target:
+      kind: DaemonSet
+      name: kube-vip-ds-bgp
   - patch: |-
       - op: add
         path: /spec/template/spec/containers/0/env/0
