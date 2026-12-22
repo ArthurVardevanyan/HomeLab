@@ -578,10 +578,14 @@ that logic is not part of the current routing path.
 ### Limitation: Open WebUI burst behavior
 
 Open WebUI splits documents into 4000-character chunks with 400-character
-overlap and can send many chunks concurrently. LiteLLM's
-`max_parallel_requests: 10` protects the embedding process from unbounded
-bursts; additional requests queue rather than overloading the two vLLM TP
-workers.
+overlap and can send many chunks concurrently. vLLM queues internally
+(continuous batching, `--max-num-seqs 20`) and llama-swap caps the profile at
+`concurrencyLimit: 20`, so LiteLLM's `max_parallel_requests: 20` simply
+aligns with that queue depth and `rpm: 1200` lets reindex bursts drain
+through the vLLM queue instead of being throttled to the old llama.cpp-era
+480 rpm / 10-parallel ceiling. Retries (`num_retries: 2`, `retry_after: 5`)
+cover only genuine failures such as preload/restart windows, not "busy"
+backpressure.
 
 After changing the embedding engine or checkpoint, existing vector-store rows
 must be regenerated so stored and query vectors come from the same model.

@@ -172,11 +172,19 @@ model_list:
       api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
       api_key: "dummy"
       input_cost_per_token: 0.000000001
-      rpm: 480
-      max_parallel_requests: 10
+      # vLLM queues internally (continuous batching, --max-num-seqs 20) and
+      # llama-swap caps the profile at concurrencyLimit 20, so LiteLLM no
+      # longer needs to throttle tightly: align its cap with the upstream
+      # queue depth and let bursts wait inside vLLM instead of being
+      # rejected/retried here. rpm 1200 ~= 20 concurrent at ~1 req/s each
+      # (reindex bursts drain through the vLLM queue). Retries are only for
+      # genuine failures (preload/restart windows), not "busy" backpressure,
+      # so they are fewer and less frequent than the llama.cpp era.
+      rpm: 1200
+      max_parallel_requests: 20
       timeout: 600
-      num_retries: 3
-      retry_after: 3
+      num_retries: 2
+      retry_after: 5
 
   # --- Flash-Next (External OpenAI-Compatible) ---
   - model_name: qwen3.8-flash-next
