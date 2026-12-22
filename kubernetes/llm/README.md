@@ -322,15 +322,16 @@ previous FP8+vLLM path with true sub-second TTFT and MTP-1 acceptance 86%
 (full A/B/C data: llama-swap README "Measured Performance (2026-12-22)" and
 `notes/xe-serve-eval.md`). The bench ran at the then-current 131072 window;
 a same-day int8 KV rollout widened it to 229376, then the bf16/256K rollout
-set the current `--max-seq 262144`
-(post-rollout benchmark pending — see
-[xe-serve README](components/xe-serve/README.md#context-window--kv-pool-before--after)).
+set the current `--max-seq 262144`. Its post-rollout c1/c4/c8 sweep measured
+176.85 / 386.13 / 477.54 tok/s with zero failures, and an independent
+83,788-token NIAH probe passed (see
+[xe-serve Measured Performance](components/xe-serve/README.md#measured-performance-bf16256k-2026-12-22)).
 
-| Model         | Backend              | Context | Decode (bench c1/c4/c8, 2026-12-22) |
-| ------------- | -------------------- | ------- | ----------------------------------- |
-| qwen4-35b-a3b | xe-serve XeBit4 TP=2 | 256K    | 225 / 421 / 553 tok/s aggregate     |
-| 35b-gpu0      | vLLM GPTQ            | 256K    | ~55–72 tok/s                        |
-| 27b-gpu1      | vLLM GPTQ            | 168K    | ~40–44 tok/s                        |
+| Model         | Backend              | Context | Decode (bench c1/c4/c8, 2026-12-22)      |
+| ------------- | -------------------- | ------- | ---------------------------------------- |
+| qwen4-35b-a3b | xe-serve XeBit4 TP=2 | 256K    | 176.85 / 386.13 / 477.54 tok/s aggregate |
+| 35b-gpu0      | vLLM GPTQ            | 256K    | ~55–72 tok/s                             |
+| 27b-gpu1      | vLLM GPTQ            | 168K    | ~40–44 tok/s                             |
 
 **Qwen4 thinking modes.** xe-serve parses `reasoning_effort` and
 `enable_thinking` natively, including nested `chat_template_kwargs`

@@ -15,6 +15,7 @@ on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles.
   - [Why a separate engine](#why-a-separate-engine)
   - [Launcher sidecar — evaluated and removed](#launcher-sidecar--evaluated-and-removed-2026-12-22)
   - [Sizing](#sizing)
+  - [Measured Performance (bf16/256K, 2026-12-22)](#measured-performance-bf16256k-2026-12-22)
   - [Tunables: xe-serve vs the retired vLLM profile](#tunables-xe-serve-vs-the-retired-vllm-profile)
     - [Context window \& KV pool: before → after](#context-window--kv-pool-before--after)
     - [How the pool is sized](#how-the-pool-is-sized)
@@ -60,7 +61,7 @@ for externally started engines, not a manifest change.
 | -------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--tp 2`             | required            | ~28 GiB weights do not fit one 30.3 GiB-usable card                                                                                                                                                                                                                                                                                |
 | `--kv-quant bf16`    | highest-fidelity KV | bf16 K/V (no quantization error); the int8 rollout of the same day traded quality for a wider window, but 256K fits in bf16 at 6 concurrent full sessions so the fleet prefers fidelity (see "Context window & KV pool")                                                                                                           |
-| `--max-seq 262144`   | 256K / session      | published Qwen4 `--max-model-len` and the xe-serve launcher default for >=28 GiB cards; fleet prompts p50 48K, **p90 155K**. Re-run the 80K NIAH probe + long-context bench after rollout (baselines at bf16/131K: 225.4/421.0/553.2 tok/s at c1/c4/c8)                                                                            |
+| `--max-seq 262144`   | 256K / session      | published Qwen4 `--max-model-len` and the xe-serve launcher default for >=28 GiB cards; fleet prompts p50 48K, **p90 155K**. Post-rollout c1/c4/c8 throughput is 176.85/386.13/477.54 tok/s; an independent 83,788-token NIAH probe passed (see "Measured Performance")                                                            |
 | `--mtp-k 1`          | 86% acceptance      | measured better than k=3 in this engine                                                                                                                                                                                                                                                                                            |
 | `--max-concurrent 8` | recipe default      | bench scaled to c8 without saturation                                                                                                                                                                                                                                                                                              |
 | GPU units            | 9 of 16             | 9 = sharedDevNum (8) + 1. The N+1 request can never pack onto a single card, so the scheduler draws from **both** physical cards regardless of allocation policy (TP=2 needs one unit visible per card; a plain "2" could pack onto one card). Steady-state budget on gpu-1: xe-serve 9 + llama-swap 2 + media-ingest 2 = 13 of 16 |
@@ -74,6 +75,38 @@ to the unpinned mmap-fast path — a measured -35 to -40 tok/s penalty. This is
 not fixable under the `restricted-v2` SCC (no `IPC_LOCK` capability; the
 container runtime caps rlimits), so it stays a known follow-up.
 
+## Measured Performance (bf16/256K, 2026-12-22)
+
+Post-rollout sweep using the image's bundled `xe-serve bench` against
+`localhost:8080/v1`, with the same fixed flags as the cutover baseline:
+`--concurrency c1,c2,c4,c8 --prompt-tokens 1024 --output-tokens 2048
+--warmups 0 --timeout 300 --seed 42`.
+
+| Concurrency | Measured requests | Aggregate output tok/s | Per-session output tok/s | TTFT p50 | Failures |
+| ----------- | ----------------- | ---------------------- | ------------------------ | -------- | -------- |
+| c1          | 3                 | 176.85                 | 176.85                   | 791.96ms | 0        |
+| c2          | 6                 | 279.13                 | 139.57                   | 633.45ms | 0        |
+| c4          | 12                | 386.13                 | 96.53                    | 692.69ms | 0        |
+| c8          | 24                | 477.54                 | 59.69                    | 751.98ms | 0        |
+
+Aggregate throughput continued scaling through c8 with no failed requests, so
+8 slots remain useful for ordinary mixed-depth traffic. The built-in coherence
+check passed. Its NIAH check reported the known reasoning-truncation false
+negative, so an independent passkey probe was also run: at **83,788 prompt
+tokens** it returned the exact passkey (`57391`) and stopped normally, with
+4,513 tok/s prefill and 87.5% MTP-1 acceptance.
+
+| Configuration                    | c1 aggregate tok/s | c4 aggregate tok/s | c8 aggregate tok/s |
+| -------------------------------- | ------------------ | ------------------ | ------------------ |
+| bf16/131K cutover baseline       | 225.4              | 421.0              | 553.2              |
+| bf16/256K post-rollout           | 176.85             | 386.13             | 477.54             |
+| Change from the cutover baseline | -21.5%             | -8.3%              | -13.7%             |
+
+This comparison is **not an isolated window-size A/B**: the post-rollout pod
+also has the follow-up CPU/memory limits and no launcher sidecar. The numbers
+establish current performance and successful long-context retrieval, not the
+individual cost of the wider window.
+
 ## Tunables: xe-serve vs the retired vLLM profile
 
 Side-by-side of the tunables that changed at the 2026-12-22 cutover, updated
@@ -82,29 +115,29 @@ in [`deployment.yaml`](deployment.yaml); the vLLM column is the retired
 `qwen4-35b-a3b` profile from the commented block in
 [`../llama-swap/llama-swap.yaml`](../llama-swap/llama-swap.yaml).
 
-| Tunable                    | vLLM FP8 (retired)                                                                                                | xe-serve XeBit4 (current)                                                                                                                                                                                                                                                           | Notes                                                                                                                                                                                |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Concurrent sessions        | `--max-num-seqs 4`                                                                                                | `--max-concurrent 8`                                                                                                                                                                                                                                                                | 8 unified-KV slots; internal decode_batch=16                                                                                                                                         |
-| Max single-session context | `--max-model-len 229376`                                                                                          | `--max-seq 262144` + `--kv-quant bf16`                                                                                                                                                                                                                                              | 80,268-token NIAH verified at bf16/131K; re-run NIAH + long-context bench after the 256K rollout                                                                                     |
-| KV pool                    | `--kv-cache-memory-bytes 3650722202` (~3.40 GiB pinned, fp8 KV)                                                   | auto-sized physical pool ~19.19 GiB (rank 0) / ~19.73 GiB (rank 1) — the VRAM `avail` cap binds (bf16 × 8 slots × 256K would need ~25/21 GiB), so 8 slots are **overprovisioned**; the group limit is ~6 concurrent full-length sessions **verify from the boot log after rollout** | sized from VRAM headroom (`avail`), then clamped by slot topology (`all_slots_chunks`); at 262144/bf16 the VRAM cap binds first, pages created on demand                             |
-| Pool-vs-window semantics   | pre-allocates a static KV budget at boot (percent-of-VRAM cap + pinned bytes)                                     | auto-sizes the pool from free VRAM at boot (`--kv-pool-mb 0` default; 2 MiB pages shared across all 8 slots; virtual per-slot max_seq can exceed the physical pool)                                                                                                                 | neither grows elastically at runtime; xe-serve's is dynamically _sized_, vLLM's is statically _reserved_                                                                             |
-| Prefill batching           | `--max-num-batched-tokens 4096`                                                                                   | `--prefill-chunk 2048`                                                                                                                                                                                                                                                              |                                                                                                                                                                                      |
-| Speculative decoding       | MTP `num_speculative_tokens` 3 (~65% acceptance measured)                                                         | `--mtp-k 1` (86% acceptance measured)                                                                                                                                                                                                                                               |                                                                                                                                                                                      |
-| Prefix cache               | `--enable-prefix-caching`                                                                                         | on by default (`xe_serve_prefix_cache_*` metrics; tunables `--prefix-cache-mb`, `--no-prefix-cache`)                                                                                                                                                                                |                                                                                                                                                                                      |
-| KV quantization levers     | `--kv-cache-dtype fp8`                                                                                            | in use: `--kv-quant bf16` (highest fidelity); alternatives: `int8` (~2.0x tokens/byte), k8v4 (~2.6x, but `--tp 1` + `--max-concurrent 1` + no-vision only — incompatible with our TP=2/concurrent-8 topology), `manifold_*` up to ~7.5x (similar restrictions)                      |                                                                                                                                                                                      |
-| VRAM budget policy         | `--gpu-memory-utilization 0.86` static cap (~26.1 GiB/card of 30.3 usable)                                        | auto-size from free VRAM after base load with `--vram-reserve-mb` (default 1024 MiB), clamped by slot topology; observed (bf16/131K boot): rank 0 24.06 / rank 1 21.45 GiB used of 30.30 usable — the remainder is intentional headroom, not waste                                  |                                                                                                                                                                                      |
-| Pod resources (host)       | ran inside llama-swap pod (requests 2 cpu / 12Gi, limits 6 cpu / 64Gi, shared with embeddings + on-demand models) | dedicated pod: requests 500m cpu / 8Gi memory / 2Gi ephemeral-storage / 9 `gpu.intel.com/xe` units; limits 4 cpu / 12Gi memory / 4Gi ephemeral-storage / 9 `gpu.intel.com/xe` units                                                                                                 | 9 = sharedDevNum (8) + 1 guarantees spread across both cards (see Sizing); host sizing lowered again in the 2026-12-22 follow-up (was 4cpu/16Gi → 12cpu/64Gi during the tuning wave) |
+| Tunable                    | vLLM FP8 (retired)                                                                                                | xe-serve XeBit4 (current)                                                                                                                                                                                                                                                                 | Notes                                                                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Concurrent sessions        | `--max-num-seqs 4`                                                                                                | `--max-concurrent 8`                                                                                                                                                                                                                                                                      | 8 unified-KV slots; internal decode_batch=16                                                                                                                                         |
+| Max single-session context | `--max-model-len 229376`                                                                                          | `--max-seq 262144` + `--kv-quant bf16`                                                                                                                                                                                                                                                    | 83,788-token independent NIAH passed at bf16/256K; post-rollout c1/c2/c4/c8 sweep completed with zero failures                                                                       |
+| KV pool                    | `--kv-cache-memory-bytes 3650722202` (~3.40 GiB pinned, fp8 KV)                                                   | auto-sized physical pool 18.92 GiB (rank 0) / 19.47 GiB (rank 1) — the VRAM `avail` cap binds (bf16 × 8 slots × 256K would need ~25/21 GiB), so 8 slots are **overprovisioned**; the group limit is ~6 concurrent full-length sessions (derived from measured post-rollout pool geometry) | sized from VRAM headroom (`avail`), then clamped by slot topology (`all_slots_chunks`); at 262144/bf16 the VRAM cap binds first, pages created on demand                             |
+| Pool-vs-window semantics   | pre-allocates a static KV budget at boot (percent-of-VRAM cap + pinned bytes)                                     | auto-sizes the pool from free VRAM at boot (`--kv-pool-mb 0` default; 2 MiB pages shared across all 8 slots; virtual per-slot max_seq can exceed the physical pool)                                                                                                                       | neither grows elastically at runtime; xe-serve's is dynamically _sized_, vLLM's is statically _reserved_                                                                             |
+| Prefill batching           | `--max-num-batched-tokens 4096`                                                                                   | `--prefill-chunk 2048`                                                                                                                                                                                                                                                                    |                                                                                                                                                                                      |
+| Speculative decoding       | MTP `num_speculative_tokens` 3 (~65% acceptance measured)                                                         | `--mtp-k 1` (86% acceptance measured)                                                                                                                                                                                                                                                     |                                                                                                                                                                                      |
+| Prefix cache               | `--enable-prefix-caching`                                                                                         | on by default (`xe_serve_prefix_cache_*` metrics; tunables `--prefix-cache-mb`, `--no-prefix-cache`)                                                                                                                                                                                      |                                                                                                                                                                                      |
+| KV quantization levers     | `--kv-cache-dtype fp8`                                                                                            | in use: `--kv-quant bf16` (highest fidelity); alternatives: `int8` (~2.0x tokens/byte), k8v4 (~2.6x, but `--tp 1` + `--max-concurrent 1` + no-vision only — incompatible with our TP=2/concurrent-8 topology), `manifold_*` up to ~7.5x (similar restrictions)                            |                                                                                                                                                                                      |
+| VRAM budget policy         | `--gpu-memory-utilization 0.86` static cap (~26.1 GiB/card of 30.3 usable)                                        | auto-size from free VRAM after base load with `--vram-reserve-mb` (default 1024 MiB), clamped by slot topology; observed (bf16/131K boot): rank 0 24.06 / rank 1 21.45 GiB used of 30.30 usable — the remainder is intentional headroom, not waste                                        |                                                                                                                                                                                      |
+| Pod resources (host)       | ran inside llama-swap pod (requests 2 cpu / 12Gi, limits 6 cpu / 64Gi, shared with embeddings + on-demand models) | dedicated pod: requests 500m cpu / 8Gi memory / 2Gi ephemeral-storage / 9 `gpu.intel.com/xe` units; limits 4 cpu / 12Gi memory / 4Gi ephemeral-storage / 9 `gpu.intel.com/xe` units                                                                                                       | 9 = sharedDevNum (8) + 1 guarantees spread across both cards (see Sizing); host sizing lowered again in the 2026-12-22 follow-up (was 4cpu/16Gi → 12cpu/64Gi during the tuning wave) |
 
 ### Context window & KV pool: before → after
 
-|                                 | bf16/131K (cutover, 2026-12-22)                                | bf16/256K (current)                                                  |
-| ------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Max context per session         | 131,072 tokens (`--max-seq`)                                   | 262,144 tokens (`--max-seq 262144`)                                  |
-| KV quantization                 | bf16                                                           | bf16                                                                 |
-| Concurrent full-length sessions | 8 (all slots fit under the topology clamp)                     | ~6 (8 slots **overprovisioned**; the VRAM `avail` cap binds first)   |
-| Physical pool (rank 0 / rank 1) | 12.69 GiB / 10.62 GiB (6,496 / 5,440 × 2 MiB pages)            | ~19.19 GiB / ~19.73 GiB — **verify from the boot log after rollout** |
-| Slots                           | 8 × 131,072 virtual                                            | 8 × 262,144 virtual (overprovisioned)                                |
-| Client caps                     | opencode 131072 ctx / 98304 input; open-webui compaction 98304 | opencode 262144 ctx / 229376 input; open-webui compaction 229376     |
+|                                 | bf16/131K (cutover, 2026-12-22)                                | bf16/256K (current)                                                |
+| ------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Max context per session         | 131,072 tokens (`--max-seq`)                                   | 262,144 tokens (`--max-seq 262144`)                                |
+| KV quantization                 | bf16                                                           | bf16                                                               |
+| Concurrent full-length sessions | 8 (all slots fit under the topology clamp)                     | ~6 (8 slots **overprovisioned**; the VRAM `avail` cap binds first) |
+| Physical pool (rank 0 / rank 1) | 12.69 GiB / 10.62 GiB (6,496 / 5,440 × 2 MiB pages)            | 18.92 GiB / 19.47 GiB (9,689 / 9,968 × 2 MiB pages)                |
+| Slots                           | 8 × 131,072 virtual                                            | 8 × 262,144 virtual (overprovisioned)                              |
+| Client caps                     | opencode 131072 ctx / 98304 input; open-webui compaction 98304 | opencode 262144 ctx / 229376 input; open-webui compaction 229376   |
 
 Widening the per-session window in bf16 (131K → 256K) **trades concurrent
 full-length capacity**: each session now claims ~2× the depth, and bf16
@@ -141,12 +174,14 @@ all slots × max_seq could ever map. Which clamp binds flips with the config:
   5,440 × 2 MiB pages = 12.69 / 10.62 GiB, below the 19.19 / 19.73 GiB VRAM
   caps, so all 8 full sessions fit and the leftover VRAM was never allocated.
 - **bf16/256K (current):** VRAM `avail` cap binds. 8 slots × 256K would need
-  ~25.4 / ~21.3 GiB (12,992 / 10,880 pages), exceeding the 19.19 / 19.73 GiB
-  caps, so the physical pool is the full `avail` and 8 slots are
-  **overprovisioned** — the pool holds ~6 concurrent full-length sessions.
-  Ordinary mixed-depth load still fills all 8; a burst of seven or eight
-  near-full sessions is absorbed by KV-admission queueing and, if needed,
-  decoder parking (both graceful, not a hard reject).
+  ~25.4 / ~21.3 GiB (12,992 / 10,880 pages), exceeding the ~19.2 / ~19.7 GiB
+  caps, so the physical pool is the full `avail` — measured **18.92 / 19.47
+  GiB** (9,689 / 9,968 pages) — and 8 slots are **overprovisioned**. Worst-case
+  full-length concurrency is rank-0-bound: 9,689 / 1,624 pages-per-slot ≈
+  **5.97** full sessions (rank 1 allows ~7). Ordinary mixed-depth load still
+  fills all 8; a burst of seven or eight near-full sessions is absorbed by
+  KV-admission queueing and, if needed, decoder parking (both graceful, not a
+  hard reject).
 
 The rank asymmetry is by design: rank 0 also holds the MTP KV cache, so it has
 higher bytes/token and a bigger pool for the same token count, and it is the
@@ -169,9 +204,10 @@ The fail-closed `head_dim != 256` check applies only to the int4/manifold/k8v4
 layouts (`src/qwen4_model.cpp:2090`) — bf16/int8 are exempt, and Qwen4's
 head_dim is 256 anyway.
 
-Any KV-quant change trades quality for window/concurrency — re-run the 80K
-NIAH probe + long-context bench after rollout; baselines at bf16/131K were
-225.4 / 421.0 / 553.2 tok/s at c1/c4/c8.
+Any KV-quant change trades quality for window/concurrency. The bf16/256K
+post-rollout results and the independent NIAH pass are recorded in
+[Measured Performance](#measured-performance-bf16256k-2026-12-22); the
+bf16/131K baselines were 225.4 / 421.0 / 553.2 tok/s at c1/c4/c8.
 
 Why was vLLM's window 229376? `--kv-cache-dtype fp8` (half the bytes/token of
 bf16) + `--gpu-memory-utilization 0.86` static commitment (~26 GiB/card) +
@@ -180,8 +216,7 @@ exceeds that window (262144) in bf16 with an auto-sized, overprovisioned,
 paged KV pool, at measured ~3× decode throughput.
 
 The fleet p90 prompt length (~155K tokens) already exceeded the old 131072
-window; the 256K rollout above is the fix, pending the post-rollout NIAH +
-long-context benchmark.
+window; the verified 256K rollout above removes that ceiling.
 
 ### Resource requests & VPA
 
