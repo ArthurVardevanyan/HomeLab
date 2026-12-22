@@ -171,7 +171,13 @@ spec:
                   dl_hf_dir_aria2 "SergiioB/Qwen3.8-27B-GPTQ-Int4-sym-G128-MTP-BF16" "main" "/data/models/Qwen3.8-27B-GPTQ-Int4"
                   # Qwen3-Embedding-0.6B (vLLM pooling, TP=2): BF16 Hugging Face
                   # checkpoint replacing the Q8_0 GGUF for preloaded embeddings.
+                  # Superseded by the 4B trial below but kept on the PVC as the
+                  # fallback if 4B does not fit the VRAM budget.
                   dl_hf_dir_aria2 "Qwen/Qwen3-Embedding-0.6B" "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3" "/data/models/Qwen3-Embedding-0.6B"
+                  # Qwen3-Embedding-4B (vLLM pooling, TP=2): same-family size
+                  # trial for embed-spread (~8 GiB BF16 checkpoint); the active
+                  # path as of 2026-12-22.
+                  dl_hf_dir_aria2 "Qwen/Qwen3-Embedding-4B" "5cf2132abc99cad020ac570b19d031efec650f2b" "/data/models/Qwen3-Embedding-4B"
                   # Qwen4-35B-A3B FP8 (vLLM, TP=2): ~60 GB, includes tokenizer-compat/
                   # rev 96ea0a85 (2026-12-08): upstream "Update MTP weights and model
                   # card" - full re-export incl. refreshed MTP draft weights

@@ -13,7 +13,7 @@ upstream:
 hooks:
   on_startup:
     preload:
-      # embed-spread only — Qwen3-Embedding-0.6B BF16 pooling (TP=2) is
+      # embed-spread only — Qwen3-Embedding-4B BF16 pooling (TP=2) is
       # preloaded across both GPUs. qwen4-35b-a3b is served by xe-serve
       # (components/xe-serve/) since 2026-12-22 and no longer a llama-swap
       # profile; 35b-gpu0 / 27b-gpu1 stay on demand: requesting either fills
@@ -216,23 +216,31 @@ models:
   #     ttl: 0
 
   # ==========================================
-  # 5. Qwen3 Embedding 0.6B (BF16 vLLM pooling, spread across both GPUs)
-  #    Source: Qwen/Qwen3-Embedding-0.6B @97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  # 5. Qwen3 Embedding 4B (BF16 vLLM pooling, spread across both GPUs)
+  #    Source: Qwen/Qwen3-Embedding-4B @5cf2132abc99cad020ac570b19d031efec650f2b
   #
-  #    The preloaded 0.6B model uses vLLM's pooling runner with TP=2. The
+  #    The preloaded embedding model uses vLLM's pooling runner with TP=2. The
   #    dual-B70 worker-affinity and oneCCL environment mirrors the Qwen4
   #    fallback above: these cards have no PCIe P2P, and oneCCL must use
   #    host-staged collectives without expandable segments.
   #
-  #    --max-model-len is the checkpoint's official 32K context (the former
-  #    llama.cpp profile requested 80K). --gpu-memory-utilization is a
-  #    conservative per-card budget sized for the 0.6B BF16 weights plus a
-  #    32K-token BF16 KV pool; validate and adjust it against measured
-  #    headroom. The Q8_0 GGUF remains on the PVC for rollback but is no
-  #    longer loaded.
+  #    Size trial (2026-12-22): embed-spread first moved to vLLM BF16 pooling
+  #    on the 0.6B checkpoint (--gpu-memory-utilization 0.15) and is now
+  #    trialing the same-family 4B to measure the real per-card VRAM cost
+  #    alongside the resident xe-serve engine (~12.6 GiB/card idle, up to
+  #    ~29.3 GiB/card in deep sessions of the 30.3 GiB-usable cards). 4B
+  #    needs ~3.75 GiB/GPU of BF16 weights (7.5 GiB / TP=2) plus ~2.25
+  #    GiB/GPU for a 32K-token BF16 KV pool plus engine overhead, hence
+  #    --gpu-memory-utilization 0.25 (~8 GiB/card). If it does not fit, the
+  #    levers are a smaller KV pool (0.20) or reverting the cmd path to
+  #    /data/models/Qwen3-Embedding-0.6B with 0.15 — both checkpoints stay on
+  #    the PVC, and the Q8_0 GGUF remains for full llama.cpp rollback.
+  #
+  #    --max-model-len is the checkpoint family's official 32K context (the
+  #    former llama.cpp profile requested a nonstandard 80K).
   # ==========================================
   embed-spread:
-    cmd: "${cmd_base_vllm} /data/models/Qwen3-Embedding-0.6B --runner pooling --tensor-parallel-size 2 --dtype bfloat16 --max-model-len 32768 --gpu-memory-utilization 0.15 --max-num-seqs 20 --served-model-name embed-spread"
+    cmd: "${cmd_base_vllm} /data/models/Qwen3-Embedding-4B --runner pooling --tensor-parallel-size 2 --dtype bfloat16 --max-model-len 32768 --gpu-memory-utilization 0.25 --max-num-seqs 20 --served-model-name embed-spread"
     env:
       # ONEAPI_DEVICE_SELECTOR has no effect on vLLM/torch XPU device
       # enumeration; ZE_AFFINITY_MASK plus the worker-affinity patch is the

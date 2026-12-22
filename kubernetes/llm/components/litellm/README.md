@@ -558,9 +558,13 @@ with vLLM's pooling runner, `--tensor-parallel-size 2`, a 32K context, and
 `--max-num-seqs 20`. It is preloaded, has `ttl: 0`, and keeps
 `concurrencyLimit: 20`; LiteLLM limits it to 480 RPM and 10 parallel requests.
 
-There is no GPU-0/GPU-1 embedding pair and no affinity-plugin routing for this
-model. The retired Q8_0 GGUF remains on the model PVC for rollback, but the
-active path is vLLM BF16.
+Since 2026-12-22 the backend runs the same-family **4B** checkpoint as a size
+trial (measuring per-card VRAM alongside xe-serve); the alias keeps its
+historical `0.6b` spelling so Open WebUI references stay valid. The 4B
+checkpoint emits 2560 dimensions, truncated to Open WebUI's
+`PGVECTOR_INITIALIZE_MAX_VECTOR_LENGTH` (768) — within its Matryoshka
+32–2560 range. The 0.6B checkpoint and the retired Q8_0 GGUF remain on the
+model PVC for fallback/rollback; the active path is vLLM BF16.
 
 ### Cache and guard checks
 

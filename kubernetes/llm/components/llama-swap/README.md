@@ -68,7 +68,7 @@ compatible set of models for the available GPU units.
 | ----------------------- | ------- | --------------------------------------------- | ------- |
 | `35b-gpu0` / `35b-gpu1` | vLLM    | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision) | 256K    |
 | `27b-gpu0` / `27b-gpu1` | vLLM    | Qwen3.8-27B (dense, GPTQ-Int4, with vision)   | 131K    |
-| `embed-spread`          | vLLM    | Qwen3-Embedding-0.6B (BF16 pooling, TP=2)     | 32K     |
+| `embed-spread`          | vLLM    | Qwen3-Embedding-4B (BF16 pooling, TP=2)       | 32K     |
 
 **qwen4-35b-a3b is no longer a llama-swap profile** — since 2026-12-22
 the default chat model is served by the standalone xe-serve deployment
@@ -664,7 +664,7 @@ and TP=2 would fail to boot. The delete-and-reroll runbook lives in the
 and should no longer be needed.)
 
 This pod and media-ingest each request 2 units so **both cards become
-visible in each pod**: `embed-spread` spreads its 0.6B BF16 model across the
+visible in each pod**: `embed-spread` spreads its 4B BF16 model across the
 cards with vLLM TP=2, and media-ingest enumerates both `/dev/dri/renderD*`
 nodes. The `balanced` policy splits a 2-unit request only while per-card
 availability is exactly even (it is a pool equalizer, not a spread
@@ -688,12 +688,12 @@ SYCL runtime buffers.
 VRAM usage is fixed at load and does not grow with session activity. The total
 includes weights, KV cache, and vLLM engine overhead:
 
-| Model                          | Weights      | KV cache                     | Headroom     |
-| ------------------------------ | ------------ | ---------------------------- | ------------ |
-| qwen4-35b-a3b (TP=2)           | ~28 GiB/GPU  | ~1.7 GiB/GPU (3.4 GiB total) | ~0.3–0.9 GiB |
-| 35B-A3B (256K)                 | ~23.4 GiB    | ~4.8 GiB (fp8)               | ~3.8 GiB     |
-| 27B (190K)                     | ~18.2 GiB    | ~2.9 GiB (fp8)               | ~9.8 GiB     |
-| embed-spread (32K, BF16, TP=2) | ~0.6 GiB/GPU | ~3.5 GiB/GPU (bf16)          | ~27 GiB/GPU  |
+| Model                          | Weights       | KV cache                     | Headroom     |
+| ------------------------------ | ------------- | ---------------------------- | ------------ |
+| qwen4-35b-a3b (TP=2)           | ~28 GiB/GPU   | ~1.7 GiB/GPU (3.4 GiB total) | ~0.3–0.9 GiB |
+| 35B-A3B (256K)                 | ~23.4 GiB     | ~4.8 GiB (fp8)               | ~3.8 GiB     |
+| 27B (190K)                     | ~18.2 GiB     | ~2.9 GiB (fp8)               | ~9.8 GiB     |
+| embed-spread (32K, BF16, TP=2) | ~3.75 GiB/GPU | ~3.0 GiB/GPU (bf16)          | ~24 GiB/GPU  |
 
 > qwen4 row measured 2026-12-08 via `xpu-smi` (32.3/32.6 GiB on GPU0,
 > 31.8/32.6 GiB on GPU1): it runs nearly VRAM-full by design
@@ -916,8 +916,8 @@ For higher throughput, uncommenting more `matrix.vars` and `matrix.sets` in
   on the other, for maximum flexibility without full-model loading.
 - **Embed spread** (`dual_35b-spread`, `dual_27b-spread`,
   `dual_35b0-27b1-spread`, `dual_27b0-35b1-spread`): chat models on both
-  GPUs + embedding model spread across both GPUs (~1.2 GiB BF16 weights before
-  KV/engine overhead). Embed runs alongside chat.
+  GPUs + embedding model spread across both GPUs (~7.5 GiB BF16 weights for
+  the pair before KV/engine overhead). Embed runs alongside chat.
 - **Embed spread standalone** (`embed_spread`): embed-only mode when no chat
   is needed.
 - **Multiple llama-swap replicas** with a LoadBalancer: add replicas in

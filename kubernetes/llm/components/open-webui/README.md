@@ -126,8 +126,11 @@ the new backend is verified, regenerate (re-index) existing knowledge so every
 stored vector and query vector comes from the same engine.
 
 The 2026-12-22 migration moved `qwen3-embedding-0.6b` from llama.cpp Q8_0 GGUF
-to vLLM BF16 pooling. The public model ID stayed `qwen3-embedding-0.6b`, but
-existing vectors must be regenerated after validation.
+to vLLM BF16 pooling, and a same-day size trial moved the backend from the
+0.6B to the same-family 4B checkpoint. The public model ID stayed
+`qwen3-embedding-0.6b` (historical spelling; `RAG_EMBEDDING_MODEL` and stored
+knowledge-base settings are unaffected), but existing vectors must be
+regenerated after validation.
 
 ### Task-model offload (deferred)
 
