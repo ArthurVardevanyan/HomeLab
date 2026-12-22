@@ -6,7 +6,10 @@ Native C++20 / Level-Zero inference engine
 `gpu-1`. Since 2026-12-22 it is the primary chat backend: LiteLLM routes
 `qwen4-35b-a3b` (and `-agentic`) straight to `xe-serve-svc:8080`, bypassing
 llama-swap, which keeps the resident `embed-spread` embedding model and the
-on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles.
+on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles. xe-serve v0.18.0 has no
+`/v1/embeddings` endpoint or embedding/pooling inference path, so
+Qwen3-Embedding-0.6B remains on llama.cpp; moving it would require engine
+support, not merely a different model package.
 
 ## Table of Contents
 
@@ -16,6 +19,7 @@ on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles.
   - [Launcher sidecar — evaluated and removed](#launcher-sidecar--evaluated-and-removed-2026-12-22)
   - [Sizing](#sizing)
   - [Measured Performance (bf16/256K, 2026-12-22)](#measured-performance-bf16256k-2026-12-22)
+    - [Real LiteLLM workload](#real-litellm-workload)
   - [Tunables: xe-serve vs the retired vLLM profile](#tunables-xe-serve-vs-the-retired-vllm-profile)
     - [Context window \& KV pool: before → after](#context-window--kv-pool-before--after)
     - [How the pool is sized](#how-the-pool-is-sized)
@@ -107,6 +111,27 @@ This comparison is **not an isolated window-size A/B**: the post-rollout pod
 also has the follow-up CPU/memory limits and no launcher sidecar. The numbers
 establish current performance and successful long-context retrieval, not the
 individual cost of the wider window.
+
+### Real LiteLLM workload
+
+A separate post-rollout sample used **22 successful streaming requests** from
+real LiteLLM traffic (2026-12-22 14:57–15:00 UTC). The direct synthetic bench
+above bypassed LiteLLM and is not included. Timing metadata came from
+`LiteLLM_SpendLogs` (`startTime`, `completionStartTime`, `endTime` and token
+counts); no prompt or response content was used.
+
+| Measurement             | p10   | p50     | p90     |
+| ----------------------- | ----- | ------- | ------- |
+| Prompt tokens           | —     | 98,006  | 104,834 |
+| Backend decode tok/s    | 173.1 | 193.4   | 218.4   |
+| TTFT                    | —     | 0.134 s | 0.500 s |
+| Wall-clock output tok/s | —     | 182.5   | —       |
+
+An OpenCode session reporting **3m 2s at 191.3 tok/s** agrees with these
+per-request records. This sample therefore does not demonstrate a small-context
+regression, and it contains no streaming requests below 64K prompt tokens;
+collect more real small-prompt traffic before changing `max-seq`, KV precision
+or pod resources based on perceived dashboard throughput.
 
 ## Tunables: xe-serve vs the retired vLLM profile
 
@@ -306,10 +331,16 @@ free for llama-swap's request.
 
 ## Metrics
 
-Two Prometheus stacks scrape `/metrics` (port `metrics`, path `/metrics`):
-the OpenShift monitoring stack (ServiceMonitor) and the homelab
+Two Prometheus stacks scrape `/metrics` every **15s** (port `metrics`, path
+`/metrics`): the OpenShift monitoring stack (ServiceMonitor) and the homelab
 Prometheus + Thanos stack (static target `xe-serve-svc.llm.svc.cluster.local.:8080`
-in `kubernetes/prometheus/components/prometheus{,-nas}/config-map.yaml`).
+in `kubernetes/prometheus/components/prometheus{,-nas}/config-map.yaml`). The
+Grafana dashboard refreshes every 15s. Its 1-minute generation/prefill panels
+show aggregate wall-clock burst throughput; 5-minute panels are trends, not
+per-request speedometers. **Active Request Decode Rate (1m)** divides
+`rate(xe_serve_decode_tokens_total[1m])` by
+`rate(xe_serve_decode_seconds_total[1m])`, excluding idle wall-clock time. It
+is a decode-time-weighted per-request rate, not aggregate fleet throughput.
 `xe_serve_*` series: token counters (prompt/generation/prefill/decode/cached),
 `spec_accepted/drafted_tokens_total` (acceptance = accepted/drafted),
 `prefill/decode_seconds_total`, `num_requests_running/waiting`, scheduler

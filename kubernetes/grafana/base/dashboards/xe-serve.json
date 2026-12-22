@@ -165,7 +165,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Generation (decode) token throughput",
+      "description": "Aggregate generation token throughput over a 1-minute burst window",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -214,7 +214,7 @@
           "refId": "A"
         }
       ],
-      "title": "Decode tok/s",
+      "title": "Aggregate Decode tok/s (1m)",
       "type": "stat"
     },
     {
@@ -222,7 +222,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Prefill token throughput",
+      "description": "Aggregate prefill token throughput over a 1-minute burst window",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -271,7 +271,7 @@
           "refId": "A"
         }
       ],
-      "title": "Prefill tok/s",
+      "title": "Aggregate Prefill tok/s (1m)",
       "type": "stat"
     },
     {
@@ -899,7 +899,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Generation, live generation and decode token rates",
+      "description": "Aggregate generation, live generation and decode token rates over a 1-minute burst window",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -974,7 +974,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(xe_serve_generation_tokens_total[5m]))",
+          "expr": "sum(rate(xe_serve_generation_tokens_total[1m]))",
           "legendFormat": "generation",
           "refId": "A"
         },
@@ -983,7 +983,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(xe_serve_live_generation_tokens_total[5m]))",
+          "expr": "sum(rate(xe_serve_live_generation_tokens_total[1m]))",
           "legendFormat": "live",
           "refId": "B"
         },
@@ -992,12 +992,12 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(xe_serve_decode_tokens_total[5m]))",
+          "expr": "sum(rate(xe_serve_decode_tokens_total[1m]))",
           "legendFormat": "decode",
           "refId": "C"
         }
       ],
-      "title": "Generation vs Decode",
+      "title": "Generation vs Decode (1m)",
       "type": "timeseries"
     },
     {
@@ -1005,7 +1005,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Prefill token throughput over time",
+      "description": "Aggregate prefill token throughput over a 1-minute burst window",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1080,11 +1080,56 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(xe_serve_prefill_tokens_total[5m]))",
+          "expr": "sum(rate(xe_serve_prefill_tokens_total[1m]))",
           "refId": "A"
         }
       ],
-      "title": "Prefill Throughput",
+      "title": "Prefill Throughput (1m)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Decode tokens divided by cumulative backend decode seconds. Excludes idle wall-clock time; this is per-request decode speed, not aggregate fleet throughput.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 27
+      },
+      "id": 24,
+      "options": {
+        "legend": {
+          "calcs": ["lastNotNull"],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(xe_serve_decode_tokens_total[1m])) / clamp_min(sum(rate(xe_serve_decode_seconds_total[1m])), 0.001)",
+          "legendFormat": "active decode",
+          "refId": "A"
+        }
+      ],
+      "title": "Active Request Decode Rate (1m)",
       "type": "timeseries"
     },
     {
@@ -1959,7 +2004,7 @@
       "type": "timeseries"
     }
   ],
-  "refresh": "1m",
+  "refresh": "15s",
   "schemaVersion": 42,
   "tags": ["llm", "xe-serve", "inference"],
   "templating": {
