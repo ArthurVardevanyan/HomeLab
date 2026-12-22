@@ -96,15 +96,14 @@ spec:
             periodSeconds: 15
             timeoutSeconds: 5
             failureThreshold: 3
-          # GPU budget on gpu-1 is 8 units: llama-swap 2 + xe-serve 2
-          # (qwen4-35b-a3b chat backend, components/xe-serve/) + media-ingest
-          # 4. llama-swap keeps the two units that are left after the GPU
-          # vendor plugin hands xe-serve's two away: embed-spread preloads
-          # across both cards, 35b-gpu0/27b-gpu1 stay on demand (one card
-          # each). If the scheduler packs both llama-swap units onto one
-          # card, embed-spread still boots (layer-split over one device)
-          # but the gpu0/gpu1 profiles collide; see components/xe-serve/
-          # README.md "Rollout / rollback".
+          # GPU budget on gpu-1 is 16 units (sharedDevNum 8 per card):
+          # xe-serve 9 + llama-swap 2 + media-ingest 4 + embeddings 1
+          # (dedicated embeddings pod, components/embeddings/). llama-swap's
+          # 2 units cover the on-demand 35b-gpu0/27b-gpu1 vLLM profiles (one
+          # card each, ZE_AFFINITY_MASK); nothing is preloaded since the
+          # 2026-12-22 embeddings move-out. If the scheduler packs both
+          # llama-swap units onto one card, the gpu0/gpu1 profiles collide;
+          # see components/xe-serve/README.md "Rollout / rollback".
           resources:
             requests:
               cpu: "2"

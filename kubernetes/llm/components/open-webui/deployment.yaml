@@ -186,23 +186,24 @@ spec:
             - name: THREAD_POOL_SIZE
               value: "2000"
             # Open WebUI ships its own context compaction (auto history-summarization).
-            # Enabled here at 98304, just below the qwen4-35b-a3b context cap
-            # (131072 on xe-serve since 2026-12-22; was 229376 on the vLLM path),
-            # so the summarization sub-request still fits under the cap.
+            # Enabled here at 196608, just below the qwen4-35b-a3b context cap
+            # (229376 on xe-serve since the 2026-12-22 int8 KV rollout; was
+            # 131072 before), so the summarization sub-request still fits
+            # under the cap.
             # For chats made in the Open WebUI UI, this is the backstop. Requests
             # from OpenCode compact with their own cap and never reach this one, so
-            # Open WebUI only sees them if a UI session exceeds 98304. Threshold is
+            # Open WebUI only sees them if a UI session exceeds 196608. Threshold is
             # a soft trigger for the summarization sub-request, not a hard cap.
             # Authoritative because ENABLE_PERSISTENT_CONFIG=false.
             #
-            # CAVEAT - if history is already too large to summarise at 98304, the
+            # CAVEAT - if history is already too large to summarise at 196608, the
             # "too large to compact" error can recur. Escape hatches if needed:
             #   - Disable entirely (ENABLE_CONTEXT_COMPACTION=false) so OpenCode
             #     manages context alone like the direct llama.cpp path.
             - name: ENABLE_CONTEXT_COMPACTION
               value: "true"
             - name: CONTEXT_COMPACTION_TOKEN_THRESHOLD
-              value: "98304" # 131072 - 32768 output headroom
+              value: "196608" # 229376 - 32768 output headroom
             - name: ENABLE_API_KEYS
               value: "true"
             - name: ENABLE_USER_WEBHOOKS

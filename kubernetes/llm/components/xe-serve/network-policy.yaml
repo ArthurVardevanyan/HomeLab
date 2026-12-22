@@ -14,10 +14,10 @@ spec:
     - Ingress
   ingress:
     - from:
-        # LiteLLM is the only client: it routes qwen4-35b-a3b here (see
-        # components/litellm/litellm.yaml). The engine has no other egress
-        # needs — models load from the llm-models PVC and the kernel pack
-        # ships inside the image (deny-all policy respected).
+        # LiteLLM is the only OpenAI-API client: it routes qwen4-35b-a3b
+        # here (see components/litellm/litellm.yaml). The engine has no
+        # other egress needs — models load from the llm-models PVC and the
+        # kernel pack ships inside the image (deny-all policy respected).
         # NOTE: this is only the ingress half. litellm is itself under an
         # egress allowlist, so the matching egress rule
         # (allow-litellm-egress-to-xe-serve) lives in
@@ -28,3 +28,13 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    - from:
+        # OpenShift ingress forwards the launcher GUI (sidecar port 8090,
+        # see components/xe-serve-gateway). The UI page is unauthenticated
+        # by design; /api/* is key-guarded by the sidecar.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress
+      ports:
+        - protocol: TCP
+          port: 8090

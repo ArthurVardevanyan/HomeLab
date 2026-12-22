@@ -13,11 +13,13 @@ metadata:
 spec:
   # Primary chat backend (see kubernetes/llm/README.md "Serving architecture"
   # and components/xe-serve/README.md). Serves qwen4-35b-a3b (XeBit4 export)
-  # on both GPUs; llama-swap keeps embed-spread + the on-demand 35B/27B
-  # profiles and the GPU-unit budget is split llama-swap 2 / xe-serve 2 /
-  # media-ingest 4. Rollout note: the engine fails fast if the scheduler
-  # packs both units onto one card (weights would not fit twice); a
-  # CrashLoop after sync means unit spread, not the engine.
+  # on both GPUs. GPU-unit budget (sharedDevNum 8 => 8 units per card, 16
+  # total): xe-serve 9 / llama-swap 2 / media-ingest 4 / embeddings 1.
+  # xe-serve's 9-unit request is deliberate N+1: no single card holds 9
+  # units, so the TP=2 ranks are guaranteed to spread one per card
+  # regardless of scheduler policy. Rollout note: the engine fails fast if
+  # both units land on one card (weights would not fit twice); a CrashLoop
+  # after sync means unit spread, not the engine.
   replicas: 1
   revisionHistoryLimit: 0
   progressDeadlineSeconds: 1800
@@ -53,13 +55,18 @@ spec:
         # xe-serve: native C++20 / Level-Zero inference engine
         # (github.com/SergiioB/xe-serve). Serves the XeBit4 GPTQ-G16 export
         # of Qwen4-35B-A3B. Args follow the official 2x Arc Pro B70 recipe
-        # (TP=2, MTP-1 speculative decode, 8 serve slots, 2K prefill chunk)
-        # with --max-seq raised 8192 -> 131072: fleet qwen4 traffic is p50
-        # 48K / p90 155K tokens (README Measured Performance 2026-12-18);
-        # the 131072 window fits the KV pool at 12.7/10.6 GiB per card and
-        # passed the 80K passkey-NIAH probe in the 2026-12-22 eval window
-        # (components/xe-serve/README.md). The kernel pack ships inside the
-        # image, so no internet egress is needed under the deny-all policy.
+        # (TP=2, MTP-1 speculative decode, 8 serve slots, 2K prefill chunk).
+        # --max-seq history: 8192 -> 131072 (fleet qwen4 traffic is p50 48K /
+        # p90 155K tokens, README Measured Performance 2026-12-18; passed the
+        # 80K passkey-NIAH probe in the 2026-12-22 eval window) -> 229376
+        # with --kv-quant int8 (2026-12-22): int8 KV halves bytes/token, so
+        # the unified pool (~128K pooled tokens per rank at bf16) stretches
+        # to ~256K and covers the wider window; bf16 would VRAM-clamp at
+        # ~193K. The fail-closed head_dim=256 layout check
+        # (qwen4_model.cpp:2090) only fires for int4/manifold/k8v4 layouts -
+        # plain int8 is exempt (and Qwen4 head_dim is 256 regardless). The
+        # kernel pack ships inside the image, so no internet egress is needed
+        # under the deny-all policy.
         # renovate: datasource=docker depName=ghcr.io/sergiiob/xe-serve
         - image: ghcr.io/sergiiob/xe-serve:v0.18.0@sha256:472c2b59bafd36fada6afb4c3f674bb00265adc7031ccd06875957eba393d7a0
           imagePullPolicy: IfNotPresent
@@ -80,7 +87,9 @@ spec:
             - --mtp-k
             - "1"
             - --max-seq
-            - "131072"
+            - "229376"
+            - --kv-quant
+            - int8
             - --prefill-chunk
             - "2048"
             - --max-concurrent
@@ -134,15 +143,98 @@ spec:
               cpu: "4"
               memory: 16Gi
               ephemeral-storage: "2Gi"
-              gpu.intel.com/xe: "2"
+              # 9 = N+1 over the 8 units any single card exposes
+              # (sharedDevNum 8): forces one TP rank per card regardless
+              # of scheduler policy. Budget 9+2+4+1 = 16 = 2 cards x 8.
+              gpu.intel.com/xe: "9"
             limits:
               cpu: "12"
               memory: 64Gi
               ephemeral-storage: "4Gi"
-              gpu.intel.com/xe: "2"
+              gpu.intel.com/xe: "9"
           volumeMounts:
             - name: model-storage
               mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+        # xe-serve launcher GUI (monitor-only sidecar; same image/binary).
+        # Serves the web UI on :8090 (behind components/xe-serve-gateway)
+        # and probes the in-pod engine's /health on --serve-port 8080 to
+        # render live state. No GPU units: /api/start is inert here (a
+        # sidecar-spawned engine would fail on the port conflict and the
+        # missing allocation), so this is a read-only view. The UI page is
+        # unauthenticated; /api/* is key-guarded. parse_launcher_args has
+        # no env fallback, so the key arrives via env and $(VAR) expansion
+        # into the arg (literal key never in the spec). The secretKeyRef
+        # fails closed: if the Vault key is missing the sidecar cannot
+        # start, and with the Recreate strategy that takes the engine down
+        # too - seed homelab/llm/xe-serve-ui (property api_key) BEFORE
+        # syncing.
+        - image: ghcr.io/sergiiob/xe-serve:v0.18.0@sha256:472c2b59bafd36fada6afb4c3f674bb00265adc7031ccd06875957eba393d7a0
+          imagePullPolicy: IfNotPresent
+          name: ui
+          command:
+            - /usr/local/bin/xe-serve
+          args:
+            - launcher
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8090"
+            - --serve-port
+            - "8080"
+            - --models-dir
+            - /data/models
+            - --api-key
+            - $(XE_SERVE_UI_API_KEY)
+          env:
+            # Any scratch writes stay in the writable /tmp emptyDir.
+            - name: HOME
+              value: /tmp
+            - name: XE_SERVE_UI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: xe-serve-ui
+                  key: api_key
+          ports:
+            - containerPort: 8090
+              name: ui
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: false
+            allowPrivilegeEscalation: false
+            privileged: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /
+              port: ui
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /
+              port: ui
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          volumeMounts:
+            - name: model-storage
+              mountPath: /data
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:

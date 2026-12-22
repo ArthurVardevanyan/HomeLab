@@ -24,14 +24,14 @@ go run -C scripts/gen-resource-inclusions . kubernetes/
 Update the main ArgoCD instance in-place:
 
 ```sh
-go run -C scripts/gen-resource-inclusions . -write kubernetes/argocd/base/argocd.yaml kubernetes/ okd/ tekton/
+go run -C scripts/gen-resource-inclusions . -write kubernetes/argocd/components/argocd/argocd.yaml kubernetes/ okd/ tekton/
 ```
 
 Update the `argocd-apps` instance from the three app repos:
 
 ```sh
 go run -C scripts/gen-resource-inclusions . \
-  -write kubernetes/argocd/apps/argocd-apps.yaml \
+  -write kubernetes/argocd/components/apps/argocd-apps.yaml \
   -skip-groups tekton.dev,triggers.tekton.dev \
   ../FinanceTracker/ \
   ../Analytics-for-Spotify/ \

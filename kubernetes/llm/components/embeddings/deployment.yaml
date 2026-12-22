@@ -1,0 +1,181 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embeddings
+  namespace: llm
+  labels:
+    app: embeddings
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+    checkov.io/skip1: CKV_K8S_40=Upstream Image Runs as Root
+    checkov.io/skip2: CKV_K8S_22=Model Cache Requires Writable Root FS
+    checkov.io/skip3: CKV_K8S_23=Upstream Image Requires Root
+spec:
+  # Qwen3-Embedding-0.6B moved out of llama-swap (embed-spread profile) into
+  # its own pod on 2026-12-22; LiteLLM routes qwen3-embedding-0.6b to
+  # embeddings-svc directly. Single device now: the pod requests exactly
+  # 1 gpu.intel.com/xe unit, so the old --split-mode layer / --tensor-split
+  # 1,1 (which spanned both cards) are gone. GPU budget on gpu-1 (16 units,
+  # sharedDevNum 8 per card): xe-serve 9 + llama-swap 2 + media-ingest 4 +
+  # embeddings 1 = 16, fully allocated — new GPU workloads pend until
+  # something is scaled down (see
+  # kubernetes/intel-device-plugins/base/gpu-device-plugin.yaml).
+  replicas: 1
+  revisionHistoryLimit: 0
+  progressDeadlineSeconds: 1800
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: embeddings
+  template:
+    metadata:
+      labels:
+        app: embeddings
+    spec:
+      hostname: embeddings
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      terminationGracePeriodSeconds: 60
+      automountServiceAccountToken: false
+      serviceAccountName: embeddings
+      enableServiceLinks: false
+      dnsPolicy: ClusterFirst
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+      tolerations:
+        - key: node-role.kubernetes.io/gpu
+          operator: Exists
+          effect: NoSchedule
+      nodeSelector:
+        feature.node.kubernetes.io/custom-intel.xe.gpu: "true"
+      containers:
+        # Same image as llama-swap: ships /app/llama-server plus the hermetic
+        # /app/rt oneAPI runtime behind /app/llama-device-wrapper.sh (plain
+        # /app/llama-server binds vLLM's SYCL 9 OpenMP stack and fails — see
+        # containers/llama-swap/containerfile and the old embed-spread
+        # profile's comment block in components/llama-swap/llama-swap.yaml).
+        # renovate: datasource=docker depName=registry.arthurvardevanyan.com/homelab/llama-swap versioning=loose
+        - image: registry.arthurvardevanyan.com/homelab/llama-swap:v285-intel-b13559-511d20e9@sha256:2239b4b4713fdcef0eb4d86d2f1a799661d10ed1ff0c1719fb9a7bae09818a14
+          imagePullPolicy: IfNotPresent
+          name: embeddings
+          # Flags carried over from the old embed-spread profile, minus
+          # --split-mode layer / --tensor-split 1,1 (single device now) and
+          # ${PORT} (fixed 8080, exposed by embeddings-svc). --host 0.0.0.0
+          # instead of 127.0.0.1 so LiteLLM can reach it through the Service.
+          # --flash-attn on and --alias are additions from the cutover:
+          # flash-attn matches cmd_base_llama's proven setting on this node
+          # (the old profile left it at default); --alias pins the API model
+          # name to what LiteLLM sends (openai/qwen3-embedding-0.6b).
+          command:
+            - /app/llama-device-wrapper.sh
+          args:
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --cont-batching
+            - -m
+            - /data/models/Qwen3-Embedding-0.6B-Q8_0.gguf
+            - -ngl
+            - "99"
+            - -t
+            - "8"
+            - --threads
+            - "8"
+            - --ctx-size
+            - "81920"
+            - --cache-type-k
+            - q8_0
+            - --cache-type-v
+            - q8_0
+            - --embedding
+            - --ubatch-size
+            - "256"
+            - --jinja
+            - --poll
+            - "0"
+            - --kv-unified
+            - --parallel
+            - "20"
+            - --metrics
+            - --flash-attn
+            - "on"
+            - --alias
+            - qwen3-embedding-0.6b
+          env:
+            # ONEAPI_DEVICE_SELECTOR is intentionally NOT set: the image
+            # default (level_zero:*) resolves to whatever the device plugin
+            # makes visible, and with 1 allocated unit that is the allocated
+            # card alone (the old profile pinned level_zero:0,1 to span both
+            # cards). The two vars below were set by embed-spread and are
+            # kept as-is.
+            - name: SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS
+              value: "1"
+            - name: GGML_SYCL_ENABLE_GRAPH
+              value: "1"
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: false
+            allowPrivilegeEscalation: false
+            privileged: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 60
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # 0.6B Q8_0 weights are ~1-2 GB (VRAM + host side) and the KV pool
+          # at 81920 ctx is a few hundred MB more, so requests/limits are
+          # deliberately modest; this pod shares gpu-1 with xe-serve,
+          # llama-swap and media-ingest. -t/--threads stay at the old
+          # profile's 8: they are llama-server compute threads, and embedding
+          # batches are small enough that the 2-CPU limit is not a concern.
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+              ephemeral-storage: "1Gi"
+              gpu.intel.com/xe: "1"
+            limits:
+              cpu: "2"
+              memory: 4Gi
+              ephemeral-storage: "2Gi"
+              gpu.intel.com/xe: "1"
+          volumeMounts:
+            # Same models PVC as llama-swap/xe-serve (RWO block: single-node
+            # attach, and this pod is pinned to gpu-1 like both of them).
+            - name: model-storage
+              mountPath: /data
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim:
+            claimName: llm-models

@@ -171,11 +171,15 @@ model_list:
   #     num_retries: 2
   #     retry_after: 15
 
-  # --- Embed Spread (0.6B, both GPUs) ---
+  # --- Qwen3 Embeddings (0.6B, dedicated pod) ---
+  # Served by the standalone embeddings deployment (components/embeddings/,
+  # llama.cpp via the llama-swap image) since 2026-12-22; before that it was
+  # llama-swap's embed-spread profile. --alias on llama-server pins the
+  # backend model name to qwen3-embedding-0.6b so it matches this entry.
   - model_name: qwen3-embedding-0.6b
     litellm_params:
-      model: openai/embed-spread
-      api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
+      model: openai/qwen3-embedding-0.6b
+      api_base: http://embeddings-svc.llm.svc.cluster.local:8080/v1
       api_key: "dummy"
       input_cost_per_token: 0.000000001
       rpm: 480

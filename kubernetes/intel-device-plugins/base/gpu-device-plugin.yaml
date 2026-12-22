@@ -2,14 +2,17 @@
 # GpuDevicePlugin custom resource consumed by the Intel Device Plugins Operator.
 # Advertises each Intel Arc Pro B70 (xe KMD) as the `gpu.intel.com/xe` resource.
 #
-# sharedDevNum: 3 -> 3 virtual (shared) devices per physical GPU, gpu-1 reports
-# `gpu.intel.com/xe: 6`. preferredAllocationPolicy: balanced spreads devices
-# across physical GPUs. llama-swap requests "4" > 3 (max per card), so the
-# scheduler must draw from both cards regardless of policy -> ONEAPI
-# DEVICE_SELECTOR level_zero:0/1 always satisfiable. The remaining 2 virtual
-# devices are left for transcode pods sharing a physical GPU with an LLM
-# model. Bump sharedDevNum further (e.g. 4 -> 8 total) for more concurrent
-# transcode streams; llama-swap request stays "N+1" for guaranteed spread.
+# sharedDevNum: 8 -> 8 virtual (shared) devices per physical GPU, gpu-1 reports
+# `gpu.intel.com/xe: 16`. preferredAllocationPolicy: balanced spreads devices
+# across physical GPUs. A pod whose request exceeds the per-card max (N+1)
+# MUST draw from both cards regardless of policy -> ONEAPI DEVICE_SELECTOR
+# level_zero:0/1 always satisfiable. xe-serve requests "9" (= 8+1) for exactly
+# that guarantee (TP=2 needs one unit visible on each card; a plain "2" could
+# pack onto one card — the unit lottery). Budget: xe-serve 9 + llama-swap 2 +
+# media-ingest 4 + embeddings 1 = 16 (fully allocated; new GPU workloads pend
+# until something is scaled down). Bump sharedDevNum further for more
+# concurrent transcode streams; N+1 requesters stay "N+1" for guaranteed
+# spread.
 #
 # With the OLM-installed operator, the operator supplies the plugin/init images
 # for the DaemonSet it manages, so we do NOT pin them here.
@@ -20,7 +23,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
-  sharedDevNum: 4
+  sharedDevNum: 8
   enableMonitoring: true
   monitoringMode: single
   preferredAllocationPolicy: balanced

@@ -69,13 +69,13 @@ The local chat surface is `qwen4-35b-a3b` (vLLM FP8, TP=2 on both GPUs) plus
 the Lightspeed agentic alias; the qwen3 entries are commented out because
 requesting one makes llama-swap evict qwen4 and load the old single-GPU models.
 
-| Public alias            | Backend                           | Notes                                         |
-| ----------------------- | --------------------------------- | --------------------------------------------- |
-| `qwen4-35b-a3b`         | `openai/qwen4-35b-a3b`            | Default for Open WebUI, pr-agent and opencode |
-| `qwen4-35b-a3b-agentic` | `openai/qwen4-35b-a3b`            | Lightspeed runs; `strip_agentic_params` hook  |
-| `qwen3.8-flash-next`    | external endpoint (Vault)         | Not local llama-swap                          |
-| `qwen3-embedding-0.6b`  | `openai/embed-spread`             | RAG embeddings                                |
-| `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below      |
+| Public alias            | Backend                           | Notes                                                                                                          |
+| ----------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `qwen4-35b-a3b`         | `openai/qwen4-35b-a3b`            | Default for Open WebUI, pr-agent and opencode                                                                  |
+| `qwen4-35b-a3b-agentic` | `openai/qwen4-35b-a3b`            | Lightspeed runs; `strip_agentic_params` hook                                                                   |
+| `qwen3.8-flash-next`    | external endpoint (Vault)         | Not local llama-swap                                                                                           |
+| `qwen3-embedding-0.6b`  | `openai/qwen3-embedding-0.6b`     | RAG embeddings — dedicated embeddings pod ([components/embeddings/](../embeddings/README.md)) since 2026-12-22 |
+| `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below                                                                       |
 
 `kimi-k3.1-pro` replaced the Anthropic `claude-sonnet-5` / `claude-opus-5`
 aliases on 2026-12-21. It calls the **Cloudflare AI Gateway** named `llm`
@@ -352,7 +352,8 @@ candidate list using llama-swap's ground truth:
    gets loaded first.
 3. **One resident**: determine which model is the exclusive occupant of the
    victim GPU (if any). Only exclusive occupants can block overflow — spread
-   co-residents (e.g. `embed-spread` on both GPUs) do not evict when a sibling
+   co-residents (e.g. the former `embed-spread` on both GPUs, removed
+   2026-12-22 with the embeddings move-out) do not evict when a sibling
    model loads. If an exclusive occupant exists and is busy or recently served,
    narrow to the resident to protect the active session. If no exclusive occupant
    is present (only spread co-residents), expose both GPUs so llama-swap loads
@@ -437,8 +438,8 @@ Same-model pairs (e.g. `dual_35b`: `35b-gpu0` + `35b-gpu1` both `ready`)
 reach the two-resident path automatically. With vLLM metrics now available,
 the plugin can proactively create pairs by exposing both GPUs when the
 resident is fully loaded and the victim GPU has no exclusive occupant.
-Spread co-residents (e.g. `embed-spread`) do not block overflow since they
-share the GPU and do not evict when a sibling loads.
+Spread co-residents (e.g. the former `embed-spread`) do not block overflow
+since they share the GPU and do not evict when a sibling loads.
 
 #### KV cache efficiency
 
