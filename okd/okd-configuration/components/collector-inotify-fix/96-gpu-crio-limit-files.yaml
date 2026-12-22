@@ -1,4 +1,16 @@
 ---
+# CRI-O default ulimits for containers on the gpu pool (gpu-1).
+#
+# memlock=unlimited lets xe-serve's PLE table (19.37 GiB) take its
+# ram-pinned residency path (mlock + MADV_HUGEPAGE) instead of falling back
+# to the demand-paged mmap-fast path (-35 to -40 tok/s plus sustained major
+# page faults). Upstream's documented container invocation uses
+# `--ulimit memlock=-1:-1`; Kubernetes has no per-pod ulimit field, so the
+# limit is raised at the CRI-O level. The engine checks RLIMIT_MEMLOCK before
+# attempting mlock, so capabilities (CAP_IPC_LOCK) alone would not help;
+# mlock within the rlimit needs no capability, so restricted-v2 is unchanged.
+#
+# nofile: pre-existing setting, kept unchanged.
 apiVersion: machineconfiguration.openshift.io/v1
 kind: MachineConfig
 metadata:
@@ -18,7 +30,7 @@ spec:
     storage:
       files:
         - contents:
-            source: data:text/plain;charset=utf-8;base64,W2NyaW8ucnVudGltZV0KCmRlZmF1bHRfdWxpbWl0cz1bCgkibm9maWxlPTEwNDg1Nzc6MTA0ODU3NyIsCl0K
+            source: data:text/plain;charset=utf-8;base64,W2NyaW8ucnVudGltZV0KCmRlZmF1bHRfdWxpbWl0cz1bCgkibm9maWxlPTEwNDg1Nzc6MTA0ODU3NyIsCgkibWVtbG9jaz11bmxpbWl0ZWQ6dW5saW1pdGVkIiwKXQo=
           mode: 420
           overwrite: true
           path: /etc/crio/crio.conf.d/50-ulimits
