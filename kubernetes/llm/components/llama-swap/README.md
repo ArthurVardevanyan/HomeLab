@@ -38,6 +38,8 @@ llama-server (llama.cpp SYCL).
     - [Findings](#findings)
     - [Decision](#decision)
   - [Measured Performance (2026-12-22)](#measured-performance-2026-12-22)
+    - [Addendum (same day): cutover to xe-serve (config C)](#addendum-same-day-cutover-to-xe-serve-config-c)
+    - [GPU budget after the split](#gpu-budget-after-the-split)
   - [Memory model](#memory-model)
     - [Per-GPU VRAM (static at load)](#per-gpu-vram-static-at-load)
     - [Host RAM](#host-ram)
@@ -816,6 +818,42 @@ extra GPU units were removed from this component. The client-vs-engine
 counting caveats above apply even harder to the C numbers (the bench
 counts xe-serve's `reasoning_content` deltas but not vLLM's `reasoning`
 ones), so read the ratio as ~2.5–3.5×, not a clean 3.2×.
+
+The full tunable-by-tunable comparison of the xe-serve engine against this
+retired vLLM profile (concurrency, context window, KV pool sizing, memory
+budget policy, VRAM usage) is in [xe-serve README →
+Tunables](../xe-serve/README.md#tunables-xe-serve-vs-the-retired-vllm-profile).
+The vLLM flag writeups in this README now describe two things: the qwen4
+profile that xe-serve replaced, and the 35B/27B GPTQ profiles that remain
+on-demand here. The engines are tuned and measured independently, so the
+xe-serve knobs live only in the xe-serve README.
+
+### GPU budget after the split
+
+The node exposes a flat pool of **8 GPU units** (`gpu.intel.com/xe`): the
+device plugin advertises 4 units per card (2× Arc Pro B70). After the
+cutover the budget is **xe-serve 2 + llama-swap 2 + media-ingest 4 = 8**.
+xe-serve requests only 2 because units are scheduling tokens, not card
+locks or memory reservations — TP=2 needs at least one unit visible on each
+of two distinct cards, and 2 is the minimum viable request. Requesting 4
+would not guarantee a spread either (the plugin's `balanced` allocation
+policy is a preference, not a card-affinity guarantee), it would only
+shrink the shared pool.
+
+The practical consequence is the **kubelet unit lottery**: both of xe-serve's
+units can land on one card, and TP=2 then fails to boot. The
+delete-and-reroll runbook lives in the [xe-serve README → Rollout /
+rollback](../xe-serve/README.md#rollout--rollback).
+
+llama-swap's remaining 2 units cover `embed-spread` (embeddings layer-split
+across both cards, the only startup preload) plus the on-demand
+`35b-gpu0` / `27b-gpu1` vLLM profiles, which pin to their own card via
+`ZE_AFFINITY_MASK` and never share a card with each other. Requesting a
+model in no active set (`35b-gpu1`, `27b-gpu0`) evicts every other
+llama-swap model. If the scheduler packs both llama-swap units onto one
+card, `embed-spread` still boots (layer-split over a single device) but the
+two per-card profiles collide — the same delete-and-reroll procedure
+applies.
 
 ## Memory model
 
