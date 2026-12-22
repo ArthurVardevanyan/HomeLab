@@ -158,7 +158,16 @@ spec:
               gpu.intel.com/xe: "9"
             limits:
               cpu: "4"
-              memory: 12Gi
+              # The memory limit must exceed the mmap'd model size. xe-serve
+              # streams the ~28 GiB XeBit4 weights through the unpinned
+              # mmap-fast PLE path (mlock is unavailable under restricted-v2),
+              # and cgroup v2 charges those file pages to this container.
+              # The previous 12Gi limit forced continuous direct reclaim of
+              # the weight pages (2026-12-22: ~10M workingset_refault_file,
+              # ~2-5K major page faults/s on gpu-1 -> NodeMemoryMajorPagesFaults
+              # alert), even though the node had ~52 GiB free. 40Gi fits the
+              # model + 4 GiB prefix-cache + headroom; requests stay at 8Gi.
+              memory: 40Gi
               ephemeral-storage: "4Gi"
               gpu.intel.com/xe: "9"
           volumeMounts:
