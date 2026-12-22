@@ -444,8 +444,13 @@ data:
       #   which discovers active models on llama-swap's /running API and
       #   scrapes each dynamically-assigned serving port (supports vLLM,
       #   llama.cpp, and other backends).
+      # - xe-serve: standalone Qwen4-35B-A3B engine (XeBit4 export, TP=2
+      #   across both Arc Pro B70s). Serves xe_serve_* telemetry (request/
+      #   queue gauges, prefill/decode tok/s, MTP spec-decode counters,
+      #   queue-wait histograms, prefix-cache, KV-pool) on the same serve
+      #   port 8080.
       - job_name: 'llm'
-        scrape_interval: 30s
+        scrape_interval: 15s
         scrape_timeout: 10s
 
         static_configs:
@@ -473,6 +478,10 @@ data:
             - oikb.llm.svc.cluster.local.:8080
             labels:
               app: oikb
+          - targets:
+            - xe-serve-svc.llm.svc.cluster.local.:8080
+            labels:
+              app: xe-serve
 
         metric_relabel_configs:
         - source_labels: [ __name__ ]

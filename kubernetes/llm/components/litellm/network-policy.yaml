@@ -161,6 +161,33 @@ spec:
         - protocol: TCP
           port: 5432
 ---
+# Egress to the xe-serve engine (qwen4-35b-a3b chat backend since the
+# 2026-12-22 cutover). The paired ingress rule lives in
+# ../xe-serve/network-policy.yaml; under deny-all both halves are
+# required or litellm's SYNs are silently dropped at the source.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-litellm-egress-to-xe-serve
+  namespace: llm
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app: litellm
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: xe-serve
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

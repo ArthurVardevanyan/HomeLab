@@ -85,18 +85,19 @@ model_list:
   #     allowed_openai_params: ["chat_template_kwargs"]
 
   # --- Qwen 4 35B-A3B for OpenShift Lightspeed agentic runs ---
-  # Same backend as qwen4-35b-a3b. The "-agentic" suffix makes
+  # Same backend as qwen4-35b-a3b (xe-serve since 2026-12-22, see
+  # components/xe-serve/). The "-agentic" suffix makes
   # strip_agentic_params.py drop response_format and tools[].function.strict,
-  # which otherwise stop vLLM from emitting tool calls (vllm#39929, vllm#55152).
+  # which stop strict-mode emitters from breaking tool-call emission.
   - model_name: qwen4-35b-a3b-agentic
     model_info:
       disable_background_health_check: true
     litellm_params:
       model: openai/qwen4-35b-a3b
-      api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
+      api_base: http://xe-serve-svc.llm.svc.cluster.local:8080/v1
       api_key: "dummy"
-      input_cost_per_token: 0.000000013
-      output_cost_per_token: 0.000000013
+      input_cost_per_token: 0.000000007
+      output_cost_per_token: 0.000000065
       timeout: 900
       num_retries: 2
       retry_after: 15
@@ -105,21 +106,28 @@ model_list:
       # enable_thinking or reasoning_effort itself.
       allowed_openai_params: ["chat_template_kwargs"]
 
-  # --- Public Model Alias 5: Qwen 4 35B-A3B (MoE, FP8, TP=2, both GPUs) ---
-  # Default model for Open WebUI, pr-agent and opencode.
+  # --- Public Model Alias 5: Qwen 4 35B-A3B (MoE, XeBit4 GPTQ-G16, TP=2) ---
+  # Default model for Open WebUI, pr-agent and opencode. Served by xe-serve
+  # (components/xe-serve/, native Level-Zero engine on the XeBit4 export)
+  # since 2026-12-22; before that it was llama-swap's vLLM FP8 profile.
   - model_name: qwen4-35b-a3b
     model_info:
       disable_background_health_check: true
     litellm_params:
       model: openai/qwen4-35b-a3b
-      api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
+      api_base: http://xe-serve-svc.llm.svc.cluster.local:8080/v1
       api_key: "dummy"
-      input_cost_per_token: 0.000000013
-      output_cost_per_token: 0.000000013
+      # 2026-12-22 split rates: input = prefill (~4K tok/s on xe-serve),
+      # output = decode (~450 tok/s aggregate); derived in this component's
+      # README "Pricing model". Replaces the flat $0.013/M, which was prefill
+      # cost in disguise: fleet traffic is ~99% input tokens.
+      input_cost_per_token: 0.000000007
+      output_cost_per_token: 0.000000065
       timeout: 900
       num_retries: 2
       retry_after: 15
-      # Pass client-sent chat_template_kwargs (enable_thinking toggle) through to vLLM as-is.
+      # Pass client-sent chat_template_kwargs (enable_thinking toggle) through as-is;
+      # xe-serve parses enable_thinking / reasoning_effort natively (also nested).
       allowed_openai_params: ["chat_template_kwargs"]
 
   # --- Public Model Alias 4: Qwen 27B
@@ -164,6 +172,8 @@ model_list:
   #     retry_after: 15
 
   # --- Embed Spread (0.6B, both GPUs) ---
+  # Back in llama-swap (embed-spread, preloaded) as of 2026-12-22: the
+  # standalone components/embeddings/ pod was dropped from the cutover PR.
   - model_name: qwen3-embedding-0.6b
     litellm_params:
       model: openai/embed-spread

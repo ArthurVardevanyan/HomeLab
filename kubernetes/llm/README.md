@@ -23,7 +23,7 @@ For GPU provisioning, see [intel-device-plugins](../intel-device-plugins/README.
     - [Example PromQL queries](#example-promql-queries)
     - [Grafana dashboard](#grafana-dashboard)
   - [Performance: backend history and current state](#performance-backend-history-and-current-state)
-    - [Current: vLLM XPU + MTP3 (2026-09-10)](#current-vllm-xpu--mtp3-2026-09-10)
+    - [Current: xe-serve XeBit4 (qwen4) + vLLM XPU MTP3 (35B/27B) (2026-12-22)](#current-xe-serve-xebit4-qwen4--vllm-xpu-mtp3-35b27b-2026-12-22)
     - [Backend history](#backend-history)
     - [Historical: Vulkan-era CPU-dispatch-bound analysis](#historical-vulkan-era-cpu-dispatch-bound-analysis)
   - [Scaling](#scaling)
@@ -34,17 +34,18 @@ For GPU provisioning, see [intel-device-plugins](../intel-device-plugins/README.
 
 ## Component READMEs
 
-| Component                                     | Description                                                                |
-| --------------------------------------------- | -------------------------------------------------------------------------- |
-| [llama-swap](components/llama-swap/README.md) | LLM orchestrator: model matrix, B70 tuning, SYCL, metrics-exporter sidecar |
-| [LiteLLM](components/litellm/README.md)       | API gateway & GPU-aware routing plugin                                     |
-| [Open WebUI](components/open-webui/README.md) | Chat front-end: OIDC, RAG, embeddings, storage                             |
+| Component                                     | Description                                                                   |
+| --------------------------------------------- | ----------------------------------------------------------------------------- |
+| [llama-swap](components/llama-swap/README.md) | LLM orchestrator: model matrix, B70 tuning, SYCL, metrics-exporter sidecar    |
+| [xe-serve](components/xe-serve/README.md)     | Standalone Level-Zero engine serving qwen4-35b-a3b (XeBit4), since 2026-12-22 |
+| [LiteLLM](components/litellm/README.md)       | API gateway & GPU-aware routing plugin                                        |
+| [Open WebUI](components/open-webui/README.md) | Chat front-end: OIDC, RAG, embeddings, storage                                |
 
 ## Backends / Overlays
 
-| Overlay        | Backend                                                             | Hardware               | Notes                                          |
-| -------------- | ------------------------------------------------------------------- | ---------------------- | ---------------------------------------------- |
-| `overlays/okd` | **llama-swap** (vLLM XPU chat + llama.cpp SYCL embeddings, default) | Intel Arc Pro B70 (2×) | One model per GPU, data-parallel + spread sets |
+| Overlay        | Backend                                                                                                 | Hardware               | Notes                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `overlays/okd` | **xe-serve** (qwen4-35b-a3b chat) + **llama-swap** (resident embed-spread + on-demand vLLM XPU 35B/27B) | Intel Arc Pro B70 (2×) | GPU-unit split (16 total): xe-serve 9, llama-swap 2, media-ingest 2 — see [GPU budget after the split](components/llama-swap/README.md#gpu-budget-after-the-split) |
 
 ## GPU Monitoring
 
@@ -230,7 +231,8 @@ Verify from inside the pod:
 
 ```bash
 export KUBECONFIG=$HOME/.kube/okd
-# llama.cpp metrics (embed-spread)
+# llama.cpp metrics (embed-spread — llama-server native /metrics on :8080,
+# scraped via the metrics-exporter sidecar on :9100)
 oc -n llm exec deploy/llama-swap -c metrics-exporter -- curl -sS localhost:9100/metrics | grep '^llamacpp:' | head -5
 # vLLM metrics (chat models)
 oc -n llm exec deploy/llama-swap -c metrics-exporter -- curl -sS localhost:9100/metrics | grep '^vllm:' | head -5
@@ -294,32 +296,46 @@ llamacpp:requests_deferred{model=~"$model"}
 `kubernetes/grafana/base/dashboards/llama-swap.json` contains both the
 host-level llama-swap panels (Memory/CPU/Network, from the proxy metrics
 above), the per-model `llamacpp:*` panels (Overview/Performance/Concurrency/
-Efficiency/Diagnostics rows, re-scoped to `{model="embed-spread"}`), and the
-per-model `vllm:*` panels (new "vLLM Chat Models" and "Speculative Decoding
-(MTP)" rows), templated on a `$model` variable
+Efficiency/Diagnostics rows, scoped to `{model="embed-spread"}` — the
+resident embedding model, back in llama-swap as of 2026-12-22 after its
+brief move to a dedicated pod), and the per-model `vllm:*`
+panels (new "vLLM Chat Models" and "Speculative Decoding (MTP)" rows),
+templated on a `$model` variable
 (`label_values(exporter_model_last_success_timestamp_seconds, model)`,
-multi-select, default `All`).
+multi-select, default `All`). xe-serve telemetry has its own dashboard
+(`kubernetes/grafana/base/dashboards/xe-serve.json`), scraped both by the
+OpenShift monitoring stack (ServiceMonitor) and the homelab Prometheus +
+Thanos stack (static `llm` scrape job).
 
 ## Performance: backend history and current state
 
-### Current: vLLM XPU + MTP3 (2026-09-10)
+### Current: xe-serve XeBit4 (qwen4) + vLLM XPU MTP3 (35B/27B) (2026-12-22)
 
-Chat models run on vLLM XPU with MTP (Multi-Token Prediction) speculative
-decoding. The **default model is now Qwen4-35B-A3B** (FP8, TP=2 on both GPUs)
-with **vLLM --max-model-len 229376 (224K)**.
-The 35B-A3B MoE runs at ~55–72 tok/s, the 27B at ~40–44 tok/s. Qwen4 has not
-been benchmarked on XPU yet.
+Since 2026-12-22 the default chat model **qwen4-35b-a3b runs on xe-serve**
+(native Level-Zero engine, XeBit4 GPTQ-G16 export, TP=2 — see
+[components/xe-serve](components/xe-serve/README.md)), routed straight from
+LiteLLM; llama-swap keeps the on-demand 35B/27B vLLM profiles and the
+resident `embed-spread` embedding model (a dedicated llama.cpp pod was
+tried on 2026-12-22 and dropped from the cutover PR). On the identical
+fixed-flag bench the swap measured ~3× decode and ~1.7× prefill against the
+previous FP8+vLLM path with true sub-second TTFT and MTP-1 acceptance 86%
+(full A/B/C data: llama-swap README "Measured Performance (2026-12-22)" and
+`notes/xe-serve-eval.md`). The bench ran at the then-current 131072 window;
+a same-day int8 KV rollout widened it to 229376, then the bf16/256K rollout
+set the current `--max-seq 262144`. Its post-rollout c1/c4/c8 sweep measured
+176.85 / 386.13 / 477.54 tok/s with zero failures, and an independent
+83,788-token NIAH probe passed (see
+[xe-serve Measured Performance](components/xe-serve/README.md#measured-performance-bf16256k-2026-12-22)).
 
-| Model         | Backend       | Context | Decode       |
-| ------------- | ------------- | ------- | ------------ |
-| qwen4-35b-a3b | vLLM FP8 TP=2 | 224K    | not measured |
-| 35b-gpu0      | vLLM GPTQ     | 256K    | ~55–72 tok/s |
-| 27b-gpu1      | vLLM GPTQ     | 168K    | ~40–44 tok/s |
+| Model         | Backend              | Context | Decode (bench c1/c4/c8, 2026-12-22)      |
+| ------------- | -------------------- | ------- | ---------------------------------------- |
+| qwen4-35b-a3b | xe-serve XeBit4 TP=2 | 256K    | 176.85 / 386.13 / 477.54 tok/s aggregate |
+| 35b-gpu0      | vLLM GPTQ            | 256K    | ~55–72 tok/s                             |
+| 27b-gpu1      | vLLM GPTQ            | 168K    | ~40–44 tok/s                             |
 
-**Qwen4 thinking modes.** Qwen4 has no Jinja chat template; vLLM's `qwen4`
-renderer calls the checkpoint's native encoder. Thinking is on by default
-(`reasoning_effort: high`, `preserve_thinking: true`). Clients steer it with
-`chat_template_kwargs`:
+**Qwen4 thinking modes.** xe-serve parses `reasoning_effort` and
+`enable_thinking` natively, including nested `chat_template_kwargs`
+(the same knobs vLLM's `qwen4` renderer took):
 
 | Setting                                             | Effect                        |
 | --------------------------------------------------- | ----------------------------- |
@@ -341,13 +357,18 @@ for the full session-level breakdown, MTP acceptance-rate analysis, and
 known gaps (position-4 acceptance tuning, long-running decay test,
 concurrency, etc.).
 
-> **Context limits.** `--max-model-len 229376` is the vLLM hard cap, chosen so
-> the KV pool (462,253 tokens measured at 3.4 GiB/GPU) backs it with 2.02x
-> full-context concurrency. OpenCode's context cap is 229376 (input 196608 +
-> output 32768), and Open WebUI's compaction threshold sits at 196608 so its
-> summarization sub-request still fits under the cap. See
+> **Context limits.** xe-serve's `--max-seq 262144` (256K) is the hard cap for
+> qwen4-35b-a3b since the 2026-12-22 bf16/256K rollout (was 131072 at cutover,
+> 229376 in a brief int8 KV detour, 229376 on the retired vLLM). Prompts over
+> 262144 tokens are rejected by the engine; fleet prompt sizes are p50 48K /
+> p90 155K, so long-tail sessions are compacted below the cap — Open WebUI's
+> compaction threshold moved to 229376 in this PR, and OpenCode's per-model
+> limits (context 262144 / input 229376 / output 32768) are set in
+> `machineConfigs/desktop/home/arthur/.config/opencode/opencode.json`. The
+> 8 slots are overprovisioned: ~6 concurrent full-length sessions fit the KV
+> pool, and deeper bursts queue gracefully. See
 > [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
-> for the full config.
+> for the old vLLM-era config.
 >
 > **Sleep mode disabled.** With the matrix commented out, all models remain
 > resident 24/7. The `--enable-sleep-mode`, `cmdStop`, and `unloadTimeout`
@@ -362,7 +383,8 @@ concurrency, etc.).
 | Aug 12–14, 2026        | llama.cpp Vulkan     | f16 KV, dual GPU, ngram-simple | decode p50 20.6, p95 45.0, p99 70.2, max 76.7 t/s (n=847)                                                |
 | Aug 14, 2026           | + `--load-mode none` |                                | working set 32 GiB → 4.7 GiB; cold load 82.3 s (still in effect on the embed model via `cmd_base_llama`) |
 | Aug 18, 2026           | llama.cpp SYCL       | f16 KV, dual GPU               | 35B 1087–1230 t/s, 27B 862–1052 t/s (llama-swap Activity "Gen Speed" column)                             |
-| Sep 10, 2026 (current) | vLLM XPU + MTP3      | GPTQ-Int4, fp8 KV cache        | 27B ~40–44 tok/s, 35B ~55–72 tok/s (vLLM engine 10s-window log means)                                    |
+| Sep 10, 2026           | vLLM XPU + MTP3      | GPTQ-Int4, fp8 KV cache        | 27B ~40–44 tok/s, 35B ~55–72 tok/s (vLLM engine 10s-window log means)                                    |
+| Dec 22, 2026 (current) | + xe-serve for qwen4 | XeBit4 GPTQ-G16, bf16 KV 131K  | qwen4 bench c1/c4/c8 = 225/421/553 tok/s, prefill ~4.0K tok/s, TTFT <1 s, MTP-1 acceptance 86%           |
 
 > **Open question — SYCL vs vLLM measurement gap:** the Aug 18 llama.cpp SYCL
 > figures (862–1230 t/s) come from llama-swap's Activity page "Gen Speed"

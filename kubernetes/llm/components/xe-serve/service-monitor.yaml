@@ -1,0 +1,35 @@
+---
+# xe-serve Prometheus metrics scraping (xe_serve_* engine telemetry:
+# token/spec-decode counters, prefill/decode seconds, queue-wait
+# histograms, prefix cache, kv-pool exhaustion).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: xe-serve
+  namespace: llm
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+  labels:
+    app.kubernetes.io/name: xe-serve
+spec:
+  selector:
+    matchLabels:
+      app: xe-serve
+  endpoints:
+    - port: metrics
+      path: /metrics
+      # Four samples per 1m burst panel; matches the global Prometheus default.
+      interval: 15s
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: "go_(.+)"
+          action: drop
+        - sourceLabels: [__name__]
+          regex: "process_(.+)"
+          action: drop
+        # Single-replica Deployment; pod/instance churn on restart would
+        # fragment each series into a new Grafana lineage (same rationale
+        # as llama-swap/service-monitor.yaml). job/namespace/service stay
+        # as the stable identity.
+        - regex: "pod|instance"
+          action: labeldrop

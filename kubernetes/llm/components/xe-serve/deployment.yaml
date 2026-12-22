@@ -1,0 +1,174 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: xe-serve
+  namespace: llm
+  labels:
+    app: xe-serve
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+    checkov.io/skip1: CKV_K8S_40=Upstream Image Runs as Root
+    checkov.io/skip2: CKV_K8S_22=Engine Writes Runtime Files Under Root FS
+spec:
+  # Primary chat backend (see kubernetes/llm/README.md "Serving architecture"
+  # and components/xe-serve/README.md). Serves qwen4-35b-a3b (XeBit4 export)
+  # on both GPUs. GPU-unit budget (sharedDevNum 8 => 8 units per card, 16
+  # total): xe-serve 9 / llama-swap 2 / media-ingest 2 = 13 of 16 (3 free).
+  # xe-serve's 9-unit request is
+  # deliberate N+1: no single card holds 9 units, so the TP=2 ranks are
+  # guaranteed to spread one per card regardless of scheduler policy (the
+  # old 2-unit request was the "unit lottery" — see components/xe-serve/
+  # README.md "Rollout / rollback").
+  replicas: 1
+  revisionHistoryLimit: 0
+  progressDeadlineSeconds: 1800
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: xe-serve
+  template:
+    metadata:
+      labels:
+        app: xe-serve
+    spec:
+      hostname: xe-serve
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      terminationGracePeriodSeconds: 60
+      automountServiceAccountToken: false
+      serviceAccountName: xe-serve
+      enableServiceLinks: false
+      dnsPolicy: ClusterFirst
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+      tolerations:
+        - key: node-role.kubernetes.io/gpu
+          operator: Exists
+          effect: NoSchedule
+      nodeSelector:
+        feature.node.kubernetes.io/custom-intel.xe.gpu: "true"
+      containers:
+        # xe-serve: native C++20 / Level-Zero inference engine
+        # (github.com/SergiioB/xe-serve). Serves the XeBit4 GPTQ-G16 export
+        # of Qwen4-35B-A3B. Args follow the official 2x Arc Pro B70 recipe
+        # (TP=2, MTP-1 speculative decode, 8 serve slots, 2K prefill chunk).
+        # --max-seq history: 8192 -> 131072 -> 229376 (int8 KV, 2026-12-22)
+        # -> 262144 (256K, bf16 KV). 262144 matches the published Qwen4
+        # max-model-len and the xe-serve launcher default for cards with
+        # >=28 GiB VRAM; fleet qwen4 traffic is p50 48K / p90 155K.
+        # Capacity model (source-verified, src/qwen4_kv_layout.hpp): the
+        # per-session ceiling is max-seq; the aggregate KV pool is sized to
+        # eight slots at this depth but only ~6 full 256K sessions fit
+        # rank 0 (~19.03 of ~19.19 GiB; rank 0 also holds the MTP cache and
+        # binds the group), so 8 slots are intentionally OVERPROVISIONED -
+        # ordinary mixed-depth traffic uses all 8, and a burst of seven or
+        # eight near-full sessions is absorbed by KV-admission queueing and,
+        # if needed, decoder parking (both are graceful; no hard reject).
+        # /health's kv_pool_capacity_tokens is the LARGEST SINGLE FRESH
+        # REQUEST (clamped to max-seq = 262144), not the aggregate pool.
+        # bf16 is the highest-fidelity KV layout (int8 halves bytes/token
+        # but quantizes K/V; this fleet prefers quality at this window). The
+        # fail-closed head_dim=256 layout check (qwen4_model.cpp:2090) only
+        # fires for int4/manifold/k8v4 - bf16/int8 are exempt (and Qwen4
+        # head_dim is 256 regardless). The kernel pack ships inside the
+        # image, so no internet egress is needed under the deny-all policy.
+        # renovate: datasource=docker depName=ghcr.io/sergiiob/xe-serve
+        - image: ghcr.io/sergiiob/xe-serve:v0.18.0@sha256:472c2b59bafd36fada6afb4c3f674bb00265adc7031ccd06875957eba393d7a0
+          imagePullPolicy: IfNotPresent
+          name: xe-serve
+          command:
+            - /usr/local/bin/xe-serve
+          args:
+            - serve
+            - --model
+            - /data/models/Qwen4-35B-A3B-XeBit4
+            - --serve
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --tp
+            - "2"
+            - --mtp-k
+            - "1"
+            - --max-seq
+            - "262144"
+            - --kv-quant
+            - bf16
+            - --prefill-chunk
+            - "2048"
+            - --max-concurrent
+            - "8"
+            - --served-model-name
+            - qwen4-35b-a3b
+            - --no-update-check
+          env:
+            # The container runs as an arbitrary UID (restricted-v2); keep
+            # any runtime scratch writes in the writable /tmp emptyDir.
+            - name: HOME
+              value: /tmp
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: false
+            allowPrivilegeEscalation: false
+            privileged: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 90
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 500m
+              memory: 8Gi
+              ephemeral-storage: "2Gi"
+              # 9 = N+1 over the 8 units any single card exposes
+              # (sharedDevNum 8): forces one TP rank per card regardless
+              # of scheduler policy. Budget 9+2+4+1 = 16 = 2 cards x 8.
+              gpu.intel.com/xe: "9"
+            limits:
+              cpu: "4"
+              memory: 12Gi
+              ephemeral-storage: "4Gi"
+              gpu.intel.com/xe: "9"
+          volumeMounts:
+            - name: model-storage
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim:
+            claimName: llm-models
+        - name: tmp
+          emptyDir: {}

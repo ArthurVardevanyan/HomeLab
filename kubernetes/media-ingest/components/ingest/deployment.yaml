@@ -59,12 +59,20 @@ spec:
             requests:
               cpu: "500m"
               memory: "1Gi"
-              gpu.intel.com/xe: "4"
+              # 2 units (was 4): device discovery below is /dev/dri/renderD*
+              # enumeration, so what matters for capacity is that one unit
+              # lands on EACH card (both render nodes visible), not the unit
+              # count — units are time-slicing tokens, not pipelines.
+              # Best-effort spread (balanced policy splits a 2-unit request
+              # only while per-card availability is exactly even; packed =
+              # single render node, degrades gracefully). Budget: xe-serve 9
+              # + llama-swap 2 + media-ingest 2 = 13 of 16.
+              gpu.intel.com/xe: "2"
             limits:
               cpu: "2"
               memory: "6Gi"
               ephemeral-storage: 200Gi
-              gpu.intel.com/xe: "4"
+              gpu.intel.com/xe: "2"
           envFrom:
             - configMapRef:
                 name: ingest

@@ -1,0 +1,36 @@
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: xe-serve
+  namespace: llm
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  labels:
+    app.kubernetes.io/name: xe-serve
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: xe-serve
+  updatePolicy:
+    # Recommender-only: the xe-serve pod is young (requests 500m cpu / 8Gi
+    # are first-guess values; observed peak over the last hour ~0.87 cpu /
+    # 5.99Gi RAM), and VPA-driven pod recreation would re-roll the GPU-unit
+    # placement of the TP=2 workload, so we only collect recommendations and
+    # right-size manually.
+    updateMode: "Off"
+  resourcePolicy:
+    containerPolicies:
+      - containerName: xe-serve
+        minAllowed:
+          cpu: 500m
+          memory: 6Gi
+        maxAllowed:
+          cpu: "4"
+          memory: 12Gi
+        controlledResources:
+          - cpu
+          - memory
+        controlledValues: RequestsOnly

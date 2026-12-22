@@ -12,7 +12,12 @@ metadata:
     checkov.io/skip2: CKV_K8S_22=Model Cache Requires Writable Root FS
     checkov.io/skip3: CKV_K8S_23=Upstream Image Requires Root
 spec:
-  # replicas: 1
+  # Resident embed-spread host (Qwen3-Embedding-0.6B, preloaded); the
+  # 35b-gpu0 / 27b-gpu1 vLLM profiles stay on demand. Briefly scaled to 0
+  # on 2026-12-22 when embeddings moved to a dedicated pod — that pod was
+  # dropped from the cutover PR and embed-spread lives here again (see
+  # hooks.on_startup.preload in the configmap).
+  replicas: 1
   revisionHistoryLimit: 0
   progressDeadlineSeconds: 1800
   strategy:
@@ -96,17 +101,25 @@ spec:
             periodSeconds: 15
             timeoutSeconds: 5
             failureThreshold: 3
+          # GPU budget on gpu-1 is 16 units (sharedDevNum 8 per card).
+          # Steady state today: xe-serve 9 + llama-swap 2 + media-ingest 2
+          # = 13. The 2 units below cover the preloaded embed-spread
+          # (layer-split, one unit per card) and the on-demand
+          # 35b-gpu0/27b-gpu1 vLLM profiles (ZE_AFFINITY_MASK pins each to
+          # its own card). Packed onto one card the gpu0/gpu1 profiles
+          # collide — see components/xe-serve/README.md "Rollout /
+          # rollback".
           resources:
             requests:
-              cpu: "2"
-              memory: 12Gi
+              cpu: 500m
+              memory: 8Gi
               ephemeral-storage: "1Gi"
-              gpu.intel.com/xe: "4"
+              gpu.intel.com/xe: "2"
             limits:
-              cpu: "6"
-              memory: 64Gi
+              cpu: "4"
+              memory: 12Gi
               ephemeral-storage: "2Gi"
-              gpu.intel.com/xe: "4"
+              gpu.intel.com/xe: "2"
           volumeMounts:
             - name: config
               mountPath: /etc/llama-swap

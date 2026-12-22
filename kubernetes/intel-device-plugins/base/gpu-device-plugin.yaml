@@ -2,14 +2,22 @@
 # GpuDevicePlugin custom resource consumed by the Intel Device Plugins Operator.
 # Advertises each Intel Arc Pro B70 (xe KMD) as the `gpu.intel.com/xe` resource.
 #
-# sharedDevNum: 3 -> 3 virtual (shared) devices per physical GPU, gpu-1 reports
-# `gpu.intel.com/xe: 6`. preferredAllocationPolicy: balanced spreads devices
-# across physical GPUs. llama-swap requests "4" > 3 (max per card), so the
-# scheduler must draw from both cards regardless of policy -> ONEAPI
-# DEVICE_SELECTOR level_zero:0/1 always satisfiable. The remaining 2 virtual
-# devices are left for transcode pods sharing a physical GPU with an LLM
-# model. Bump sharedDevNum further (e.g. 4 -> 8 total) for more concurrent
-# transcode streams; llama-swap request stays "N+1" for guaranteed spread.
+# sharedDevNum: 8 -> 8 virtual (shared) devices per physical GPU, gpu-1 reports
+# `gpu.intel.com/xe: 16`. preferredAllocationPolicy: balanced is a pool
+# equalizer, NOT a spread guarantee: the plugin hands out units from the
+# fullest (most-available) card, so a K-unit request splits across cards
+# only while per-card availability is exactly even, and kubelet silently
+# falls back to arbitrary selection if the preferred devices are taken in
+# the allocate race (GetPreferredAllocation is advisory only). The one hard
+# guarantee is N+1: a request above the per-card unit count MUST draw from
+# both cards regardless of policy — xe-serve requests "9" (= 8+1) for
+# exactly that (TP=2 needs one unit visible on each card; a plain "2" could
+# pack onto one card — the unit lottery). Steady-state budget: xe-serve 9 +
+# llama-swap 2 + media-ingest 2 = 13 of 16; the 2-unit consumers (llama-
+# swap's embed-spread, media-ingest) want both cards merely visible
+# (render-node / level_zero enumeration) and degrade to single-card if
+# packed, so balanced suffices.
+# Bump sharedDevNum for more concurrent sharers; N+1 requesters stay "N+1".
 #
 # With the OLM-installed operator, the operator supplies the plugin/init images
 # for the DaemonSet it manages, so we do NOT pin them here.
@@ -20,7 +28,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
-  sharedDevNum: 4
+  sharedDevNum: 8
   enableMonitoring: true
   monitoringMode: single
   preferredAllocationPolicy: balanced
