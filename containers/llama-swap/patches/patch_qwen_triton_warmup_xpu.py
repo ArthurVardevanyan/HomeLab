@@ -11,14 +11,12 @@ On XPU this is a no-op, so the warmup call site never waits for the
 dummy-input Triton kernels it just launched -- a strict correctness bug
 (the guard should match CUDA behavior on every accelerator backend), found
 while diagnosing a 35B MoE (Qwen3.6-35B-A3B, qwen3_5_moe_text) boot hang on
-Intel Arc Pro B70 XPU. That hang was ultimately root-caused to
---enable-sleep-mode's XpuMemAllocator exhausting Level Zero physical-memory
-handles on this MoE's ~123k expert tensors (error 40,
-UR_RESULT_ERROR_OUT_OF_RESOURCES) -- see the 35B sleep-mode section of
-kubernetes/llm/components/llama-swap/README.md -- and is unrelated to this
-fix. This sync fix is kept on its own merits: it is a real bug independent
-of that investigation, costs nothing, and is a strict correctness
-improvement (matches CUDA behavior on XPU).
+Intel Arc Pro B70 XPU. That hang was ultimately root-caused to a PyTorch
+allocator misconfiguration (image-wide expandable_segments:False plus a
+per-model max_split_size_mb cap fragmenting weight allocations), unrelated
+to this fix. This sync fix is kept on its own merits: it is a real bug
+independent of that investigation, costs nothing, and is a strict
+correctness improvement (matches CUDA behavior on XPU).
 
 Idempotent (QWEN_TRITON_WARMUP_XPU marker).
 """

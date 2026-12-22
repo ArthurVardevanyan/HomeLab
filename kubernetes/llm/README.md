@@ -239,9 +239,8 @@ oc -n llm exec deploy/llama-swap -c metrics-exporter -- curl -sS localhost:9100/
 ```
 
 > **Known limitation: transient scrape gaps under heavy load.** llama-server's
-> `/metrics` endpoint shares the same small HTTP thread pool
-> (`--threads-http 4`, set via `cmd_base_llama` in `llama-swap.yaml`) as
-> the rest of its API. Observed directly: a 125K-token prompt on `35b-gpu0`
+> `/metrics` endpoint shares the same HTTP thread pool as the rest of its
+> API. Observed directly: a 125K-token prompt on `35b-gpu0`
 > blocked its `/metrics` endpoint for several minutes (`context deadline
 exceeded` in the exporter logs) while the manual `curl` against the same
 > endpoint succeeded instantly once the request finished — i.e. this is
@@ -370,21 +369,22 @@ concurrency, etc.).
 > [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
 > for the old vLLM-era config.
 >
-> **Sleep mode disabled.** With the matrix commented out, all models remain
-> resident 24/7. The `--enable-sleep-mode`, `cmdStop`, and `unloadTimeout`
-> settings on 27B models have been disabled. See
+> **Model lifecycle.** vLLM models run as direct llama-swap child processes
+> (no wrapper, no sleep mode): an eviction stops the process and the next
+> request cold-starts it. `embed-spread` is preloaded and stays resident;
+> `35b-gpu0` / `27b-gpu1` load on demand and stay resident (`ttl: 0`). See
 > [Scaling](components/llama-swap/README.md#scaling) for the current operating
 > mode.
 
 ### Backend history
 
-| Era                    | Backend              | Config                         | Key numbers                                                                                              |
-| ---------------------- | -------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| Aug 12–14, 2026        | llama.cpp Vulkan     | f16 KV, dual GPU, ngram-simple | decode p50 20.6, p95 45.0, p99 70.2, max 76.7 t/s (n=847)                                                |
-| Aug 14, 2026           | + `--load-mode none` |                                | working set 32 GiB → 4.7 GiB; cold load 82.3 s (still in effect on the embed model via `cmd_base_llama`) |
-| Aug 18, 2026           | llama.cpp SYCL       | f16 KV, dual GPU               | 35B 1087–1230 t/s, 27B 862–1052 t/s (llama-swap Activity "Gen Speed" column)                             |
-| Sep 10, 2026           | vLLM XPU + MTP3      | GPTQ-Int4, fp8 KV cache        | 27B ~40–44 tok/s, 35B ~55–72 tok/s (vLLM engine 10s-window log means)                                    |
-| Dec 22, 2026 (current) | + xe-serve for qwen4 | XeBit4 GPTQ-G16, bf16 KV 131K  | qwen4 bench c1/c4/c8 = 225/421/553 tok/s, prefill ~4.0K tok/s, TTFT <1 s, MTP-1 acceptance 86%           |
+| Era                    | Backend              | Config                         | Key numbers                                                                                    |
+| ---------------------- | -------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Aug 12–14, 2026        | llama.cpp Vulkan     | f16 KV, dual GPU, ngram-simple | decode p50 20.6, p95 45.0, p99 70.2, max 76.7 t/s (n=847)                                      |
+| Aug 14, 2026           | + `--load-mode none` |                                | working set 32 GiB → 4.7 GiB; cold load 82.3 s                                                 |
+| Aug 18, 2026           | llama.cpp SYCL       | f16 KV, dual GPU               | 35B 1087–1230 t/s, 27B 862–1052 t/s (llama-swap Activity "Gen Speed" column)                   |
+| Sep 10, 2026           | vLLM XPU + MTP3      | GPTQ-Int4, fp8 KV cache        | 27B ~40–44 tok/s, 35B ~55–72 tok/s (vLLM engine 10s-window log means)                          |
+| Dec 22, 2026 (current) | + xe-serve for qwen4 | XeBit4 GPTQ-G16, bf16 KV 131K  | qwen4 bench c1/c4/c8 = 225/421/553 tok/s, prefill ~4.0K tok/s, TTFT <1 s, MTP-1 acceptance 86% |
 
 > **Open question — SYCL vs vLLM measurement gap:** the Aug 18 llama.cpp SYCL
 > figures (862–1230 t/s) come from llama-swap's Activity page "Gen Speed"
@@ -406,8 +406,8 @@ and (opportunistically) Tekton CI builds, inside a 5-CPU pod quota.
 Mitigations applied 2026-08-14 (`--spec-type ngram-simple`, `--poll 0`,
 thread tuning, a `1`-core CPU request/VPA floor) are captured in the
 llama-swap README's [vLLM XPU Tuning Rationale](components/llama-swap/README.md#vllm-xpu-tuning-rationale)
-(the historical llama.cpp flags now live in `cmd_base_llama`, used only by
-the embedding model).
+(the historical llama.cpp flags now live in the `embed-spread` model entry in
+`llama-swap.yaml`).
 
 This analysis no longer applies to the **chat model path**: vLLM + MTP
 operates differently, and [Measured Performance](components/llama-swap/README.md#measured-performance-2026-09-10)
@@ -416,15 +416,15 @@ dominant factor in decode throughput.
 
 ## Scaling
 
-> **Matrix disabled.** With the `matrix:` section commented out, llama-swap
-> operates with **fixed model assignments** — all chat and embedding models
-> boot via `hooks.on_startup.preload` and remain resident on their assigned
-> GPUs 24/7 (`ttl: 0`). No dynamic switching or evictions occur.
->
-> The scaling options below are preserved for reference and can be re-enabled
-> by restoring the `matrix:` section in `llama-swap.yaml`.
+> **Matrix active (one set).** `dual_35b0-27b1-spread` (`35b-gpu0` +
+> `27b-gpu1` + `embed-spread`) is the only active matrix set. `embed-spread`
+> boots via `hooks.on_startup.preload` and stays resident (`ttl: 0`);
+> `35b-gpu0` / `27b-gpu1` load on demand and stay resident until another
+> model's request evicts them. Models in no active set (`35b-gpu1`,
+> `27b-gpu0`) can only run alone, so requesting one evicts everything else.
 
-For higher throughput (when matrix is re-enabled):
+For higher throughput, uncommenting more `matrix.vars` and `matrix.sets` in
+`llama-swap.yaml` would enable:
 
 - **Data parallel** (`dual_35b`, `dual_27b`): llama-swap runs the same model
   on both GPUs. Each slot gets a full 22 GB weight copy, but concurrent

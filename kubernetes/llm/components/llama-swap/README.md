@@ -15,13 +15,7 @@ llama-server (llama.cpp SYCL).
     - [vLLM serve flags (per-model in `llama-swap.yaml`)](#vllm-serve-flags-per-model-in-llama-swapyaml)
     - [MTP Speculative Decoding (vLLM)](#mtp-speculative-decoding-vllm)
     - [SYCL / Level Zero env](#sycl--level-zero-env)
-  - [Fast model swaps (vLLM sleep mode)](#fast-model-swaps-vllm-sleep-mode)
-    - [Level 2: PVC-backed (weights discarded)](#level-2-pvc-backed-weights-discarded)
-    - [Wake sequence](#wake-sequence)
-    - [Backend liveness monitoring](#backend-liveness-monitoring)
-    - [Startup preload and `GET /`](#startup-preload-and-get-)
-    - [Preload times (with vllm-wrapper)](#preload-times-with-vllm-wrapper)
-    - [Sleep mode compatibility investigation](#sleep-mode-compatibility-investigation)
+  - [Model lifecycle (direct process management)](#model-lifecycle-direct-process-management)
   - [Measured Performance (2026-09-10)](#measured-performance-2026-09-10)
     - [27B Dense (GPU-1)](#27b-dense-gpu-1)
     - [35B-A3B MoE (GPU-0)](#35b-a3b-moe-gpu-0)
@@ -70,15 +64,11 @@ Each model runs as an independent process bound to one of the two GPUs. The
 matrix guarantees **exactly one model per GPU** per set — no stacking, no
 spillover.
 
-| Model id                | Backend   | Model                                          | Context |
-| ----------------------- | --------- | ---------------------------------------------- | ------- |
-| `35b-gpu0` / `35b-gpu1` | vLLM      | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision)  | 256K    |
-| `27b-gpu0` / `27b-gpu1` | vLLM      | Qwen3.8-27B (dense, GPTQ-Int4, with vision)    | 131K    |
-| `embed-spread`          | llama.cpp | Qwen3-Embedding-0.6B (Q8_0 GGUF)               | 120K    |
-| `flash-next`            | llama.cpp | Qwen3.8-Flash-Next (UD-IQ4_XS GGUF, both GPUs) | 256K    |
-
-`flash-next` is commented out in `llama-swap.yaml` (inactive; listed for
-reference).
+| Model id                | Backend   | Model                                         | Context |
+| ----------------------- | --------- | --------------------------------------------- | ------- |
+| `35b-gpu0` / `35b-gpu1` | vLLM      | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision) | 256K    |
+| `27b-gpu0` / `27b-gpu1` | vLLM      | Qwen3.8-27B (dense, GPTQ-Int4, with vision)   | 131K    |
+| `embed-spread`          | llama.cpp | Qwen3-Embedding-0.6B (Q8_0 GGUF)              | 120K    |
 
 **qwen4-35b-a3b is no longer a llama-swap profile** — since 2026-12-22
 the default chat model is served by the standalone xe-serve deployment
@@ -199,7 +189,7 @@ MTP replaces the old llama.cpp n-gram speculation. The cookbook's
 `patch_mtp_nightly.py` gates unquantized draft MoE/linear layer construction
 on `B70_MTP_BF16_DRAFT=1`. The image (`containers/llama-swap/containerfile`)
 applies these patches to the vLLM XPU nightly
-(0.35.0rc1.dev866+gc6a0f5563, Python 3.14) at build time; each is idempotent
+(0.36.0rc1 generation, Python 3.14) at build time; each is idempotent
 and fails the build if its anchor no longer matches:
 
 Applied:
@@ -216,11 +206,6 @@ Applied:
 - `patch_fix_backward_copy.py` — guards against destructive Mamba state
   backward copies (vllm#53505, fail-closed; the two fused-kernel sites only —
   upstream removed the V1 host path)
-- `patch_fix_xpu_sleep.py` — flips `expandable_segments` off only for the
-  duration of the sleep-mode pool context (pytorch#147851, see
-  [SYCL / Level Zero env](#sycl--level-zero-env) below). Self-gating: inert
-  unless expandable segments are configured. Sleep mode is currently off on
-  every model; this patch is the safety net for when it is re-enabled
 - `patch_qwen_triton_warmup_xpu.py` — fixes the CUDA-only device-sync no-op
   in `qwen_triton_warmup.py` so warmup kernel launches are actually waited
   for on XPU
@@ -229,7 +214,7 @@ Applied:
   [INT4 draft head A/B](#int4-draft-head-ab-2026-10-21) below
 
 Nightly anchor notes (2026-12-12 bump to
-0.35.0rc1.dev866+gc6a0f5563): all 11 patch anchors re-verified intact;
+0.35.0rc1.dev866+gc6a0f5563): all patch anchors re-verified intact;
 `patch_fix_accepted_sync.py` now degrades to a warning — upstream removed the
 V1 `v1/worker/gpu_model_runner.py` (runner code moved under `v1/worker/gpu/`)
 and the V2 runner keeps the accepted-token counters GPU-resident, so the
@@ -246,8 +231,7 @@ GPTQ `-:mtp` block it extended); `patch_gdn_mixed_split_v5.py` anchors on the
 lookahead hashes — not verified as an equivalent fix for vllm#48375).
 Earlier v0.33.0 notes: `patch_mtp_boundary.py` was re-anchored (upstream
 switched the pure-spec state gather to a slice and split the finalize into
-pure-spec/mixed branches); `patch_fix_xpu_sleep.py` was re-anchored onto the
-new pool-retention body of `use_memory_pool`;
+pure-spec/mixed branches);
 `patch_qwen_triton_warmup_xpu.py` anchors were confirmed unchanged. Upstream
 `draft_lm_head_quantization` (vllm#59973, in v0.33.0) does not replace
 `patch_draft_lmhead_int4.py`: it only quantizes drafters that _share_ the
@@ -267,10 +251,7 @@ Same env vars as the llama.cpp era — `ZE_FLAT_DEVICE_HIERARCHY=COMPOSITE`,
 `GGML_SYCL_ENABLE_GRAPH=1` for llama-server children. vLLM itself uses
 `VLLM_TARGET_DEVICE=xpu`, `VLLM_XPU_ENABLE_XPU_GRAPH=1`, and
 `PYTORCH_ALLOC_CONF=expandable_segments:True` (image-wide default,
-anti-fragmentation). Expandable segments bypass the pluggable allocator
-sleep mode needs (pytorch#147851), so `patch_fix_xpu_sleep.py` temporarily
-flips this to `False` only for the duration of the sleep-mode pool context
-and restores `True` on exit — the image-wide default is never changed.
+anti-fragmentation).
 **Do not** set `expandable_segments:False` globally or per-model: an earlier
 attempt at exactly that fragmented every weight allocation into ~20 MiB
 chunks and caused a Level Zero CAT error (device-lost crash) on the 35B MoE
@@ -283,206 +264,38 @@ errors at inference time.
 `SYCL_CACHE_PERSISTENT=0` — not enabled (causes hard crash at SYCL init,
 bisected: graph-only boots clean, cache-only fails).
 
-## Fast model swaps (vLLM sleep mode)
+## Model lifecycle (direct process management)
 
-> **Sleep mode is currently disabled for all vLLM models (35B and 27B).** The
-> 27B models previously ran `--enable-sleep-mode` with `cmdStop` /
-> `unloadTimeout: 120`; both were removed (the 27B macros also drop
-> `--sleep-level`). A matrix eviction now simply stops the process, and the
-> next request cold-starts it. The wake-sequence and liveness material below
-> still describes the wrapper's behavior if sleep is re-enabled.
->
-> The `matrix:` section has **one active set**: `dual_35b0-27b1-spread`
-> (`35b-gpu0` + `27b-gpu1` + `embed-spread`), restored 2026-12-22 when the
-> embeddings move-out was dropped (`flash_next` remains inactive together
-> with the disabled flash-next profile). All vLLM models have `ttl: 0`.
->
-> `35b-gpu1` and `27b-gpu0` are in no matrix set and are `unlisted: true`
-> (hidden from `/v1/models`). A model that is in no set can only run alone, so
-> requesting either one **by name** evicts every resident model. LiteLLM must
-> not route to them.
+Every model — vLLM and llama.cpp alike — is a direct child process of
+llama-swap. There is no proxy wrapper in front of vLLM and no vLLM sleep
+mode: vLLM models run `/opt/venv/bin/vllm serve` on the `${PORT}`
+llama-swap assigns them (macro `cmd_base_vllm` in `llama-swap.yaml`), and
+llama-swap:
 
-llama-swap uses **vllm-wrapper** as a reverse proxy in front of vLLM, enabling
-vLLM's **level 2 sleep mode** (PVC-backed) for the 27B dense model. When a
-model is swapped out, vLLM discards its weights from VRAM and host RAM,
-freeing memory for other models. On wake, vllm-wrapper performs a multi-step
-wake sequence to reload weights from the PVC-backed model cache.
+- polls the model's `/health` endpoint until ready (`healthCheckTimeout:
+900`),
+- reverse-proxies `/v1/...` requests to the child,
+- watches the child process and transitions the model back to `Stopped` when
+  it exits unexpectedly, so the next request cold-starts it instead of
+  proxying into a dead backend, and
+- terminates the whole process group on eviction, so no vLLM worker or
+  listener survives a swap.
 
-### Level 2: PVC-backed (weights discarded)
+A matrix eviction therefore stops the process; the next request for an
+evicted model is a cold start (~120–180 s for the GPTQ-Int4 chat models,
+~45–90 s for `embed-spread` — see [Preload times](#preload-times)). All
+models have `ttl: 0` and stay resident until another model's request evicts
+them.
 
-- **Level 1**: Pins model weights in host RAM, keeps memory reserved. Pod memory
-  limit stays at 48 GiB.
-- **Level 2**: Weights are discarded on sleep and cached on PVC. The pod memory
-  limit remains 48 GiB (no pinned RAM reservation). Weights are reloaded from
-  the PVC cache on wake, leveraging SYCL `XpuMemAllocator` and the `XPUWorker`
-  `reload_weights` mechanism.
-
-vllm-wrapper implements the full wake sequence (`wake_tags=weights →
-collective_rpc reload_weights → wake_tags=kv_cache`) with safety nets: if
-`/collective_rpc` returns 404 (legacy daemon without `VLLM_SERVER_DEV_MODE`),
-the wrapper falls back to a simple `/wake_up` call.
-
-### Wake sequence
-
-1. **`/wake_up?tags=weights`** — re-allocate weight tensor memory
-2. **`/collective_rpc method=reload_weights`** — reload weights from model source
-   (PVC cache). This is the key step that converts a level-2 sleep into a
-   fully functional model.
-3. **`/wake_up?tags=kv_cache`** — re-allocate KV cache
-
-### Backend liveness monitoring
-
-llama-swap's only crash-detection mechanism is `cmd.Wait()` on the OS
-process it directly spawns — for vLLM models that's `vllm-wrapper`, not the
-vLLM daemon itself. Before this fix, a backing vLLM process that crashed
-after startup (e.g. the `UR_RESULT_ERROR_DEVICE_LOST` crash described in
-[Sleep mode compatibility investigation](#sleep-mode-compatibility-investigation))
-left `vllm-wrapper`'s own HTTP listener running and un-crashed, so
-llama-swap kept reporting the model `loaded` and proxied every request into
-a 502 indefinitely — the only recovery was a manual pod restart.
-
-`vllm-wrapper serve` now runs a background goroutine
-(`monitorBackendLiveness`) that polls the backend's health endpoint every 5
-seconds once the proxy is up. After 3 consecutive failures (~15 s), it calls
-`log.Fatalf`, exiting the wrapper process. That exit is exactly what
-llama-swap's existing `cmd.Wait()` handler expects from an upstream that
-died on its own — it transitions the model back to `Stopped`
-(`internal/process/process_command.go`'s "upstream process exited
-unexpectedly" path), so the next request triggers a normal cold start
-instead of proxying into a permanently broken 502. The monitor is cancelled
-before `vllm-wrapper`'s own intentional sleep/shutdown sequence runs, so a
-normal TTL-triggered sleep is never mistaken for a crash.
-
-### Startup preload and `GET /`
-
-> `hooks.on_startup.preload` preloads `embed-spread` only (the block moved
-> to the dedicated embeddings pod on 2026-12-22 and was restored the same
-> day). The
-> `vllm-wrapper` `GET /` behavior described below remains in place (harmless;
-> it also backs the kubelet probes).
-
-llama-swap v271 `hooks.on_startup.preload` warms each listed model by sending
-`GET /` through the proxy and logs any status >= 400 as
-`failed to preload model <id>: status 404`. vLLM has no `/` route, so every
-vLLM model produced that error even though it had loaded fine (llama.cpp
-serves a UI at `/`, so `embed-spread` was unaffected). The error was cosmetic:
-the model was still `loaded` and served requests normally.
-
-`vllm-wrapper serve` therefore answers `GET`/`HEAD /` itself: `200` when the
-backend health endpoint passes, `503` otherwise. Every other request
-(including `POST /`) is still proxied, and the control paths (`/sleep`,
-`/wake_up`, `/is_sleeping`, `/collective_rpc`) stay hidden with `404`. The
-change lives in `containers/llama-swap/patches/vllm-wrapper-combined.diff` and
-is covered by the `TestHandler*` tests it adds.
-
-### Preload times (with vllm-wrapper)
-
-> `embed-spread` (llama.cpp, ~2 GB spread across both GPUs) is the sole
-> preload; all vLLM models load on demand. All models have `ttl: 0`, so
-> nothing unloads
-> from idleness. Sleep mode is currently disabled, so an evicted model is
-> stopped and cold-started on its next request (the warm-swap figures below
-> apply only if sleep is re-enabled).
-
-Cold model swaps (no cache): ~120–180 s (same as before).
-Warm model swaps (PVC cache, level 2): ~60–120 s — SYCL init (~15 s) + weight
-load from PVC (~45–105 s) + engine warm-up (~30–60 s). Page-cache hot path
-can reduce weight load to ~30–60 s with sustained workload.
-
-Embedding models (llama.cpp): no change, ~45–90 s.
-
-### Sleep mode compatibility investigation
-
-**Status: 35B disabled sleep mode pending retest; root cause of the original
-failure was a global allocator misconfiguration, not an inherent MoE
-limitation.**
-
-An earlier debugging session (2026-09-17) diagnosed a 35B boot failure under
-`--enable-sleep-mode`:
-
-```text
-terminate called after throwing an instance of 'sycl::_V1::exception'
-  what():  level_zero backend failed with error: 40 (UR_RESULT_ERROR_OUT_OF_RESOURCES)
-```
-
-and concluded the MoE checkpoint's expert-tensor count (256 experts,
-122,882 tensor entries in `model.safetensors.index.json` vs. 0 for the 27B
-dense model) exhausted Level Zero physical-memory handles under vLLM's
-sleep-mode `XpuMemAllocator` — each of 344 observed weight allocations maps
-to a discrete handle, and the theory was that the MoE's much higher tensor
-count is what exceeds the handle budget.
-
-**That conclusion was wrong.** The same debugging session had also, as part
-of isolating the failure, set:
-
-- `PYTORCH_ALLOC_CONF=expandable_segments:False` **image-wide** in the
-  containerfile (replacing the working default of `expandable_segments:True`)
-- `max_split_size_mb:20` as a **per-model** override on top of that
-
-Both changes were committed and shipped, and both remained in place through
-the "35B without sleep mode" retest — so the 344-allocation count used as
-evidence of an MoE-specific handle exhaustion was itself an artifact of
-`max_split_size_mb:20` forcing 24 GiB of weights into ~20 MiB chunks with no
-expandable-segment backing, not a property of the checkpoint. Removing only
-`--enable-sleep-mode` while leaving the fragmenting allocator config in
-place did not isolate the sleep-mode variable at all.
-
-With `--enable-sleep-mode` removed but the fragmenting allocator config
-still active, 35B booted successfully (graph capture, weight load, kernel
-warmup all passed) but then **crashed on the first real inference request**
-with a Level Zero device-lost error, correlated exactly in `dmesg` with a
-GPU compute-engine reset:
-
-```text
-RuntimeError: level_zero backend failed with error: 20 (UR_RESULT_ERROR_DEVICE_LOST)
-  at vllm/v1/attention/backends/gdn_attn.py:325, in build (spec_state_indices_tensor = block_table_tensor[...])
-
-xe 0000:06:00.0: [drm] Tile0: GT0: Engine memory CAT error [18]: class=ccs, guc_id=14
-xe 0000:06:00.0: [drm] Tile0: GT0: Engine reset: engine_class=ccs, guc_id=14
-xe 0000:06:00.0: [drm] Tile0: GT0: Timedout job: seqno=968 ... in VLLM::EngineCor
-```
-
-A CAT (address-translation) fault and engine reset is consistent with a
-severely fragmented address space (344 small, non-expandable mappings)
-rather than a byte-OOM or a sleep-mode-specific defect. **35B ran
-successfully on `main` before sleep mode was ever added**
-(`--enable-sleep-mode` was introduced in `d7c8b8b8`), with
-`expandable_segments:True` and no `max_split_size_mb` cap — i.e. under the
-allocator config now being restored.
-
-**Fix applied**: reverted `PYTORCH_ALLOC_CONF` to `expandable_segments:True`
-image-wide (matching `main`) and removed the per-model `max_split_size_mb:20`
-override entirely. `patch_fix_xpu_sleep.py` already handles the
-sleep-mode/expandable-segments conflict correctly at the source level — it
-toggles `expandable_segments` to `False` only for the duration of the
-sleep-mode pool context and restores `True` on exit — so no per-model
-`PYTORCH_ALLOC_CONF` override is needed once the image-wide default is
-correct. See [SYCL / Level Zero env](#sycl--level-zero-env) above.
-
-**Open question**: whether 35B can now run `--enable-sleep-mode` safely with
-the corrected allocator config has not yet been retested. 35B remains
-without `--enable-sleep-mode` until that retest confirms one way or the
-other. If it still fails with sleep mode re-enabled under the corrected
-allocator, that would be much stronger evidence of a genuine MoE-specific
-incompatibility — but that evidence does not yet exist.
-
-For reference, prior to finding the allocator regression, these variables
-were tried and ruled out as the _sole_ cause of the original hang/crash
-(kept here since they remain accurate observations, independent of the
-allocator finding above):
-
-- **`--enforce-eager`** (disables CUDA/XPU graph capture): converted the
-  crash into an indefinite hang at the same later point
-  (`warmup_kernels()`), not a fix.
-- **`--speculative-config` (MTP) removed entirely**: hang persisted, only the
-  specific kernel where the trace froze changed.
-- **`--max-num-seqs 1`** (ruling out multi-request/mixed spec-decode GDN
-  batches): hang persisted identically with a single-request batch.
-- **`SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS` unset**: no change.
-- **`TRITON_CACHE_AUTOTUNING=0`**: no change.
-- **`xpu-smi` telemetry during the hang**: GPU0 held a steady 90 W / 61 °C /
-  99.94% memory-utilization for 10+ minutes — the device was actively
-  executing, not idling on a purely host-side stall.
+> **Why no wrapper / sleep mode:** the `vllm-wrapper` reverse proxy existed
+> to front vLLM's level-2 sleep mode (PVC-backed weight discard/wake) and a
+> fixed backend port per model. Sleep mode was disabled on every profile in
+> practice (`sleepLevel: 0`, no `--enable-sleep-mode`, no `cmdStop`), and
+> llama-swap v285 health-checks, proxies, logs, and crash-detects child
+> processes natively — so the wrapper and its sleep/adoption machinery were
+> removed on 2026-12-22. Each model now owns its llama-swap-assigned
+> `${PORT}`, which eliminates the fixed-port collision class (two models
+> sharing a backend port) by construction.
 
 ## Measured Performance (2026-09-10)
 
@@ -624,12 +437,7 @@ plus the absence of TP/cross-card communication overhead.
    10-second-window means from the vLLM engine log. These are different
    measurement methods and are **not directly comparable** — reconciling the
    apparent ~20× gap is an open question, not a confirmed regression.
-8. **Sleep mode disabled on all vLLM models** — 27B had it previously and it
-   was turned off for now (no `--enable-sleep-mode`, no `cmdStop`, no
-   `unloadTimeout`, `--sleep-level` dropped from the 27B macros). The
-   documentation above (wake sequence, backend liveness, preload times,
-   compatibility investigation) is relevant only if it is re-enabled.
-9. **CPU KV offloading for hidden models only (27b-gpu0/35b-gpu1)** — 27B:
+8. **CPU KV offloading for hidden models only (27b-gpu0/35b-gpu1)** — 27B:
    8 GiB, 35B: 4 GiB pinned host RAM each (12 GiB upper bound on the ~76 GiB
    gpu-1 node).
    The production pair (35b-gpu0/27b-gpu1) does not have offloading yet.
@@ -1078,28 +886,17 @@ clinfo | grep -i "Device Name"
 ## Scaling
 
 The `matrix:` section is **active**: `dual_35b0-27b1-spread`
-(`35b-gpu0`, `27b-gpu1`, `embed-spread`) is preloaded via
-`hooks.on_startup.preload` and stays resident together. The `flash_next`
-set (`flash-next` + `embed-spread`) exists but is commented out with the
-disabled flash-next profile: requesting `flash-next` would evict the
-35B/27B chat models but keep `embed-spread`, and requesting a chat model
-would evict `flash-next`. Requests for a model in no set evict everything (the
+(`35b-gpu0`, `27b-gpu1`, `embed-spread`) is the only active set.
+`embed-spread` is preloaded via `hooks.on_startup.preload`; `35b-gpu0` and
+`27b-gpu1` load on demand and stay resident (`ttl: 0`) until another model's
+request evicts them. Requests for a model in no set evict everything (the
 matrix solver treats a model in no set as able to run only alone).
-
-`flash-next` (Qwen3.8 Flash-Next, llama.cpp GGUF) is currently **disabled**
-(commented out in `llama-swap.yaml` and the LiteLLM model list). When enabled it
-loads on demand (~5 min) and is meant for hard agentic jobs where quality matters
-more than speed. Measured: ~190 tok/s prefill, ~10.6 tok/s decode (35B/27B decode at
-~40-70 tok/s). It uses `--fit on --fit-target 3072` for layer placement (the model does
-not fit in VRAM, so `--fit` moves some experts to the CPU), MTP speculative decoding (`-md` Q8_0 head,
-`--spec-type draft-mtp`), and a 262144-token `--kv-unified` pool shared by 2 slots
-with no per-slot cap (one session can use the full 262144). See
-[notes/qwen3.8-flash-next.md](../../../../notes/qwen3.8-flash-next.md).
 
 - **Hidden models** (`35b-gpu1`, `27b-gpu0`): `unlisted: true`, in no set.
   Requesting one by name evicts everything, so LiteLLM must not route to them.
-- **27B and 35B models**: `ttl: 0`, no sleep mode and no `cmdStop`; an
-  eviction stops the process (27B sleep mode is disabled for now).
+- **27B and 35B models**: `ttl: 0`; an eviction stops the process and the
+  next request cold-starts it (see
+  [Model lifecycle](#model-lifecycle-direct-process-management)).
 - **1 embedding model** (`embed-spread`): loaded at boot, shared across both
   GPUs via `--split-mode layer --tensor-split 1,1`.
 
@@ -1125,10 +922,10 @@ For higher throughput, uncommenting more `matrix.vars` and `matrix.sets` in
   `--max-num-seqs 4` per chat model, the current setup handles concurrent
   requests well. Add HPA once load patterns are measured.
 
-`hooks.on_startup.preload` is **active** in `llama-swap.yaml` — the 3 model
-types (35B MoE, 27B dense, 0.6B embedding) load at boot and stay resident
-via `ttl: 0`. With only one active set, on-demand selection is limited to
-requests that fall inside it.
+`hooks.on_startup.preload` loads `embed-spread` at boot. With only one
+active set, on-demand selection is limited to requests that fall inside it;
+`35b-gpu0` / `27b-gpu1` cold-start on first request and stay resident via
+`ttl: 0`.
 
 ## Metrics
 

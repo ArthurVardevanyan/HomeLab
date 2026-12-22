@@ -20,23 +20,6 @@
 FROM docker.io/vllm/vllm-openai-xpu:nightly@sha256:3d7f505cbe158356eaea15bbd9511d7e55f94602c57ff7a18f063b960c4edb54 AS vllm-base
 FROM ghcr.io/mostlygeek/llama-swap:v285-intel-b13559@sha256:9cb335050a8c6752ed073436737fd50e7785d1d8fafe4c3a20fa292c6687878c AS llama-swap-bin
 
-# vllm-wrapper — not shipped in llama-swap release archives, built from source
-#
-# NOTE: The COPY from patches/ below is inside the final stage, but this
-#       stage needs the patch too. Stages don't share filesystems (COPY in
-#       one stage does NOT reach another). So we copy the patch here.
-FROM docker.io/library/golang:1.27-bookworm AS vllm-wrapper-build
-ARG LS_VERSION=285
-# renovate: datasource=github-releases depName=mostlygeek/llama-swap
-COPY patches/vllm-wrapper-combined.diff /tmp/patches/vllm-wrapper-combined.diff
-RUN --mount=type=cache,target=/go/pkg/mod \
-  --mount=type=cache,target=/root/.cache/go-build \
-  set -eux; \
-  git clone --depth 1 --branch v${LS_VERSION} https://github.com/mostlygeek/llama-swap.git /src/llama-swap; \
-  cd /src/llama-swap && \
-  git apply /tmp/patches/vllm-wrapper-combined.diff && \
-  CGO_ENABLED=0 go build -trimpath -o /usr/local/bin/vllm-wrapper ./cmd/vllm-wrapper
-
 # Vendored Intel runtime for llama.cpp — built from llama-swap-bin which has
 # the full oneAPI toolkit, but only the vendored libraries end up in the
 # final image (keep the image from carrying ~9.5 GB of unused oneAPI files).
@@ -84,8 +67,6 @@ RUN set -eux; \
   python3 /tmp/patches/patch_fix_accepted_sync.py; \
   echo "=== patch_fix_backward_copy ===" && \
   python3 /tmp/patches/patch_fix_backward_copy.py; \
-  echo "=== patch_fix_xpu_sleep ===" && \
-  python3 /tmp/patches/patch_fix_xpu_sleep.py; \
   echo "=== patch_qwen_triton_warmup_xpu ===" && \
   python3 /tmp/patches/patch_qwen_triton_warmup_xpu.py; \
   echo "=== patch_draft_lmhead_int4 (runtime-gated: B70_DRAFT_LMHEAD_INT4=1) ===" && \
@@ -98,7 +79,7 @@ RUN set -eux; \
   python3 /tmp/patches/patch_qsa_indexer_xpu_smem.py; \
   rm -rf /tmp/patches
 
-# llama-swap binary + llama-server (SYCL build) + vllm-wrapper
+# llama-swap binary + llama-server (SYCL build)
 COPY --from=llama-swap-bin /app/llama-swap /app/llama-swap
 COPY --from=llama-swap-bin /app/llama-server /app/llama-server
 COPY --from=llama-swap-bin /app/*.so* /app/
@@ -109,7 +90,6 @@ COPY --from=llama-swap-bin /app/libllama* /app/
 # from /opt/venv/lib. Uncomment for in-container sycl-ls / oneAPI debugging.
 # COPY --from=llama-swap-bin /opt/intel/oneapi /opt/intel/oneapi
 COPY --from=rt-vendor /app/rt /app/rt
-COPY --from=vllm-wrapper-build /usr/local/bin/vllm-wrapper /app/vllm-wrapper
 
 # Hermetic Intel runtime for llama.cpp, vendored into /app/rt/.
 #
@@ -160,8 +140,6 @@ RUN set -eux; \
   ! LD_LIBRARY_PATH=/app/rt:/app ldd "${f}" | grep -E "not found|/opt/venv|/opt/intel"; \
   done
 
-# vllm-device-wrapper — ensures ONEAPI env vars are exported for child processes
-COPY --chmod=755 vllm-device-wrapper.sh /app/vllm-device-wrapper.sh
 # llama-device-wrapper — pins llama.cpp to the hermetic /app/rt runtime so it
 # never binds vLLM's SYCL 9 / venv OpenMP stack (see /app/rt comment above).
 COPY --chmod=755 llama-device-wrapper.sh /app/llama-device-wrapper.sh
@@ -174,10 +152,10 @@ ENV XDG_CACHE_HOME=/tmp \
 # vLLM XPU / SYCL env
 # NOTE: This LD_LIBRARY_PATH is for the container's default process
 # (llama-swap) and anything it execs WITHOUT going through
-# llama-device-wrapper.sh — in practice, only vLLM (via
-# vllm-device-wrapper.sh) and llama-swap itself. /opt/venv/lib must come
-# first because vLLM's runtime (libsycl.so.9) needs urDeviceWaitExp, which
-# only the venv's libur_loader.so.0 exports:
+# llama-device-wrapper.sh — in practice, vLLM (launched directly by
+# llama-swap) and llama-swap itself. /opt/venv/lib must come first because
+# vLLM's runtime (libsycl.so.9) needs urDeviceWaitExp, which only the venv's
+# libur_loader.so.0 exports:
 #   ImportError: libsycl.so.9: undefined symbol: urDeviceWaitExp
 # llama.cpp does NOT use this LD_LIBRARY_PATH — llama-swap always launches it
 # through llama-device-wrapper.sh, which overrides LD_LIBRARY_PATH to the
@@ -192,7 +170,6 @@ ENV VLLM_TARGET_DEVICE=xpu \
   SYCL_CACHE_PERSISTENT=0 \
   B70_MTP_BF16_DRAFT=1 \
   PYTORCH_ALLOC_CONF=expandable_segments:True \
-  VLLM_SERVER_DEV_MODE=1 \
   LD_LIBRARY_PATH=/opt/venv/lib:/opt/ucx/lib:/usr/local/lib:/app
 
 # Verify torch/vllm imports, llama-server SYCL linkage, and no venv libs resolve to missing
