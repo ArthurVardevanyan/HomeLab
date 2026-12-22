@@ -13,7 +13,7 @@ on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles.
 - [xe-serve](#xe-serve)
   - [Table of Contents](#table-of-contents)
   - [Why a separate engine](#why-a-separate-engine)
-  - [Launcher GUI (monitor-only)](#launcher-gui-monitor-only)
+  - [Launcher sidecar — evaluated and removed](#launcher-sidecar--evaluated-and-removed-2026-12-22)
   - [Sizing](#sizing)
   - [Tunables: xe-serve vs the retired vLLM profile](#tunables-xe-serve-vs-the-retired-vllm-profile)
     - [Context window \& KV pool: before → after](#context-window--kv-pool-before--after)
@@ -37,39 +37,22 @@ on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles.
   image base cannot exec. A from-source in-image build is the future
   consolidation path, not this PR.
 
-## Launcher GUI (monitor-only)
+## Launcher sidecar — evaluated and removed (2026-12-22)
 
-The pod ships a second container running the engine's built-in `launcher`
-subcommand (`xe-serve launcher`) as a monitor-only sidecar: it serves the
-web UI on :8090 and probes the in-pod engine's `/health` on `--serve-port
-8080`. It is exposed at the hostname
-**xe.arthurvardevanyan.com** (https) through the `xe-serve-gateway`
-component (ListenerSet + HTTPRoute on `https-gateway`, cert via
-cert-manager, blackbox probe included).
-
-- **Known limitation: the web page's status pill always reads "Stopped".**
-  The launcher only marks an engine "running" if it forked the process
-  itself (`if (srv_.pid > 0)`, `launcher_server.cpp:727`); the
-  Deployment-owned engine is probed successfully but rendered stopped, and
-  the page never prompts for the API key (panels stay empty until the key
-  is typed into its settings field once; it persists in `localStorage`).
-  Upstream-UI limitation, not manifest-fixable. The accurate live view is
-  the JSON endpoint:
-  `curl -H "Authorization: Bearer <key>" https://xe.arthurvardevanyan.com/api/state`
-  — its `server.health` block is the engine's full `/health` snapshot
-  (KV pool occupancy, active requests, `effective_max_seq`).
-- **Monitor-only by design**: the sidecar gets no GPU units, and `/api/start`
-  is inert — a sidecar-spawned engine would fail on the port conflict and the
-  missing allocation (`/api/stop` is equally inert: no child to kill). It is
-  a read-only view of the engine container.
-- **Auth**: the UI page (`/`) is unauthenticated; `/api/*` is guarded by an
-  API key from Vault (`homelab/llm/xe-serve-ui`, property `api_key`) via the
-  `xe-serve-ui` ExternalSecret. `parse_launcher_args` accepts CLI flags only
-  (no env fallback), so the key is injected through `$(XE_SERVE_UI_API_KEY)`
-  arg expansion — the literal key never appears in the pod spec.
-- **Seed the Vault key before the first sync**: the sidecar's `secretKeyRef`
-  fails closed (missing secret → `CreateContainerConfigError`), and with the
-  `Recreate` strategy that takes the engine pod down too.
+The engine ships a `launcher` subcommand with an embedded web UI, tried for
+a day as a monitor-only sidecar (`:8090` + public listener at
+`xe.arthurvardevanyan.com` behind a `xe-serve-gateway` component, since
+deleted) before being removed. It is an ops console for engines **the
+launcher itself started**: it only credits an engine as running when it
+forked it (`if (srv_.pid > 0)`, `launcher_server.cpp:727`), so with the
+engine owned by the Deployment the page renders it permanently "Stopped"
+and `/api/start`/`/api/stop` are inert against it (port conflict; no child
+to kill). Its only truthful output was the key-guarded `GET /api/state`
+JSON — duplicative of the engine's own `/health` and the `xe_serve_*`
+metrics in Grafana. The sidecar also carried a fail-closed Vault
+dependency (`secretKeyRef` → `CreateContainerConfigError` → the `Recreate`
+strategy took the engine down with it). Revival needs upstream UI support
+for externally started engines, not a manifest change.
 
 ## Sizing
 
@@ -209,12 +192,10 @@ right-sizing meaningful for the first time.
 
 ## Rollout / rollback
 
-**Rollout order.** (1) Sync the `intel-device-plugins` app first: xe-serve
+**Rollout order.** Sync the `intel-device-plugins` app first: xe-serve
 requests 9 `gpu.intel.com/xe` units, which exceeds the old 4-per-card
 (8-unit) total until `sharedDevNum: 8` lands — until then the pod pends.
-(2) Seed the Vault key `homelab/llm/xe-serve-ui` (property `api_key`) before
-the `llm` sync: the GUI sidecar's `secretKeyRef` fails closed and, with the
-`Recreate` strategy, takes the engine down with it.
+(It has since landed: gpu-1 advertises 16 units.)
 
 **GPU-unit spread.** The kubelet hands `gpu.intel.com/xe` units out without
 card affinity (sharedDevNum = 8 per card on the two B70s of gpu-1, 16 total).
@@ -238,8 +219,8 @@ profile.
 **Rollback** is the inverse of the traffic changes: LiteLLM `api_base` →
 `llama-swap-svc`, llama-swap config regains the `qwen4-35b-a3b` profile +
 preload + matrix set + 4 GPU units, xe-serve component removed from the
-overlay. The cutover itself is one commit (`ab026eb0f`); the int8 KV /
-GUI wave stacks on top, so revert the specific commits (or the
+overlay. The cutover itself is one commit (`ab026eb0f`); the int8 KV
+wave stacks on top, so revert the specific commits (or the
 range) rather than relying on `argocd rollback`, which now spans multiple
 commits. Scale xe-serve to 0 first
 (`kubectl -n llm scale deploy xe-serve --replicas=0`) so the GPU units are
