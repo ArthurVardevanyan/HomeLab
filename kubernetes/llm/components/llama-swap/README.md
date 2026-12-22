@@ -37,6 +37,7 @@ llama-server (llama.cpp SYCL).
     - [Concurrency sweep — regime B: realistic long-context prompts](#concurrency-sweep--regime-b-realistic-long-context-prompts)
     - [Findings](#findings)
     - [Decision](#decision)
+  - [Measured Performance (2026-12-22)](#measured-performance-2026-12-22)
   - [Memory model](#memory-model)
     - [Per-GPU VRAM (static at load)](#per-gpu-vram-static-at-load)
     - [Host RAM](#host-ram)
@@ -750,6 +751,49 @@ the KV pool at p50 sizes (4×48K = 192K ≪ 462K). Queued requests wait ~15 s;
 thrashed requests waited 60–91 s. Watch `vllm:num_preemptions_total` and the
 TTFT histogram after the rollout — if short-prompt (chat-style) traffic ever
 dominates, the cap can go back up.
+
+## Measured Performance (2026-12-22)
+
+> **Config:** `qwen4-35b-a3b` on llama-swap **v285**
+> (`v285-intel-b13559-511d20e9`), vLLM `0.36.0rc1.dev355+gbbeefbde4`,
+> FP8 checkpoint **rev `96ea0a85`** (re-export with refreshed MTP draft
+> weights), TP=2, MTP3, `--max-model-len 229376`, fp8 KV cache,
+> `--max-num-seqs 4` (the [2026-12-18 decision](#decision) unchanged).
+> **Method:** `xe-serve bench` deterministic sweep — 1024-token prompts,
+> 2048-token outputs, temperature 1.0, seed 42, no warmups, 300 s
+> timeout. Samples are long-thinking; thinking and answer tokens both
+> count toward output. Client quirk: vLLM emits thinking deltas under
+> `reasoning`, the bench counts `content` + `reasoning_content`, so
+> samples that exhaust the 2048-token budget mid-thinking are recorded
+> as failures; throughput columns use successful samples only.
+
+| Profile | Output tok/s | TTFT p50 | Successful |
+| ------- | ------------ | -------- | ---------- |
+| c1      | 44.9 ¹       | 17.4 s   | 2/3        |
+| c4      | **102.1**    | 12.8 s   | 6/12       |
+| c8      | **138.9**    | 37.7 s   | 14/24      |
+
+¹ c1 ran immediately after the viability probe (80k-token NIAH +
+coherence, both pass) — KV churn inflated TTFT and one request went over
+budget. Treat c1 as noise; c4/c8 are the meaningful columns.
+
+**What changed vs the December baselines, and what it bought.** The prior
+same-invocation baseline (v284 image, FP8 rev `4d35041f`) measured c1
+53.8 / c4 56.0 / c8 58.5 tok/s. Two changes landed together: the v285
+image bump (serving-config-neutral) and the FP8 rev refresh. The delta
+tracks the spec-decode acceptance jump: engine `SpecDecoding` metrics
+during this run show **mean acceptance length 2.8–3.0 of 3** (~65%
+per-token acceptance) versus 41–52% on the old rev — the refreshed MTP
+draft weights are doing the work. Aggregate output at c4/c8 roughly
+doubled (56.0 → 102.1, 58.5 → 138.9 tok/s) with TTFT p50 _lower_ at c4
+(21.0 → 12.8 s).
+
+**Operational note (refresh procedure).** This refresh ran in-place under
+a _booting_ v285 pod: vLLM read the tokenizer/config mid-swap and the
+first qwen4 boot died with `ReasoningConfig: failed to tokenize reasoning
+strings` (transient; retry after the download completed booted clean).
+The downloader overwrites shards in place and vLLM keeps them mmap'd —
+**future rev refreshes must scale llama-swap to 0 first.**
 
 ## Memory model
 
