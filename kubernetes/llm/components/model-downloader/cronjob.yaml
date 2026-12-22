@@ -185,6 +185,65 @@ spec:
                   # Qwen4-35B-A3B XeBit4 (xe-serve GPTQ-G16, TP=2 eval): ~39.5 GB incl.
                   # the 19.37 GB INT8 PLE n-gram table; matches the cookbook v0.3.1 route
                   dl_hf_dir_aria2 "SergiioB/Qwen4-35B-A3B-XeBit4" "f44c78a9f754dbbc2dc7d3dc88e6c47fc1a01918" "/data/models/Qwen4-35B-A3B-XeBit4"
+
+                  # Phase 3 -- Qwen4 vision sidecar for xe-serve --vision
+                  # (v0.19.0, 2026-12-22). The XeBit4 text checkpoint predates
+                  # the bundled-vision repos, so fetch the BF16 ViT+merger
+                  # sidecar from XeBit4.9 (same base model; the vision weights
+                  # are BF16 and tier-agnostic) into the existing checkpoint
+                  # dir. Single file, SHA-256-verified against the repo's
+                  # tensor_sha256_manifest.json (bytes 893179504 / 851.8 MiB).
+                  dl_fetch_verified() {
+                    local rel="$1" src="$2" expect_sha="$3"
+                    local out="${MODELS}/${rel}"
+                    local outdir basename
+                    outdir=$(dirname "${out}")
+                    basename=$(basename "${out}")
+                    local got_sha
+                    if dl_local_check "${rel}"; then
+                      got_sha=$(sha256sum "${out}" | awk '{print $1}')
+                      if [ "${got_sha}" = "${expect_sha}" ]; then
+                        echo "Present (sha256 ok): ${rel}"
+                        return 0
+                      fi
+                      echo "Checksum mismatch for ${rel}; re-downloading ..." >&2
+                      rm -f "${out}"
+                    fi
+                    local result cdn size
+                    result=$(resolve_cdn "${src}")
+                    cdn=$(printf '%s' "${result}" | cut -f1)
+                    size=$(printf '%s' "${result}" | cut -f2)
+                    if ! [ "${size}" -gt 0 ] 2>/dev/null; then
+                      echo "ERROR: could not determine size for ${rel}" >&2
+                      exit 1
+                    fi
+                    mkdir -p "${outdir}"
+                    echo "Downloading ${rel} (~${size} bytes) with aria2c ..."
+                    if ! ${ARIA2C} -d "${outdir}" -o "${basename}" "${cdn}"; then
+                      echo "ERROR: aria2c failed for ${rel}" >&2
+                      rm -f "${outdir}/${basename}.aria2" "${outdir}/${basename}"
+                      return 1
+                    fi
+                    local got
+                    got=$(wc -c < "${out}" | tr -d ' ')
+                    if [ "${got}" != "${size}" ]; then
+                      echo "ERROR: ${rel} size mismatch (got ${got}, expected ${size})" >&2
+                      rm -f "${outdir}/${basename}.aria2" "${outdir}/${basename}"
+                      return 1
+                    fi
+                    got_sha=$(sha256sum "${out}" | awk '{print $1}')
+                    if [ "${got_sha}" != "${expect_sha}" ]; then
+                      echo "ERROR: ${rel} sha256 mismatch (got ${got_sha}, expected ${expect_sha})" >&2
+                      rm -f "${outdir}/${basename}.aria2" "${outdir}/${basename}"
+                      return 1
+                    fi
+                    echo "Done (${got} bytes, sha256 ok): ${rel}"
+                  }
+
+                  dl_fetch_verified \
+                    "Qwen4-35B-A3B-XeBit4/qwen4_vision.safetensors" \
+                    "https://huggingface.co/SergiioB/Qwen4-35B-A3B-XeBit4.9/resolve/900aafe5d8e9284bcef4a7a0fb3efd3c565ea266/qwen4_vision.safetensors?download=true" \
+                    "8d3019f96aacb93b36edfb87efe040eeeb1f3f173de093819a4c128c77f86297"
               resources:
                 requests:
                   cpu: "100m"

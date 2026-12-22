@@ -74,10 +74,14 @@ spec:
         # but quantizes K/V; this fleet prefers quality at this window). The
         # fail-closed head_dim=256 layout check (qwen4_model.cpp:2090) only
         # fires for int4/manifold/k8v4 - bf16/int8 are exempt (and Qwen4
-        # head_dim is 256 regardless). The kernel pack ships inside the
-        # image, so no internet egress is needed under the deny-all policy.
+        # head_dim is 256 regardless). The v0.19.0 image bundles its
+        # mandatory 47-module kernel pack (release tarball SHA-256-verified
+        # at image build time), so no internet egress is needed under the
+        # deny-all policy, and pins Intel Compute Runtime 26.44 + Level
+        # Zero 1.37 (+0.95 GiB usable VRAM per B70: 31.25 vs 30.3 GiB),
+        # which the auto-sized KV pool picks up as extra headroom at boot.
         # renovate: datasource=docker depName=ghcr.io/sergiiob/xe-serve
-        - image: ghcr.io/sergiiob/xe-serve:v0.18.0@sha256:472c2b59bafd36fada6afb4c3f674bb00265adc7031ccd06875957eba393d7a0
+        - image: ghcr.io/sergiiob/xe-serve:v0.19.0@sha256:540826638e9c8a1d3c9d751ebb343423ddfb4c32b67ebc4af4baafb8050f2a88
           imagePullPolicy: IfNotPresent
           name: xe-serve
           command:
@@ -105,6 +109,20 @@ spec:
             - "8"
             - --served-model-name
             - qwen4-35b-a3b
+            # Vision (2026-12-22): the XeBit4 checkpoint predates the
+            # bundled-vision repos, so the model downloader drops the pinned
+            # BF16 qwen4_vision.safetensors sidecar (851.8 MiB,
+            # sha256-verified; from the XeBit4.9 repo, same base model)
+            # next to it and --vision points at the file explicitly.
+            # --vision-residency ram stages the ViT in host RAM and lifts it
+            # to VRAM only while encoding (up to ~620 MiB transient) instead
+            # of permanently holding ~1 GiB/card; cpu (new in v0.19.0) is the
+            # zero-VRAM fallback but on this Ryzen 5 3600 (no AVX-512BF16) it
+            # takes the slow scalar path.
+            - --vision
+            - /data/models/Qwen4-35B-A3B-XeBit4/qwen4_vision.safetensors
+            - --vision-residency
+            - ram
             - --no-update-check
           env:
             # The container runs as an arbitrary UID (restricted-v2); keep

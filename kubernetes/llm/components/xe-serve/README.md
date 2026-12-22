@@ -7,7 +7,7 @@ Native C++20 / Level-Zero inference engine
 `qwen4-35b-a3b` (and `-agentic`) straight to `xe-serve-svc:8080`, bypassing
 llama-swap, which keeps the resident `embed-spread` BF16 vLLM embedding
 profile and the on-demand `35b-gpu0` / `27b-gpu1` vLLM chat profiles.
-xe-serve v0.18.0 has no `/v1/embeddings` endpoint or embedding/pooling
+xe-serve (v0.19.0) has no `/v1/embeddings` endpoint or embedding/pooling
 inference path, so embeddings remain in llama-swap.
 
 ## Table of Contents
@@ -15,6 +15,7 @@ inference path, so embeddings remain in llama-swap.
 - [xe-serve](#xe-serve)
   - [Table of Contents](#table-of-contents)
   - [Why a separate engine](#why-a-separate-engine)
+  - [Vision (v0.19.0, 2026-12-22)](#vision-v0190-2026-12-22)
   - [Launcher sidecar — evaluated and removed](#launcher-sidecar--evaluated-and-removed-2026-12-22)
   - [Sizing](#sizing)
   - [Measured Performance (bf16/256K, 2026-12-22)](#measured-performance-bf16256k-2026-12-22)
@@ -41,6 +42,39 @@ inference path, so embeddings remain in llama-swap.
   and the prebuilt xe-serve binary needs GLIBC 2.43, which the llama-swap
   image base cannot exec. A from-source in-image build is the future
   consolidation path, not this PR.
+
+## Vision (v0.19.0, 2026-12-22)
+
+`qwen4-35b-a3b` accepts OpenAI `image_url` content parts since the v0.19.0
+upgrade; before it the engine reported `"vision": false` on
+`/v1/capabilities` and rejected images with
+`Chat content part type 'image_url' is not supported (this server is text
+only)`.
+
+- **Engine**: `ghcr.io/sergiiob/xe-serve:v0.19.0` (pinned index digest).
+  The image bundles its mandatory 47-module kernel pack (release tarball
+  SHA-256-verified at image build time), so the deny-all egress policy
+  still needs no exception. It also pins Intel Compute Runtime 26.44 +
+  Level Zero 1.37, exposing **+0.95 GiB usable VRAM per B70** (31.25 vs
+  30.3 GiB), which the auto-sized KV pool picks up as extra headroom at
+  boot, and runs as a non-root `xe` user upstream (the SCC still injects
+  the namespace UID; `HOME` stays `/tmp` for scratch writes).
+- **Weights**: the XeBit4 checkpoint predates the bundled-vision repos, so
+  the model downloader adds the pinned BF16 `qwen4_vision.safetensors`
+  sidecar (**893179504 bytes / 851.8 MiB**, SHA-256 `8d3019f9…f86297`,
+  from the XeBit4.9 repo — same base model; the ViT+merger are BF16 and
+  tier-agnostic) into the checkpoint directory. No text-checkpoint
+  replacement, no full-repo download.
+- **Residency**: `--vision-residency ram` — the ViT is staged in host RAM
+  and lifted to VRAM only while encoding (up to ~620 MiB transient) instead
+  of permanently holding ~1 GiB/card (`auto`/`vram`). `--vision-residency
+cpu` (new in v0.19.0) is the zero-VRAM fallback, but on the Ryzen 5 3600
+  (no AVX-512BF16) it takes the slow scalar path.
+- **Verify after rollout**: `/v1/capabilities` reports `"vision": true`;
+  test an `image_url` chat request plus a text-only regression, and recheck
+  per-card VRAM after the first image (transient encoder spike).
+- **Rollback**: revert the image pin and the `--vision` /
+  `--vision-residency` args; the sidecar file is inert when unused.
 
 ## Launcher sidecar — evaluated and removed (2026-12-22)
 
