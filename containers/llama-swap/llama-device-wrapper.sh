@@ -14,8 +14,7 @@
 #
 # Fix: override LD_LIBRARY_PATH to the hermetic /app/rt runtime vendored at
 # build time, so llama-server always uses the Intel runtime it was built
-# against, never vLLM's. This must be an unconditional override (not a
-# guarded append like vllm-device-wrapper.sh does for its vars) because the
+# against, never vLLM's. This must be an unconditional override because the
 # whole point is to replace the inherited vLLM-first path, not extend it.
 #
 # ONEAPI_DEVICE_SELECTOR (unlike with vLLM/torch XPU) DOES work for
