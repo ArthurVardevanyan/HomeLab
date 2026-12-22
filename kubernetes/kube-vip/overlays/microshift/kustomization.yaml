@@ -10,6 +10,11 @@ components:
   - ../../components/l2
   - ../../components/bgp
   - ../../components/rollout
+    # dc1 Pi peering: on-link iBGP single-hop to the UDM SE over the machine
+    # network (br1.10 / 10.101.10.108), pinned via bgp_sourceip so the session
+    # always originates from the machine-network address. BFD timers mirror
+    # MetalLB's bgp-bfd profile (300ms * 3, ~900ms detection) since the UDM
+    # expects BFD from K8S-NODES peers. See issue #964.
 patches:
   - patch: |-
       - op: replace
@@ -17,10 +22,13 @@ patches:
         value: "10.101.1.7"
       - op: replace
         path: /spec/template/spec/containers/0/env/19/value
-        value: "10.101.10.1:65000::true"
+        value: "10.101.10.1:65000::false:::true;300;300;3"
       - op: replace
         path: /spec/template/spec/containers/0/env/20/value
         value: "eth0"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { "name": "bgp_sourceip", "value": "10.101.10.108" }
     target:
       kind: DaemonSet
       name: kube-vip-ds-bgp
