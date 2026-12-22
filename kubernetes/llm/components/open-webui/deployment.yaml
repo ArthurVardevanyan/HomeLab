@@ -42,9 +42,15 @@ spec:
           type: RuntimeDefault
       containers:
         - name: open-webui
-          # renovate: datasource=docker depName=registry.arthurvardevanyan.com/homelab/open-webui
-          # Base: ghcr.io/open-webui/open-webui:v0.14.0 (see Dockerfile.slim in the fork)
-          image: registry.arthurvardevanyan.com/homelab/open-webui:v0.14.0-hotfix@sha256:9cdd7356e3dcd8012f4192e9c2f33f342665d12f34ca265399f030b3f2d088a5
+          # renovate: datasource=docker depName=ghcr.io/open-webui/open-webui
+          # Upstream image. The v0.14.0-hotfix fork (client-header forwarding +
+          # upstream-retry patches, Dockerfile.slim) was dropped 2026-12-22:
+          # its consumers (llama-swap Activity page / client-IP tracking) moved
+          # off the chat path when qwen4-35b-a3b cut over to xe-serve, and
+          # v0.14.2/v0.14.3 carry security fixes the pinned fork base lacked.
+          # See README "Header forwarding" for the full rationale and the
+          # upstream discussions to re-fork against.
+          image: ghcr.io/open-webui/open-webui:v0.14.3@sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076
           imagePullPolicy: IfNotPresent
           args:
             - bash
