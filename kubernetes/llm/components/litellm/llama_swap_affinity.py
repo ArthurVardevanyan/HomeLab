@@ -126,13 +126,12 @@ logger = logging.getLogger(__name__)
 # llama-swap HTTP client settings
 
 # Set of llama.cpp models (identified by their upstream model_id, stripped of
-# GPU suffix).  Only these models support the /slots endpoint.  Explicit
+# GPU suffix). Only these models support the /slots endpoint. Explicit
 # allowlist — never probe at runtime because hitting an unloaded model's
-# /slots path can itself trigger a model load/swap.
-_LLAMA_CPP_MODELS: Final = frozenset({
-    "embed-spread",
-})
-_VLLM_MODELS: Final = frozenset({"35b", "27b"})
+# /slots path can itself trigger a model load/swap. Currently empty: all active
+# profiles use vLLM.
+_LLAMA_CPP_MODELS: Final = frozenset()
+_VLLM_MODELS: Final = frozenset({"35b", "27b", "embed-spread"})
 _LLAMA_SWAP_BASE_URL: Final = os.environ.get(
     "LLAMA_SWAP_BASE_URL", "http://llama-swap-svc.llm.svc.cluster.local.:8080"
 ).rstrip("/")
@@ -209,7 +208,7 @@ def _supports_slots(model_id: str) -> bool:
 
 
 def _supports_vllm_metrics(model_id: str) -> bool:
-    """Return True if *model_id* is a vLLM chat model (has /metrics).
+    """Return True if *model_id* is a vLLM model (has /metrics).
 
     Uses an explicit allowlist — probing an unloaded model's /metrics path
     could trigger a model swap when not covered by upstream.ignorePaths.

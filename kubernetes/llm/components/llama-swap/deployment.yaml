@@ -12,11 +12,12 @@ metadata:
     checkov.io/skip2: CKV_K8S_22=Model Cache Requires Writable Root FS
     checkov.io/skip3: CKV_K8S_23=Upstream Image Requires Root
 spec:
-  # Resident embed-spread host (Qwen3-Embedding-0.6B, preloaded); the
-  # 35b-gpu0 / 27b-gpu1 vLLM profiles stay on demand. Briefly scaled to 0
-  # on 2026-12-22 when embeddings moved to a dedicated pod — that pod was
-  # dropped from the cutover PR and embed-spread lives here again (see
-  # hooks.on_startup.preload in the configmap).
+  # Resident embed-spread host (Qwen3-Embedding-4B size trial, BF16 vLLM
+  # pooling with TP=2, preloaded); the 35b-gpu0 / 27b-gpu1 vLLM chat profiles
+  # stay on demand.
+  # Briefly scaled to 0 on 2026-12-22 when embeddings moved to a dedicated pod —
+  # that pod was dropped from the cutover PR and embed-spread lives here again
+  # (see hooks.on_startup.preload in the configmap).
   replicas: 1
   revisionHistoryLimit: 0
   progressDeadlineSeconds: 1800
@@ -52,7 +53,7 @@ spec:
       containers:
         # Custom image = llama-swap v285 + vLLM XPU nightly (0.36.0rc1 generation, bbeefbde) + cookbook patches
         # renovate: datasource=docker depName=registry.arthurvardevanyan.com/homelab/llama-swap versioning=loose
-        - image: registry.arthurvardevanyan.com/homelab/llama-swap:v285-intel-b13559-511d20e9@sha256:2239b4b4713fdcef0eb4d86d2f1a799661d10ed1ff0c1719fb9a7bae09818a14
+        - image: registry.arthurvardevanyan.com/homelab/llama-swap:v285-intel-b13559-fecbe1c6@sha256:592ce3939f749dfbe35bce50d7d4cb0ea0a648a2f3b8dc48313925245597fd97
           imagePullPolicy: IfNotPresent
           name: llama-swap
           command: ["/app/llama-swap"]
@@ -102,24 +103,32 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 3
           # GPU budget on gpu-1 is 16 units (sharedDevNum 8 per card).
-          # Steady state today: xe-serve 9 + llama-swap 2 + media-ingest 2
-          # = 13. The 2 units below cover the preloaded embed-spread
-          # (layer-split, one unit per card) and the on-demand
+          # Steady state today: xe-serve 9 + llama-swap 3 + media-ingest 2
+          # = 14. The 3 units below cover the preloaded embed-spread
+          # (vLLM TP=2, one unit visible per card) and the on-demand
           # 35b-gpu0/27b-gpu1 vLLM profiles (ZE_AFFINITY_MASK pins each to
-          # its own card). Packed onto one card the gpu0/gpu1 profiles
-          # collide — see components/xe-serve/README.md "Rollout /
-          # rollback".
+          # its own card).
+          # Why 3 and not 2: the plugin's balancedPolicy fills the
+          # less-loaded card first and breaks ties toward card0. With
+          # xe-serve holding card0=4/card1=5 and media-ingest one unit on
+          # each, a 2-unit request always packs onto card0 (observed
+          # 2026-12-22: card0-1+card0-3), so the pod sees only renderD128,
+          # torch.xpu.device_count()=1, and the TP=2 rank-1 worker dies in
+          # vLLM's triton driver check (ZE_AFFINITY_MASK=1 -> 0 devices).
+          # The third unit is forced onto card1 by the balance rule, so
+          # both render nodes are passed in. xe-serve's N+1=9 trick can't
+          # be reused here (9+9+2=20 > 16); 3 units fits at 14/16.
           resources:
             requests:
               cpu: 500m
               memory: 8Gi
               ephemeral-storage: "1Gi"
-              gpu.intel.com/xe: "2"
+              gpu.intel.com/xe: "3"
             limits:
               cpu: "4"
               memory: 12Gi
               ephemeral-storage: "2Gi"
-              gpu.intel.com/xe: "2"
+              gpu.intel.com/xe: "3"
           volumeMounts:
             - name: config
               mountPath: /etc/llama-swap

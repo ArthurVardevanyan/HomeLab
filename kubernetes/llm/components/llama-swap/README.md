@@ -1,10 +1,10 @@
 # llama-swap (LLM Orchestrator)
 
-llama-swap orchestrates **vLLM XPU** and **llama-server** process lifecycles on
-the **Intel Arc Pro B70 (2× GPUs, 64 GB VRAM pooled)** via a config-driven
-model matrix. Chat models (35B-A3B MoE, 27B dense) run on vLLM XPU with
-Multi-Token Prediction (MTP) speculative decoding. Embedding models run on
-llama-server (llama.cpp SYCL).
+llama-swap orchestrates **vLLM XPU** process lifecycles on the **Intel Arc Pro
+B70 (2× GPUs, 64 GB VRAM pooled)** via a config-driven model matrix. Chat
+models (35B-A3B MoE, 27B dense) run on vLLM XPU with Multi-Token Prediction
+(MTP) speculative decoding. Embeddings run on vLLM XPU as a BF16 pooling
+model with tensor parallelism across both GPUs.
 
 ## Table of Contents
 
@@ -47,7 +47,7 @@ llama-server (llama.cpp SYCL).
   - [Scaling](#scaling)
   - [Metrics](#metrics)
     - [Proxy metrics](#proxy-metrics)
-    - [Embedding model metrics (llama.cpp, via metrics-exporter sidecar)](#embedding-model-metrics-llamacpp-via-metrics-exporter-sidecar)
+    - [Model metrics (vLLM, via metrics-exporter sidecar)](#model-metrics-vllm-via-metrics-exporter-sidecar)
   - [LMCache MP Fallback (contingency)](#lmcache-mp-fallback-contingency)
   - [Community References and Tuning Checks](#community-references-and-tuning-checks)
     - [Community repositories](#community-repositories)
@@ -60,20 +60,20 @@ llama-server (llama.cpp SYCL).
 
 ## Model Matrix
 
-Each model runs as an independent process bound to one of the two GPUs. The
-matrix guarantees **exactly one model per GPU** per set — no stacking, no
-spillover.
+Each active model runs as an independent vLLM process. Chat profiles pin one
+GPU each, while `embed-spread` spans both with TP=2. The matrix chooses a
+compatible set of models for the available GPU units.
 
-| Model id                | Backend   | Model                                         | Context |
-| ----------------------- | --------- | --------------------------------------------- | ------- |
-| `35b-gpu0` / `35b-gpu1` | vLLM      | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision) | 256K    |
-| `27b-gpu0` / `27b-gpu1` | vLLM      | Qwen3.8-27B (dense, GPTQ-Int4, with vision)   | 131K    |
-| `embed-spread`          | llama.cpp | Qwen3-Embedding-0.6B (Q8_0 GGUF)              | 120K    |
+| Model id                | Backend | Model                                         | Context |
+| ----------------------- | ------- | --------------------------------------------- | ------- |
+| `35b-gpu0` / `35b-gpu1` | vLLM    | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision) | 256K    |
+| `27b-gpu0` / `27b-gpu1` | vLLM    | Qwen3.8-27B (dense, GPTQ-Int4, with vision)   | 131K    |
+| `embed-spread`          | vLLM    | Qwen3-Embedding-4B (BF16 pooling, TP=2)       | 24K     |
 
 **qwen4-35b-a3b is no longer a llama-swap profile** — since 2026-12-22
 the default chat model is served by the standalone xe-serve deployment
 ([../xe-serve/README.md](../xe-serve/README.md)), which takes 9 of the 16
-GPU units; llama-swap holds 2 and media-ingest holds 2. The vLLM FP8
+GPU units; llama-swap holds 3 and media-ingest holds 2. The vLLM FP8
 profile qwen4 replaces is documented in
 [Measured Performance (2026-12-22)](#measured-performance-2026-12-22).
 
@@ -87,21 +87,20 @@ profile qwen4 replaces is documented in
 > ahead of oneAPI, so llama-server bound vLLM's Intel OpenMP runtime
 > instead of the oneAPI 2025.3 runtime it was built against. Fixed by
 > routing llama.cpp through `llama-device-wrapper.sh`, which points it at a
-> hermetic runtime vendored into `/app/rt/` (see the containerfile). See
-> the `embed-spread` model comment in `llama-swap.yaml` for the full
-> writeup.
+> hermetic runtime vendored into `/app/rt/` (see the containerfile). That
+> llama.cpp path is retired now that embeddings run on vLLM, but the runtime
+> and wrapper remain in the image for rollback.
 
-The **matrix** uses sets that pick exactly one model per GPU. The solver picks
-a set, guaranteeing at most one model per GPU. **Only
+The **matrix** uses sets that select models allowed to coexist. Only
 `dual_35b0-27b1-spread` (`35b-gpu0` + `27b-gpu1` + `embed-spread`) is
-currently active**; the others below are commented out in `llama-swap.yaml`
-and listed for reference. `embed-spread` is the sole startup preload;
-`35b-gpu0` and `27b-gpu1` load on demand alongside it — with llama-swap's
-2 GPU units they no longer evict the chat model (the old `qwen4_spread`
-set is gone; see
+currently active: one chat model per GPU plus the TP=2 embedding profile.
+The other sets below are commented out in `llama-swap.yaml` and listed for
+reference. `embed-spread` is the sole startup preload; `35b-gpu0` and
+`27b-gpu1` load on demand alongside it — with llama-swap's 2 GPU units they
+no longer evict the chat model (the old `qwen4_spread` set is gone; see
 [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881) for the
-pre-cutover topology). A model in no active set (`35b-gpu1`, `27b-gpu0`)
-can only run alone, so requesting it evicts every other llama-swap model.
+pre-cutover topology). A model in no active set (`35b-gpu1`, `27b-gpu0`) can
+only run alone, so requesting it evicts every other llama-swap model.
 
 - **Dual** (same model on both GPUs): `dual_35b`, `dual_27b`
   — requires both GPUs, provides redundancy and doubles throughput for
@@ -247,18 +246,19 @@ older base the patches were written for, not the current nightly).
 
 ### SYCL / Level Zero env
 
-Same env vars as the llama.cpp era — `ZE_FLAT_DEVICE_HIERARCHY=COMPOSITE`,
-`GGML_SYCL_ENABLE_GRAPH=1` for llama-server children. vLLM itself uses
-`VLLM_TARGET_DEVICE=xpu`, `VLLM_XPU_ENABLE_XPU_GRAPH=1`, and
-`PYTORCH_ALLOC_CONF=expandable_segments:True` (image-wide default,
-anti-fragmentation).
-**Do not** set `expandable_segments:False` globally or per-model: an earlier
-attempt at exactly that fragmented every weight allocation into ~20 MiB
+The legacy llama.cpp variables (`ZE_FLAT_DEVICE_HIERARCHY=COMPOSITE`,
+`GGML_SYCL_ENABLE_GRAPH=1`) are no longer used by any active profile. vLLM
+uses `VLLM_TARGET_DEVICE=xpu`, `VLLM_XPU_ENABLE_XPU_GRAPH=1`, and
+`PYTORCH_ALLOC_CONF=expandable_segments:True` by default
+(anti-fragmentation).
+**Do not** set `expandable_segments:False` globally or for single-GPU
+profiles: an earlier attempt fragmented every weight allocation into ~20 MiB
 chunks and caused a Level Zero CAT error (device-lost crash) on the 35B MoE
-model at inference time. The one exception is `qwen4-35b-a3b` (TP=2): oneCCL
-2022.1.2 segfaults in libfabric on the first all-reduce when buffers come from
-the expandable-segments allocator, so that entry alone sets
-`PYTORCH_ALLOC_CONF=expandable_segments:False`. Watch it for device-lost
+model at inference time. The exceptions are the two TP=2 profiles
+(`embed-spread` and the disabled `qwen4-35b-a3b` fallback): oneCCL 2022.1.2
+segfaults in libfabric on the first collective when buffers come from the
+expandable-segments allocator, so those entries set
+`PYTORCH_ALLOC_CONF=expandable_segments:False`. Watch them for device-lost
 errors at inference time.
 
 `SYCL_CACHE_PERSISTENT=0` — not enabled (causes hard crash at SYCL init,
@@ -266,11 +266,10 @@ bisected: graph-only boots clean, cache-only fails).
 
 ## Model lifecycle (direct process management)
 
-Every model — vLLM and llama.cpp alike — is a direct child process of
-llama-swap. There is no proxy wrapper in front of vLLM and no vLLM sleep
-mode: vLLM models run `/opt/venv/bin/vllm serve` on the `${PORT}`
-llama-swap assigns them (macro `cmd_base_vllm` in `llama-swap.yaml`), and
-llama-swap:
+Every active model — chat and embedding alike — is a direct vLLM child process
+of llama-swap. There is no proxy wrapper and no vLLM sleep mode: vLLM models
+run `/opt/venv/bin/vllm serve` on the `${PORT}` llama-swap assigns them
+(macro `cmd_base_vllm` in `llama-swap.yaml`), and llama-swap:
 
 - polls the model's `/health` endpoint until ready (`healthCheckTimeout:
 900`),
@@ -282,10 +281,9 @@ llama-swap:
   listener survives a swap.
 
 A matrix eviction therefore stops the process; the next request for an
-evicted model is a cold start (~120–180 s for the GPTQ-Int4 chat models,
-~45–90 s for `embed-spread` — see [Preload times](#preload-times)). All
-models have `ttl: 0` and stay resident until another model's request evicts
-them.
+evicted model is a cold start (~120–180 s for the GPTQ-Int4 chat models;
+`embed-spread` is preloaded and normally never evicted). All models have
+`ttl: 0` and stay resident until another model's request evicts them.
 
 > **Why no wrapper / sleep mode:** the `vllm-wrapper` reverse proxy existed
 > to front vLLM's level-2 sleep mode (PVC-backed weight discard/wake) and a
@@ -655,7 +653,7 @@ xe-serve knobs live only in the xe-serve README.
 The node exposes a flat pool of **16 GPU units** (`gpu.intel.com/xe`): the
 device plugin advertises 8 units per card (`sharedDevNum: 8`, 2× Arc Pro
 B70). Steady state after the 2026-12-22 wave is **xe-serve 9 + llama-swap
-2 + media-ingest 2 = 13 of 16** (3 free). xe-serve requests 9 = N+1 over
+3 + media-ingest 2 = 14 of 16** (2 free). xe-serve requests 9 = N+1 over
 what a single card holds: the
 request can never pack onto one card, so the TP=2 ranks are guaranteed one
 per card regardless of allocation policy. (Before `sharedDevNum` was raised
@@ -665,17 +663,25 @@ and TP=2 would fail to boot. The delete-and-reroll runbook lives in the
 [xe-serve README → Rollout / rollback](../xe-serve/README.md#rollout--rollback)
 and should no longer be needed.)
 
-This pod and media-ingest each request 2 units so **both cards become
-visible in each pod**: `embed-spread` layer-splits the 0.6B model
-(`--split-mode layer --tensor-split 1,1`) and media-ingest enumerates both
-`/dev/dri/renderD*` nodes. The `balanced` policy splits a 2-unit request
-only while per-card availability is exactly even (it is a pool equalizer,
-not a spread guarantee); when packed, both workloads degrade gracefully to
-single-card operation — unlike xe-serve, they never crash, so no reroll is
-required. The on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles pin their own
-card via `ZE_AFFINITY_MASK`; if the scheduler ever packs both of this pod's
-units onto one card those profiles collide and the delete-and-reroll
-procedure applies.
+This pod requests **3 units** and media-ingest 2 so **both cards become
+visible in each pod**: `embed-spread` spreads its 4B BF16 model across the
+cards with vLLM TP=2, and media-ingest enumerates both `/dev/dri/renderD*`
+nodes. The plugin's `balancedPolicy` fills the less-loaded card first and
+breaks ties toward card0 — it is a pool equalizer, not a spread guarantee.
+With xe-serve at card0=4/card1=5 and media-ingest holding one unit per card,
+a 2-unit request deterministically packs onto card0 (observed 2026-12-22 as
+`card0-1 + card0-3`), leaving the pod with a single `renderD128` node:
+`torch.xpu.device_count()=1`, and the TP=2 rank-1 worker then aborts in
+vLLM's triton driver check (`ZE_AFFINITY_MASK=1` → 0 visible devices →
+`HAS_TRITON=False` → "vLLM's model runner requires Triton"). The third unit
+is pushed onto card1 by the balance rule, so both render nodes are passed
+in. xe-serve's N+1=9 guarantee cannot be reused here (9+9+2=20 > 16), so 3
+units is the smallest request that yields one unit per card under the
+current steady-state balance. media-ingest degrades gracefully to
+single-card operation when packed. The on-demand `35b-gpu0` / `27b-gpu1`
+vLLM profiles pin their own card via `ZE_AFFINITY_MASK`; if a future
+allocation change ever packs this pod's units onto one card again, those
+profiles and TP=2 embeddings collide and the unit count must be revisited.
 
 ## Memory model
 
@@ -689,12 +695,12 @@ SYCL runtime buffers.
 VRAM usage is fixed at load and does not grow with session activity. The total
 includes weights, KV cache, and vLLM engine overhead:
 
-| Model                | Weights     | KV cache (fp8)               | Headroom     |
-| -------------------- | ----------- | ---------------------------- | ------------ |
-| qwen4-35b-a3b (TP=2) | ~28 GiB/GPU | ~1.7 GiB/GPU (3.4 GiB total) | ~0.3–0.9 GiB |
-| 35B-A3B (256K)       | ~23.4 GiB   | ~4.8 GiB                     | ~3.8 GiB     |
-| 27B (190K)           | ~18.2 GiB   | ~2.9 GiB                     | ~9.8 GiB     |
-| embed-spread (120K)  | ~0.4 GiB    | ~0.5 GiB                     | ~31.1 GiB    |
+| Model                          | Weights       | KV cache                     | Headroom     |
+| ------------------------------ | ------------- | ---------------------------- | ------------ |
+| qwen4-35b-a3b (TP=2)           | ~28 GiB/GPU   | ~1.7 GiB/GPU (3.4 GiB total) | ~0.3–0.9 GiB |
+| 35B-A3B (256K)                 | ~23.4 GiB     | ~4.8 GiB (fp8)               | ~3.8 GiB     |
+| 27B (190K)                     | ~18.2 GiB     | ~2.9 GiB (fp8)               | ~9.8 GiB     |
+| embed-spread (24K, BF16, TP=2) | ~3.82 GiB/GPU | ~1.7 GiB/GPU (0.20 budget)   | ~24 GiB/GPU  |
 
 > qwen4 row measured 2026-12-08 via `xpu-smi` (32.3/32.6 GiB on GPU0,
 > 31.8/32.6 GiB on GPU1): it runs nearly VRAM-full by design
@@ -706,8 +712,17 @@ includes weights, KV cache, and vLLM engine overhead:
 > Figures for the other rows are approximate and predate the
 > `--gpu-memory-utilization 0.93` tuning pass; the ratios (weights dominate,
 > KV cache is small relative to weights on both hybrid GDN models) still
-> hold. Query `vllm:cache_config_info` on the model's proxied `/metrics`
-> endpoint for exact live `kv_cache_size_tokens` and `kv_cache_max_concurrency`.
+> hold. The BF16 TP=2 embedding row is from the 2026-12-22 vLLM startup
+> diagnostic at the 0.20 budget (~6.1 GiB/card): model loading used
+> ~3.82 GiB/GPU and ~1.73 GiB remained available for KV cache. The
+> checkpoint's 32K context needs ~2.25 GiB, so vLLM rejected it and estimated
+> 25152 tokens as the maximum; the profile uses 24576 (24K) instead. The 0.20
+> budget was chosen because 0.25 (7.57 GiB) failed vLLM's startup memory check
+> when only ~6.7 GiB was free on the card (xe-serve in a deep session). vLLM's
+> internal queue absorbs concurrency beyond the KV pool instead of needing a
+> bigger budget. Query `vllm:cache_config_info` on the model's proxied
+> `/metrics` endpoint for exact live `kv_cache_size_tokens` and
+> `kv_cache_max_concurrency`.
 
 VRAM headroom accounts for SYCL runtime (~1–2 GB) and vLLM engine overhead
 (tokenizer, scheduler, KV cache manager). If the pod OOMs on model load or
@@ -843,22 +858,23 @@ offloading yet; offloading is only on the hidden models as requested.
 
 ## GPU Backend: SYCL (not Vulkan)
 
-llama-swap uses Intel's SYCL/Level Zero backend for both llama.cpp
-(embedding models) and vLLM (chat models). Device targeting differs by
-engine:
+llama-swap uses Intel's SYCL/Level Zero backend through vLLM for every active
+model. Device targeting is controlled by `ZE_AFFINITY_MASK`:
 
-- **llama.cpp (`embed-spread`)**: `ONEAPI_DEVICE_SELECTOR=level_zero:0,1`
-  — llama.cpp honors this var directly to pick/limit visible devices.
-- **vLLM (`35b-*` / `27b-*`)**: `ZE_AFFINITY_MASK=0` or `=1` only.
-  `ONEAPI_DEVICE_SELECTOR` is **not** set for vLLM models — verified it has
-  no effect on `torch.xpu.device_count()` or device selection at all.
-  vLLM's `XPUPlatform.device_control_env_var` is `ZE_AFFINITY_MASK`; vLLM
+- `ZE_AFFINITY_MASK=0` or `=1` pins a profile to one card.
+- `ZE_AFFINITY_MASK=0,1` plus `--tensor-parallel-size 2` spreads `embed-spread`
+  across both cards.
+- `ONEAPI_DEVICE_SELECTOR` is **not** used by vLLM — verified it has no effect
+  on `torch.xpu.device_count()` or device selection at all. vLLM's
+  `XPUPlatform.device_control_env_var` is `ZE_AFFINITY_MASK`; vLLM
   re-translates logical↔physical device IDs through this var itself
-  (`vllm/platforms/interface.py`), so it's the only lever that actually
-  works, and the only one vLLM expects to own.
+  (`vllm/platforms/interface.py`), so it's the only lever that actually works,
+  and the only one vLLM expects to own.
 
-Chat models run on vLLM XPU (`VLLM_TARGET_DEVICE=xpu`) — the same SYCL/Level
-Zero path via PyTorch/XPU. No Mesa/Vulkan userspace is needed.
+All models run on vLLM XPU (`VLLM_TARGET_DEVICE=xpu`) — the SYCL/Level Zero
+path via PyTorch/XPU. No Mesa/Vulkan userspace is needed. The image retains
+the retired llama.cpp runtime for rollback; its historical
+`ONEAPI_DEVICE_SELECTOR=level_zero:0,1` setting is no longer active.
 
 ### Image tag
 
@@ -870,14 +886,17 @@ image build, and a short commit SHA of the containerfile/patches. The PaC build
 ### Preload times
 
 vLLM cold starts include: SYCL context init (~15 s), model weight loading
-(~60–90 s), and engine warm-up (~30–60 s). Total: ~120–180 s. Embedding
-models (llama.cpp) load in ~45–90 s.
+(~60–90 s), and engine warm-up (~30–60 s). Total: ~120–180 s for the
+GPTQ-Int4 chat models. The BF16 TP=2 embedding profile uses the same vLLM
+startup path; record its first post-cutover startup time here and replace the
+former llama.cpp estimate.
 
-Confirm the SYCL backend from inside the pod:
+Confirm the vLLM XPU/SYCL backend from inside the pod (llama-swap streams
+child-process logs, and the engine logs device detection at startup):
 
 ```bash
 export KUBECONFIG=$HOME/.kube/okd
-oc -n llm exec deploy/llama-swap -- /app/llama-server --help 2>&1 | grep -iE "sycl|level.zero|ze"
+oc -n llm logs deploy/llama-swap -c llama-swap | grep -iE "xpu|level.zero|sycl" | head
 # or, from a debug pod with gpu.intel.com/xe request:
 xpu-smi stats -d 0
 clinfo | grep -i "Device Name"
@@ -897,8 +916,8 @@ matrix solver treats a model in no set as able to run only alone).
 - **27B and 35B models**: `ttl: 0`; an eviction stops the process and the
   next request cold-starts it (see
   [Model lifecycle](#model-lifecycle-direct-process-management)).
-- **1 embedding model** (`embed-spread`): loaded at boot, shared across both
-  GPUs via `--split-mode layer --tensor-split 1,1`.
+- **1 embedding model** (`embed-spread`): loaded at boot and spread across both
+  GPUs with vLLM `--tensor-parallel-size 2`.
 
 For higher throughput, uncommenting more `matrix.vars` and `matrix.sets` in
 `llama-swap.yaml` (and the matching LiteLLM deployments) would enable:
@@ -910,8 +929,8 @@ For higher throughput, uncommenting more `matrix.vars` and `matrix.sets` in
   on the other, for maximum flexibility without full-model loading.
 - **Embed spread** (`dual_35b-spread`, `dual_27b-spread`,
   `dual_35b0-27b1-spread`, `dual_27b0-35b1-spread`): chat models on both
-  GPUs + embedding model spread across both GPUs (~2 GB total). Embed runs
-  alongside chat.
+  GPUs + embedding model spread across both GPUs (~7.5 GiB BF16 weights for
+  the pair before KV/engine overhead). Embed runs alongside chat.
 - **Embed spread standalone** (`embed_spread`): embed-only mode when no chat
   is needed.
 - **Multiple llama-swap replicas** with a LoadBalancer: add replicas in
@@ -930,10 +949,10 @@ active set, on-demand selection is limited to requests that fall inside it;
 ## Metrics
 
 llama-swap exposes **proxy-level** Prometheus metrics on `/metrics` (port 8080).
-For chat models (vLLM), token-throughput metrics come from the vLLM
-`/metrics` endpoint on the child process's own ephemeral upstream port
-(assigned per-model by llama-swap, not fixed). Embedding models (llama.cpp)
-still expose `llamacpp:*` metrics via the metrics-exporter sidecar on port 9100.
+All active models run on vLLM, so their token/request metrics come from each
+child process's `/metrics` endpoint on the ephemeral upstream port assigned by
+llama-swap. The metrics-exporter sidecar discovers those ports and re-exposes
+the series with a `model` label on port 9100.
 
 ### Proxy metrics
 
@@ -945,28 +964,22 @@ still expose `llamacpp:*` metrics via the metrics-exporter sidecar on port 9100.
 | `llamaswap_load_average`        | Gauge   | Load average (labels: 1m, 5m, 15m)                       |
 | `llamaswap_network_bytes_total` | Counter | Network bytes transferred (labels: interface, direction) |
 
-### Embedding model metrics (llama.cpp, via metrics-exporter sidecar)
+### Model metrics (vLLM, via metrics-exporter sidecar)
 
-The metrics-exporter sidecar discovers active embedding models by polling
-`GET /running` on the llama-swap API every 10s, scrapes each llama-server
-child's `/metrics` endpoint, and re-exposes aggregated series on port 9100:
+The metrics-exporter sidecar discovers active models by polling `GET /running`
+on the llama-swap API every 10s, scrapes each vLLM child's `/metrics` endpoint,
+and re-exposes aggregated series on port 9100:
 
-| Metric                            | Type    | Description                      |
-| --------------------------------- | ------- | -------------------------------- |
-| `llamacpp:prompt_tokens_total`    | Counter | Prompt tokens processed          |
-| `llamacpp:tokens_predicted_total` | Counter | Generation tokens processed      |
-| `llamacpp:n_tokens_max`           | Counter | High-watermark context size seen |
-| `llamacpp:requests_processing`    | Gauge   | Requests currently processing    |
-| `llamacpp:requests_deferred`      | Gauge   | Requests deferred (queued)       |
+| Metric                         | Type    | Description                            |
+| ------------------------------ | ------- | -------------------------------------- |
+| `vllm:num_requests_running`    | Gauge   | Requests currently running             |
+| `vllm:num_requests_waiting`    | Gauge   | Requests waiting for a scheduling slot |
+| `vllm:prompt_tokens_total`     | Counter | Prompt tokens processed                |
+| `vllm:generation_tokens_total` | Counter | Tokens generated (zero for embeddings) |
+| `vllm:kv_cache_usage_perc`     | Gauge   | KV-cache utilization (0–1)             |
 
-Chat model metrics (vLLM) are exposed on the child process's own ephemeral
-port and can be scraped via the llama-swap proxy:
-`GET http://127.0.0.1:8080/upstream/<model-id>/metrics` — vLLM's `/metrics`
-endpoint is proxied through llama-swap when the model is loaded. Includes
-`vllm:cache_config_info` (KV cache size, `kv_cache_max_concurrency`,
-`gpu_memory_utilization`) and `vllm:num_requests_waiting_by_reason`
-(`capacity` = waiting for a free `max-num-seqs` slot, `deferred` = blocked
-by other transient constraints).
+Chat model metrics additionally include prefix-cache and speculative-decoding
+series; see `kubernetes/llm/README.md` "Metrics" for the full list.
 
 ## LMCache MP Fallback (contingency)
 

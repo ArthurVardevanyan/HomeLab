@@ -157,20 +157,34 @@ model_list:
   #     input_cost_per_token: 0.000000013
   #     output_cost_per_token: 0.000000013
 
-  # --- Embed Spread (0.6B, both GPUs) ---
+  # --- Embed Spread (4B BF16 size trial, TP=2 on both GPUs) ---
   # Back in llama-swap (embed-spread, preloaded) as of 2026-12-22: the
   # standalone components/embeddings/ pod was dropped from the cutover PR.
-  - model_name: qwen3-embedding-0.6b
+  # It moved from llama.cpp Q8_0 GGUF to vLLM BF16 pooling on 2026-12-22 and
+  # is trialing the same-family 4B checkpoint since. The public model_name
+  # is the size-agnostic qwen3-embedding (renamed from
+  # qwen3-embedding-0.6b on 2026-12-22) so it stays accurate whichever
+  # checkpoint the trial keeps; the rename runbook (LiteLLM allowlist +
+  # knowledge-base embedder updates) is in components/open-webui/README.md.
+  - model_name: qwen3-embedding
     litellm_params:
       model: openai/embed-spread
       api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1
       api_key: "dummy"
       input_cost_per_token: 0.000000001
-      rpm: 480
-      max_parallel_requests: 10
+      # vLLM queues internally (continuous batching, --max-num-seqs 20) and
+      # llama-swap caps the profile at concurrencyLimit 20, so LiteLLM no
+      # longer needs to throttle tightly: align its cap with the upstream
+      # queue depth and let bursts wait inside vLLM instead of being
+      # rejected/retried here. rpm 1200 ~= 20 concurrent at ~1 req/s each
+      # (reindex bursts drain through the vLLM queue). Retries are only for
+      # genuine failures (preload/restart windows), not "busy" backpressure,
+      # so they are fewer and less frequent than the llama.cpp era.
+      rpm: 1200
+      max_parallel_requests: 20
       timeout: 600
-      num_retries: 3
-      retry_after: 3
+      num_retries: 2
+      retry_after: 5
 
   # --- Flash-Next (External OpenAI-Compatible) ---
   - model_name: qwen3.8-flash-next
@@ -221,8 +235,8 @@ router_general_settings:
   #  #                                         the active session (queue
   #  #                                         on the resident GPU instead)
   #  #   - both candidates resident and ready -> round-robin (Option B).
-  #  #     Note: vLLM chat models lack a /slots endpoint, so least-busy
-  #  #     polling via /slots only works for the embed-spread model.
+  #  #     Note: vLLM backends lack a /slots endpoint, so least-busy polling
+  #  #     via /slots is unavailable while all active profiles use vLLM.
   #  #     See the "Known limitation — no intra-pair load balancing for vLLM"
   #  #     section in llama_swap_affinity.py for Option C details.
   #  # Session recency window: 300s. If a GPU was served within this window,

@@ -5,17 +5,17 @@ Native C++20 / Level-Zero inference engine
 **XeBit4 GPTQ-G16 export** of `Qwen4-35B-A3B` on both Arc Pro B70s of
 `gpu-1`. Since 2026-12-22 it is the primary chat backend: LiteLLM routes
 `qwen4-35b-a3b` (and `-agentic`) straight to `xe-serve-svc:8080`, bypassing
-llama-swap, which keeps the resident `embed-spread` embedding model and the
-on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles. xe-serve v0.18.0 has no
-`/v1/embeddings` endpoint or embedding/pooling inference path, so
-Qwen3-Embedding-0.6B remains on llama.cpp; moving it would require engine
-support, not merely a different model package.
+llama-swap, which keeps the resident `embed-spread` BF16 vLLM embedding
+profile and the on-demand `35b-gpu0` / `27b-gpu1` vLLM chat profiles.
+xe-serve (v0.19.0) has no `/v1/embeddings` endpoint or embedding/pooling
+inference path, so embeddings remain in llama-swap.
 
 ## Table of Contents
 
 - [xe-serve](#xe-serve)
   - [Table of Contents](#table-of-contents)
   - [Why a separate engine](#why-a-separate-engine)
+  - [Vision (v0.19.0, 2026-12-22)](#vision-v0190-2026-12-22)
   - [Launcher sidecar — evaluated and removed](#launcher-sidecar--evaluated-and-removed-2026-12-22)
   - [Sizing](#sizing)
   - [Measured Performance (bf16/256K, 2026-12-22)](#measured-performance-bf16256k-2026-12-22)
@@ -43,6 +43,39 @@ support, not merely a different model package.
   image base cannot exec. A from-source in-image build is the future
   consolidation path, not this PR.
 
+## Vision (v0.19.0, 2026-12-22)
+
+`qwen4-35b-a3b` accepts OpenAI `image_url` content parts since the v0.19.0
+upgrade; before it the engine reported `"vision": false` on
+`/v1/capabilities` and rejected images with
+`Chat content part type 'image_url' is not supported (this server is text
+only)`.
+
+- **Engine**: `ghcr.io/sergiiob/xe-serve:v0.19.0` (pinned index digest).
+  The image bundles its mandatory 47-module kernel pack (release tarball
+  SHA-256-verified at image build time), so the deny-all egress policy
+  still needs no exception. It also pins Intel Compute Runtime 26.44 +
+  Level Zero 1.37, exposing **+0.95 GiB usable VRAM per B70** (31.25 vs
+  30.3 GiB), which the auto-sized KV pool picks up as extra headroom at
+  boot, and runs as a non-root `xe` user upstream (the SCC still injects
+  the namespace UID; `HOME` stays `/tmp` for scratch writes).
+- **Weights**: the XeBit4 checkpoint predates the bundled-vision repos, so
+  the model downloader adds the pinned BF16 `qwen4_vision.safetensors`
+  sidecar (**893179504 bytes / 851.8 MiB**, SHA-256 `8d3019f9…f86297`,
+  from the XeBit4.9 repo — same base model; the ViT+merger are BF16 and
+  tier-agnostic) into the checkpoint directory. No text-checkpoint
+  replacement, no full-repo download.
+- **Residency**: `--vision-residency ram` — the ViT is staged in host RAM
+  and lifted to VRAM only while encoding (up to ~620 MiB transient) instead
+  of permanently holding ~1 GiB/card (`auto`/`vram`). `--vision-residency
+cpu` (new in v0.19.0) is the zero-VRAM fallback, but on the Ryzen 5 3600
+  (no AVX-512BF16) it takes the slow scalar path.
+- **Verify after rollout**: `/v1/capabilities` reports `"vision": true`;
+  test an `image_url` chat request plus a text-only regression, and recheck
+  per-card VRAM after the first image (transient encoder spike).
+- **Rollback**: revert the image pin and the `--vision` /
+  `--vision-residency` args; the sidecar file is inert when unused.
+
 ## Launcher sidecar — evaluated and removed (2026-12-22)
 
 The engine ships a `launcher` subcommand with an embedded web UI, tried for
@@ -69,7 +102,7 @@ for externally started engines, not a manifest change.
 | `--max-seq 262144`   | 256K / session      | published Qwen4 `--max-model-len` and the xe-serve launcher default for >=28 GiB cards; fleet prompts p50 48K, **p90 155K**. Post-rollout c1/c4/c8 throughput is 176.85/386.13/477.54 tok/s; an independent 83,788-token NIAH probe passed (see "Measured Performance")                                                            |
 | `--mtp-k 1`          | 86% acceptance      | measured better than k=3 in this engine                                                                                                                                                                                                                                                                                            |
 | `--max-concurrent 8` | recipe default      | bench scaled to c8 without saturation                                                                                                                                                                                                                                                                                              |
-| GPU units            | 9 of 16             | 9 = sharedDevNum (8) + 1. The N+1 request can never pack onto a single card, so the scheduler draws from **both** physical cards regardless of allocation policy (TP=2 needs one unit visible per card; a plain "2" could pack onto one card). Steady-state budget on gpu-1: xe-serve 9 + llama-swap 2 + media-ingest 2 = 13 of 16 |
+| GPU units            | 9 of 16             | 9 = sharedDevNum (8) + 1. The N+1 request can never pack onto a single card, so the scheduler draws from **both** physical cards regardless of allocation policy (TP=2 needs one unit visible per card; a plain "2" could pack onto one card). Steady-state budget on gpu-1: xe-serve 9 + llama-swap 3 + media-ingest 2 = 14 of 16 |
 | Memory limit         | 40Gi (request 8Gi)  | must exceed the mmap'd weights (~28 GiB) + host working set — cgroup v2 charges the engine's mmap'd file pages to the container; see "Memory limit sizing" below                                                                                                                                                                   |
 
 The kernel pack ships inside the image: no egress needed under the
@@ -329,12 +362,12 @@ xe-serve's 9-unit request (N+1) is larger than one card holds, so the
 scheduler must spread the TP=2 ranks across both cards regardless of
 allocation policy — the unit lottery no longer applies to this workload; a
 CrashLoop after sync is something other than spread. The other 2-unit
-consumers — llama-swap (resident `embed-spread`, layer-split) and
-media-ingest — request 2 each so both cards become visible, and the
-`balanced` policy splits those requests while per-card availability is
-even; when packed they degrade to single-card operation instead of
-crashing. See the llama-swap
-README "GPU budget after the split".
+consumers — llama-swap (resident `embed-spread`, vLLM TP=2) and media-ingest —
+request 2 each so both cards become visible, and the `balanced` policy splits
+those requests while per-card availability is even. media-ingest degrades to
+single-card operation when packed; the TP=2 embedding profile may require the
+same delete-and-reroll procedure as xe-serve if both units are packed. See
+the llama-swap README "GPU budget after the split".
 
 **Health/readiness**: `/health` (200) and `/v1/models`; there is no
 `/ready`. The image warns "running as root" — accepted via checkov skips
