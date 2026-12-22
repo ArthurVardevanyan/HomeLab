@@ -66,8 +66,9 @@ model_list:
 
   # --- Qwen 35B for OpenShift Lightspeed agentic runs ---
   # Same backend as qwen3.6-35b-a3b. The "-agentic" suffix makes
-  # strip_agentic_params.py drop response_format and tools[].function.strict,
-  # which otherwise stop vLLM from emitting tool calls (vllm#39929, vllm#55152).
+  # strip_agentic_params.py drop response_format (the backend hard-rejects
+  # tools+response_format with HTTP 400), tools[].function.strict, and the
+  # JSON Schema keywords its structured-output engine does not support.
   # - model_name: qwen3.6-35b-a3b-agentic
   #   model_info:
   #     disable_background_health_check: true
@@ -87,8 +88,10 @@ model_list:
   # --- Qwen 4 35B-A3B for OpenShift Lightspeed agentic runs ---
   # Same backend as qwen4-35b-a3b (xe-serve since 2026-12-22, see
   # components/xe-serve/). The "-agentic" suffix makes
-  # strip_agentic_params.py drop response_format and tools[].function.strict,
-  # which stop strict-mode emitters from breaking tool-call emission.
+  # strip_agentic_params.py drop response_format and tools[].function.strict
+  # (xe-serve rejects tools+response_format with HTTP 400) and sanitize
+  # response_format schemas (the engine rejects pattern/length/item-count
+  # keywords; the AnalysisResult CRD enforces them server-side).
   - model_name: qwen4-35b-a3b-agentic
     model_info:
       disable_background_health_check: true

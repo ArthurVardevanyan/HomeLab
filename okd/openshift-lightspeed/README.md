@@ -11,7 +11,7 @@
     - [Rollout](#rollout)
     - [Verification](#verification)
     - [Rollback](#rollback)
-  - [Tool-Result Inspection Guardrail (disabled)](#tool-result-inspection-guardrail-disabled)
+  - [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail)
   - [Directory Structure](#directory-structure)
   - [Components](#components)
   - [ArgoCD](#argocd)
@@ -25,14 +25,14 @@
     - [2. Sandbox pods cannot reach LiteLLM (fixed)](#2-sandbox-pods-cannot-reach-litellm-fixed)
     - [3. MCP session 404 with multiple replicas (fixed, inferred)](#3-mcp-session-404-with-multiple-replicas-fixed-inferred)
     - [4. Chat has no tools by default (workaround)](#4-chat-has-no-tools-by-default-workaround)
-    - [5. Model never calls tools (vLLM bugs, workaround)](#5-model-never-calls-tools-vllm-bugs-workaround)
+    - [5. Model never calls tools (backend bugs, workaround)](#5-model-never-calls-tools-backend-bugs-workaround)
     - [6. `result CR missing options` (open)](#6-result-cr-missing-options-open)
     - [7. `tokenUsage` always 0 (open)](#7-tokenusage-always-0-open)
     - [8. Sandbox pod and logs deleted immediately (open)](#8-sandbox-pod-and-logs-deleted-immediately-open)
     - [9. Console "Loading logs..." never finishes (open, upstream)](#9-console-loading-logs-never-finishes-open-upstream)
     - [10. `disable_auth` patch lost on reconcile (fixed)](#10-disable_auth-patch-lost-on-reconcile-fixed)
     - [11. MCP tools filtered (open, not analyzed)](#11-mcp-tools-filtered-open-not-analyzed)
-    - [12. Chat tool result fails the safety inspection (workaround)](#12-chat-tool-result-fails-the-safety-inspection-workaround)
+    - [12. Chat tool result fails the safety inspection (fixed)](#12-chat-tool-result-fails-the-safety-inspection-fixed)
     - [13. Chat aborts: "Tool results exceeded the remaining token budget" (fixed)](#13-chat-aborts-tool-results-exceeded-the-remaining-token-budget-fixed)
     - [14. Runs fail: "Recursion limit of 40 reached" (fixed)](#14-runs-fail-recursion-limit-of-40-reached-fixed)
   - [Troubleshooting](#troubleshooting)
@@ -44,7 +44,7 @@
 
 ## Overview
 
-OpenShift Lightspeed (OLS) is an AI assistant deployed on OKD 5.x. It provides a chat UI and, as a tech preview, agentic runs that investigate the cluster and propose fixes. Both use LLMs served through LiteLLM (currently qwen4-35b-a3b on vLLM).
+OpenShift Lightspeed (OLS) is an AI assistant deployed on OKD 5.x. It provides a chat UI and, as a tech preview, agentic runs that investigate the cluster and propose fixes. Both use LLMs served through LiteLLM (currently qwen4-35b-a3b on xe-serve).
 
 ## OIDC Auth Fix
 
@@ -122,23 +122,25 @@ It regenerates the `olsconfig` ConfigMap from the CR, which drops the hand-patch
 
 **Executed 2026-12-20** as part of the revert described in the status note above. Procedure as documented here: delete the `uid` mapping and the `claimValidationRules` block from the Authentication CR and sync. The cluster-authentication-operator re-defaults uid to the raw `sub` claim (another kube-apiserver roll). Nothing was needed on the OLS side: the app server (operator v2.0.3) now validates user IDs with `check_user_id`, a bounded opaque-string check, so the raw snowflake `sub` is accepted and `ValueError: Invalid user ID` does not return. Post-revert verification: `kubectl auth whoami -o yaml` as a regular OIDC user shows the raw `sub` as uid, and OLS chat works with new conversation rows carrying the raw `sub` in `user_id`.
 
-## Tool-Result Inspection Guardrail (disabled)
+## Tool-Result Inspection Guardrail
 
-**The problem.** Once the token flow works (see [OIDC Auth Fix](#oidc-auth-fix)), chat MCP tools run and return cluster data. OLS then runs a tool-result inspection guardrail: an LLM classifier that screens each tool result for prompt injection before the model sees it. The classifier calls the **plain** `qwen3.6-35b-a3b` model with `response_format: json_schema` and no tools. The LiteLLM `strip_agentic_params` hook (see [issue 5](#5-model-never-calls-tools-vllm-bugs-workaround)) only strips `response_format` for the `-agentic` alias, so the request reaches vLLM unchanged. vLLM does not handle this structured output request correctly for this model, so the classifier fails all three retries (`outcome=classifier_error` in the `tool_result.inspection` span) and OLS aborts the turn with:
+OLS runs a tool-result inspection guardrail: an LLM classifier that screens each tool result for prompt injection before the model sees it. The classifier calls the **plain** chat model (`qwen4-35b-a3b`) with `response_format: json_schema` and no tools.
+
+**The problem (vLLM era).** On the retired vLLM backend the classifier failed all three retries (`outcome=classifier_error` in the `tool_result.inspection` span) and OLS aborted the turn with:
 
 > Lightspeed stopped the operation because a tool result failed the safety inspection.
 
-The guardrail itself is working as designed. The failure comes from the homelab vLLM backend, the same limitation as issue 5 showing up in a second, non-agentic consumer.
+The guardrail itself was working as designed; the failure came from the vLLM backend's structured-output handling, the same limitation as issue 5 showing up in a second, non-agentic consumer. Workaround: `spec.ols.guardrails.toolResultInspection.enabled: false` in the OLSConfig CR (`base/olsconfig.yaml`). The v2.0.0 operator renders this field into the generated ConfigMap as `ols_config.guardrails.tool_result_inspection.enabled`, so the setting is GitOps-managed and survives reconciles. This is the only flag that controls the classifier (it is built in `docs_summarizer.py` and only when the flag is `true`). Earlier this repo disabled it by hand-patching the operator-managed ConfigMap, which the operator kept reverting; do not do that again, keep the setting in the CR.
 
-**The fix.** Set `spec.ols.guardrails.toolResultInspection.enabled: false` in the OLSConfig CR (`base/olsconfig.yaml`). The v2.0.0 operator renders this field into the generated ConfigMap as `ols_config.guardrails.tool_result_inspection.enabled`, so the disable is GitOps-managed and survives reconciles. This is the only flag that controls the classifier (it is built in `docs_summarizer.py` and only when the flag is `true`). Earlier this repo disabled it by hand-patching the operator-managed ConfigMap, which the operator kept reverting; do not do that again, keep the setting in the CR.
+**Re-enabled 2026-12-23.** The backend is now xe-serve, whose structured-output backend accepts the classifier's schema: the pydantic-derived schema uses only `type`/`properties`/`enum`/`required`/`additionalProperties`, all verified supported against the serving v0.18.0 build (probed 2026-12-22; the full accepted/rejected keyword matrix is in [issue 5](#5-model-never-calls-tools-backend-bugs-workaround)). The flag is back to `true` in `base/olsconfig.yaml`. If `classifier_error` returns, check the backend's `response_format` support before suspecting the guardrail.
 
-Verify: after sending one chat query, the app server logs `Tool-result inspection enabled=False` (the line is only logged per query) and never logs `Tool-result classifier initialized`:
+Verify after a chat query that triggers an MCP tool:
 
 ```bash
 kubectl logs -l app.kubernetes.io/name=lightspeed-service-api -n openshift-lightspeed --tail=200 | grep "Tool-result"
 ```
 
-**Security tradeoff.** With the guardrail off, tool results (pod names, labels, annotations, command output) are not screened for prompt injection before reaching the model. The cluster content here is our own, so the residual risk is low. The durable fix is to make the vLLM backend honor `response_format: json_schema` for this model (or point the classifier at a model that does), then set the flag back to `true`.
+No `outcome=classifier_error` should appear, and the turn should not abort with the safety-inspection message.
 
 ## Directory Structure
 
@@ -178,7 +180,7 @@ Deployed by the `openshift-lightspeed` ArgoCD Application, registered in `kubern
 
 Agentic runs are provided by the `lightspeed-agentic-operator` (v2.0.2) and configured by the `components/agentic` Kustomize component:
 
-- `LLMProvider` `litellm` points at `http://litellm-svc.llm.svc:4000` (model `qwen4-35b-a3b-agentic`, a LiteLLM alias of `qwen4-35b-a3b`; see [issue 5](#5-model-never-calls-tools-vllm-bugs-workaround)).
+- `LLMProvider` `litellm` points at `http://litellm-svc.llm.svc:4000` (model `qwen4-35b-a3b-agentic`, a LiteLLM alias of `qwen4-35b-a3b`; see [issue 5](#5-model-never-calls-tools-backend-bugs-workaround)).
 - `Agent` `default` and `ApprovalPolicy` `cluster` (Analysis: Auto, Execution: Manual, Verification: Auto).
 - `ServiceAccount` `lightspeed-agent` bound to the built-in `cluster-reader` ClusterRole via `cluster-reader-binding`. Without it, the sandbox claim is rejected.
 - Each stage runs in an ephemeral, label-less sandbox pod (`ls-analysis-<uid>`). The `llm` namespace NetworkPolicy (`kubernetes/llm/base/network-policy.yaml`) has a rule allowing any pod from `openshift-lightspeed` to reach LiteLLM on port 4000, because these pods cannot be selected by label.
@@ -261,15 +263,15 @@ Findings from bringing up agentic runs on OKD 5.0 (tech preview). Each entry say
 | 2   | Sandbox pods cannot reach LiteLLM                   | Fixed              | `kubernetes/llm/base/network-policy.yaml`                                                   |
 | 3   | MCP session 404 with 2 MCP replicas                 | Fixed (inferred)   | `base/olsconfig.yaml` (`mcpServer.replicas: 1`)                                             |
 | 4   | Chat has no tools unless `spec.tools` is set        | Workaround         | See [Chat tools](#chat-tools-mcp)                                                           |
-| 5   | Model never calls tools (vLLM bugs)                 | Workaround         | `kubernetes/llm/components/litellm/strip_agentic_params.py`                                 |
+| 5   | Model never calls tools (backend bugs)              | Workaround         | `kubernetes/llm/components/litellm/strip_agentic_params.py`                                 |
 | 6   | Run fails: `result CR missing options`              | Open               | None                                                                                        |
 | 7   | `tokenUsage` always 0                               | Open               | None                                                                                        |
 | 8   | Sandbox pod and logs deleted immediately            | Open               | None                                                                                        |
 | 9   | Console "Loading logs..." never finishes            | Open (upstream)    | None                                                                                        |
 | 10  | `disable_auth` patch lost on OLS operator reconcile | Fixed              | uid claim mapping workaround, since reverted upstream (see [OIDC Auth Fix](#oidc-auth-fix)) |
 | 11  | MCP tools `helm_install` and `pods_run` filtered    | Open, not analyzed | None                                                                                        |
-| 12  | Chat tool result fails the safety inspection        | Workaround         | `base/olsconfig.yaml` (`guardrails.toolResultInspection.enabled: false`)                    |
-| 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 229376`)                                         |
+| 12  | Chat tool result fails the safety inspection        | Fixed              | xe-serve backend; `base/olsconfig.yaml` (`guardrails.toolResultInspection.enabled: true`)   |
+| 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 262144`)                                         |
 | 14  | Runs fail: LangGraph recursion limit at 40          | Fixed              | `components/agentic/agent.yaml` (`maxTurns: 120`) + hook (issue 5)                          |
 
 ### 1. Missing `lightspeed-agent` RBAC (fixed)
@@ -290,7 +292,7 @@ The Service belongs to the operator, so affinity cannot be set from this repo. K
 
 See [Giving chat tools](#chat-tools-mcp). Symptom: the model answers "No available MCP tools or `oc`/`kubectl` commands were provided", and `AgenticRun.spec.tools` is empty (`kubectl get agenticruns -o custom-columns=NAME:.metadata.name,TOOLS:.spec.tools`).
 
-### 5. Model never calls tools (vLLM bugs, workaround)
+### 5. Model never calls tools (backend bugs, workaround)
 
 Symptom: runs have a working MCP connection but the MCP server logs no tool calls, and the model answers confidently with fabricated results (for example InstallPlans in namespaces that do not exist) or "No cluster inspection needed". Always cross-check results against the cluster.
 
@@ -310,11 +312,11 @@ Replay results (same captured request, LiteLLM cache disabled):
 
 No vLLM flag fixes this (forcing the xgrammar backend would reject the schema outright), and this is not a model problem.
 
-Workaround: the `qwen4-35b-a3b-agentic` model alias in LiteLLM (same backend as `qwen4-35b-a3b`) and the hook `kubernetes/llm/components/litellm/strip_agentic_params.py`. `Agent.spec.model` points at the alias. The hook only acts on model names ending in `-agentic`: requests carrying tools get everything below; tool-free json_schema requests only get their schema relaxed (see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed)). Other models and clients are untouched.
+Workaround: the `qwen4-35b-a3b-agentic` model alias in LiteLLM (same backend as `qwen4-35b-a3b`) and the hook `kubernetes/llm/components/litellm/strip_agentic_params.py`. `Agent.spec.model` points at the alias. The hook only acts on model names ending in `-agentic`: requests carrying tools get everything below; tool-free json_schema requests only get their schema sanitized for the backend (see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed)). Other models and clients are untouched.
 
 1. **Pre-call:** drops `response_format` and `tools[].function.strict`, so the model can call tools. It also truncates each tool result to 20,000 characters with a note telling the model to narrow its query. The sandbox does not limit tool output: one `execute_instant_query` returned about 1.8 MB and overflowed the 262,144-token context (`ContextWindowExceededError`, 4 of 4 runs).
 2. **Post-call:** buffers the streamed turn. A turn with tool calls is passed through unchanged. A turn without tool calls is the final answer: the hook makes a second, non-streamed call with the original schema and no tools, asking the model to convert its answer, and replays the stream with the JSON in place of the answer text. If that call fails, the original answer is returned.
-3. **Context budget:** the sandbox resends the whole history every turn. vLLM serves 262,144 tokens, but measured runs (288 calls, 9 runs) peaked at 31K-148K with a median call of 32K and a fixed floor of about 17K (prompt plus 34 tool definitions). When the estimate (characters / 4) passes 75K tokens, the hook replaces the oldest tool results with a short note until it is under 50K. The newest 4 tool results are always kept, and results are elided in blocks of 4 so vLLM's prefix cache is invalidated rarely. The limits are constants at the top of the hook. **Not yet observed live:** no test run has reached 75K since this was added, so it is only unit-tested.
+3. **Context budget:** the sandbox resends the whole history every turn. xe-serve serves 262,144 tokens, but measured runs (288 calls, 9 runs) peaked at 31K-148K with a median call of 32K and a fixed floor of about 17K (prompt plus 34 tool definitions). When the estimate (characters / 4) passes 75K tokens, the hook replaces the oldest tool results with a short note until it is under 50K. The newest 4 tool results are always kept, and results are elided in blocks of 4 so the engine's prefix cache is invalidated rarely. The limits are constants at the top of the hook. **Not yet observed live:** no test run has reached 75K since this was added, so it is only unit-tested.
 4. **CRD alignment:** for the conversion call only, the hook patches the sandbox schema so it matches the `AnalysisResult` CRD. The sandbox schema is looser and each gap failed a run with `422 Unprocessable Entity`:
 
 - `remediationPlan.actions` `minItems: 1` (the sandbox allows empty, but the CRD requires at least one action). Fixed `remediationPlan.actions: Required value`.
@@ -340,7 +342,7 @@ Timeouts: `Agent.spec.timeouts.analysisSeconds` is 900 (it was 180, then 360, th
 
 - **Shell tool name:** the harness's shell tool is `execute` (argument `command`); it was `exec_command` (argument `cmd`) before v2.0.2, see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed). The skill instructions tell the model to run `bash` commands, so the model calls a tool named `bash`, or puts the whole command line in the name (`bash -c "..."`, `oc get pdb -n argocd -o yaml` with stray `</parameter>` markup, or a script name like `get_events.sh`), and the run fails with an unknown-tool error. The post-call hook rewrites those calls (streamed or not) to `execute` with `{"command": ...}`, and logs `rewrote shell tool call '...' to execute`. Calls to `execute` or the harness's other built-ins (`ls`, `grep`, `read_file`, ...) are untouched.
 - **Turn steering:** alert runs investigate by calling many skill scripts and often did not conclude, so they failed with `Agent error: Max turns (N) exceeded` at 10, 20 and 30 turns. Raising `maxTurns` alone only delayed this. The pre-call hook counts earlier tool-calling turns: from 20 it appends a note asking the model to wrap up, and from 25 it removes `tools` and asks for the final analysis, so the normal JSON conversion runs. The thresholds are `NUDGE_AFTER_TURNS` and `FORCE_FINISH_AFTER_TURNS` at the top of the hook. `Agent.spec.maxTurns` is 120 LangGraph super-steps (~60 tool turns; the unit changed in v2.0.2, see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed)), so the hook acts first either way. The hook logs `agentic run at N tool turns` when it steps in.
-- **Generation limits:** every agentic request is capped at 8192 completion tokens, and the hook sets `chat_template_kwargs.enable_thinking=false` for tool turns. **Not verified:** whether vLLM honours `enable_thinking` through LiteLLM.
+- **Generation limits:** every agentic request is capped at 8192 completion tokens (16384 for Qwen4, whose reasoning counts against the budget). For Qwen4 the hook defaults `chat_template_kwargs.reasoning_effort` to `low` — thinking stays on, because Qwen4 rejects `enable_thinking=false` combined with an effort other than `off`; other models get `enable_thinking=false`. LiteLLM passes `chat_template_kwargs` through (`allowed_openai_params` in `litellm.yaml`), and xe-serve parses them natively.
 
 Alert-triggered test (3 runs: `probefailure-argocd`, `probefailure-blackbox-exporter`, `poddisruptionbudgetlimit-argocd`), with all of the above: 3 of 3 `Succeeded`. Before turn steering the two ProbeFailure runs failed 3 times in a row with `Max turns`. One run sat in a single LLM call at turn 18 for about 14 minutes with vLLM idle (0 running, 0 waiting) and LiteLLM logging nothing, then completed. The cause was not found. The nudge was observed live (turns 15-17); the forced finish (turn 25) is unit-tested only.
 
@@ -353,6 +355,16 @@ Observed quality issues with `qwen3.6-35b-a3b`:
 The LiteLLM key in `lightspeed-llm-credentials` has a model allowlist stored in LiteLLM's database (not in git). The alias must be added to it once, otherwise runs fail with `403 key_model_access_denied`: `POST /key/update` with the master key and `{"key": "<apitoken>", "models": ["qwen4-35b-a3b", "qwen4-35b-a3b-agentic"]}`.
 
 The console cannot add MCP tools (issue 4), so console-started runs still have no MCP tools even with this workaround.
+
+#### 2026-12-22 revalidation: xe-serve cutover
+
+`qwen4-35b-a3b` moved from llama-swap/vLLM to the standalone xe-serve engine (v0.18.0) on 2026-12-22. The vLLM failure modes above no longer exist there, but the sandbox's request shape breaks differently. Probed against the serving build:
+
+1. **`tools` + `response_format` is a hard HTTP 400** ("structured response_format cannot be combined with tools or stop strings") instead of vLLM's silent tool-call suppression. The hook's pre-call `response_format` pop is therefore more load-bearing than before: without it, every turn fails outright.
+2. **`strict: true` tools are accepted** (no vllm#55152 equivalent); the hook keeps stripping it as a safety net.
+3. **`response_format` schemas accept only a subset of JSON Schema.** The engine rejects `pattern`, `maxLength`, `minLength`, `minItems`, `maxItems`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `minProperties`, `maxProperties`, `uniqueItems`, `patternProperties`, `dependencies`, `format`, `nullable`, `prefixItems`, `allOf`, `not`, `if`/`then`/`else` and tuple `items` — each even when it appears alone (`unsupported keyword <name>`). It accepts `type`, `properties`, `required`, `items` (object form), `enum`, `anyOf`, `oneOf`, `const`, `default`, `additionalProperties`, `$ref`/`$defs` and `title`/`description`. The AnalysisResult CRD is full of the rejected keywords, so every agentic run after the cutover died on the final tool-free shaping call with `400 ... unsupported keyword maxLength` (9 of 9 runs; the tool-calling phase itself worked — the last failing run had used 891K input tokens).
+
+The hook's schema relaxation (which only dropped `maxLength`/`minLength` from strings that also carried a `pattern` — a vLLM/xgrammar workaround) was replaced by `_sanitize_schema`, which strips the full rejected set from every schema-bearing tool-free request (the harness's shaping calls and the hook's own conversion call; the AnalysisResult CRD still enforces the dropped constraints server-side). `_match_crd`'s injected `minItems`/`maxItems` are stripped too — they remain documented intent, `CONVERT_INSTRUCTION` still tells the model to list actions, and the CRD rejects empty action lists server-side.
 
 ### 6. `result CR missing options` (open)
 
@@ -387,17 +399,17 @@ Resolved properly by the uid claim mapping in the Authentication CR (see [OIDC A
 
 The sandbox logs `Filtered MCP tool server=openshift tool=helm_install ... reason=missing_rbac_metadata` (also `pods_run`). The full list of tools that survive the filter was not captured, so it is not known whether `resources_list` (the tool the model mentions) is available to the agent.
 
-### 12. Chat tool result fails the safety inspection (workaround)
+### 12. Chat tool result fails the safety inspection (fixed)
 
-See [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail-disabled). Symptom: a chat query that triggers an MCP tool ends with "Lightspeed stopped the operation because a tool result failed the safety inspection." The classifier's structured output request (`response_format: json_schema`, plain `qwen4-35b-a3b`) fails on vLLM, so every tool result is rejected. Workaround: `spec.ols.guardrails.toolResultInspection.enabled: false` in `base/olsconfig.yaml`, which the operator renders into the ConfigMap.
+See [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail). Symptom (vLLM era): a chat query that triggers an MCP tool ends with "Lightspeed stopped the operation because a tool result failed the safety inspection." The classifier's structured output request (`response_format: json_schema`, plain `qwen4-35b-a3b`) failed on vLLM, so every tool result was rejected. Workaround at the time: `spec.ols.guardrails.toolResultInspection.enabled: false` in `base/olsconfig.yaml`, which the operator renders into the ConfigMap. Fixed 2026-12-23: the xe-serve backend accepts the classifier's schema, and the flag is back to `true`.
 
 ### 13. Chat aborts: "Tool results exceeded the remaining token budget" (fixed)
 
 Symptom: a multi-round chat query ends with "Tool results exceeded the remaining token budget. Please ask a more specific question." The app server logs show the tool loop running out of budget: `outcome=tool_result_budget_exceeded ... tool_remaining=4/64000 tools_exec_budget=0`.
 
-Root cause: OLS budgets tool results at `toolBudgetRatio × contextWindowSize`. The model entry set `toolBudgetRatio: 0.5` but not `contextWindowSize`, so OLS used its 128k default and capped tool results at 64,000 tokens. The backend serves far more: vLLM runs `qwen4-35b-a3b` with `--max-model-len 229376` (see `kubernetes/llm/components/llama-swap/llama-swap.yaml`). A query accumulating ~57K tokens of tool results across 18 rounds exhausted the 64K budget and OLS aborted the turn.
+Root cause: OLS budgets tool results at `toolBudgetRatio × contextWindowSize`. The model entry set `toolBudgetRatio: 0.5` but not `contextWindowSize`, so OLS used its 128k default and capped tool results at 64,000 tokens. The backend serves far more: xe-serve runs `qwen4-35b-a3b` with `--max-seq 262144` (see `kubernetes/llm/components/xe-serve/deployment.yaml`; on the retired vLLM backend this was `--max-model-len 229376`). A query accumulating ~57K tokens of tool results across 18 rounds exhausted the 64K budget and OLS aborted the turn.
 
-Fix: `contextWindowSize: 229376` on the model in `base/olsconfig.yaml`, matching the backend's `--max-model-len`. The tool budget rises to 0.5 × 229,376 = 114,688 tokens. `toolBudgetRatio` is already at its CRD maximum (0.5), so `contextWindowSize` is the only lever. Keep the two in lockstep: if the vLLM `--max-model-len` changes, update `contextWindowSize` too (higher risks `ContextWindowExceededError` from vLLM; lower needlessly truncates turns).
+Fix: `contextWindowSize: 262144` on the model in `base/olsconfig.yaml`, matching the engine's context. The tool budget rises to 0.5 × 262,144 = 131,072 tokens. `toolBudgetRatio` is already at its CRD maximum (0.5), so `contextWindowSize` is the only lever. Keep the two in lockstep: if the engine's `--max-seq` changes, update `contextWindowSize` too (higher risks `ContextWindowExceededError` from the backend; lower needlessly truncates turns).
 
 Verify: after sync, run a query that previously failed and check the app server logs:
 
@@ -405,7 +417,7 @@ Verify: after sync, run a query that previously failed and check the app server 
 kubectl logs -l app.kubernetes.io/name=lightspeed-service-api -n openshift-lightspeed --tail=200 | grep "Token budget"
 ```
 
-The budget line should read `.../<new total>` (e.g. `total_used=.../229376`) and no `tool_result_budget_exceeded` outcome should appear.
+The budget line should read `.../<new total>` (e.g. `total_used=.../262144`) and no `tool_result_budget_exceeded` outcome should appear.
 
 ### 14. Runs fail: "Recursion limit of 40 reached" (fixed)
 
@@ -413,7 +425,7 @@ Since the lightspeed operator v2.0.2 upgrade (rolled out 2026-12-11), every agen
 
 Root cause, verified against the sandbox's `lightspeed-agent-base` v0.1.2 source: the new sandbox image consolidates all runs onto one DeepAgents/LangGraph harness (upstream decision `0003-single-deepagents-harness`), and `Agent.spec.maxTurns` is passed 1:1 as LangGraph's `recursion_limit`, which counts _super-steps_: ~2 per tool-calling turn (model node + tools node), plus extra nodes for `write_todos` planning and `task` subagent calls. So 40 was really ~15-20 turns, half the old budget — the runs did not need more than 40 turns, the budget's unit changed. Three harness changes compounded it:
 
-- The turn-steering hook ([issue 5](#5-model-never-calls-tools-vllm-bugs-workaround)) could no longer fire in time: the graph died at ~turn 20, before the force-finish at 25. Zero `agentic run at N tool turns` log lines in the 24h before the fix.
+- The turn-steering hook ([issue 5](#5-model-never-calls-tools-backend-bugs-workaround)) could no longer fire in time: the graph died at ~turn 20, before the force-finish at 25. Zero `agentic run at N tool turns` log lines in the 24h before the fix.
 - The shell tool was renamed from `exec_command` (argument `cmd`) to `execute` (argument `command`), and `ls`/`grep` became legitimate built-in tools (`ls`, `read_file`, `write_file`, `edit_file`, `delete`, `glob`, `grep`, `execute`, `write_todos`, `task`). The hook rewrote valid `ls` calls to the nonexistent `exec_command` (`rewrote shell tool call 'ls' to exec_command` in the LiteLLM logs), burning steps on unknown-tool errors.
 - The harness ends runs with tool-free "shaping" calls that preserve the output schema verbatim, and vLLM's xgrammar rejects a `pattern` combined with `maxLength`/`minLength` on the same string (HTTP 400 `No compatible structured output backend was found...`). One run (`nodebondingdegraded-openshift-monitoring-4da36398`) died directly from that 400 instead of the recursion limit. Probes against the serving vLLM confirmed the failure matrix: pattern alone OK, length alone OK, enum OK, `json_object` OK; pattern + `maxLength` and pattern + `minLength` fail at any nesting depth.
 
@@ -422,7 +434,7 @@ Fixes (all in this repo):
 - `components/agentic/agent.yaml`: `maxTurns: 40 → 120` (the sandbox validates 1-500). ~60 tool turns of headroom; the hook's nudge (20) and force-finish (25) still fire first, so the hook remains the effective cap, as before.
 - `kubernetes/llm/components/litellm/strip_agentic_params.py`:
   - Shell-style calls are rewritten to `execute` with `{"command": ...}`; calls that already use a built-in tool are left alone; `ls`/`grep` dropped from the CLI-command rewrite list.
-  - Tool-free json_schema calls get their schema relaxed in place: `maxLength`/`minLength` are dropped from strings that also carry a `pattern` (the harness's shaping calls and the hook's own conversion calls both). The AnalysisResult CRD still enforces the lengths server-side, and its patterns are on operator-written fields only, so nothing is lost.
+  - Tool-free json_schema calls get their schema sanitized in place: originally `maxLength`/`minLength` were dropped from strings that also carried a `pattern`; since the 2026-12-22 xe-serve cutover the hook drops every JSON Schema keyword the engine rejects (the full list and probe results are in the [issue 5](#5-model-never-calls-tools-backend-bugs-workaround) revalidation). The AnalysisResult CRD still enforces the dropped constraints server-side, and its patterns are on operator-written fields only, so nothing is lost.
 
 Upstream mismatch worth reporting: the Agent CRD documents `maxTurns` as "the maximum number of tool-use turns", but the DeepAgents harness uses it as LangGraph's `recursion_limit` in super-steps.
 
@@ -453,4 +465,4 @@ OKD 5.x `type: OIDC` does not create OpenShift User/Identity objects. The upstre
 
 ### "A tool result failed the safety inspection"
 
-See [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail-disabled). The tool-result classifier cannot run against the homelab vLLM backend, so it is disabled in the OLSConfig CR. If you re-enable it and this error returns, the backend still does not honor `response_format: json_schema` for the model.
+See [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail). The classifier was disabled while the backend was vLLM, which could not honor the classifier's `response_format: json_schema`. It has been re-enabled against xe-serve, whose structured-output backend accepts the classifier's schema. If this error returns, check the backend's `response_format` support first.
