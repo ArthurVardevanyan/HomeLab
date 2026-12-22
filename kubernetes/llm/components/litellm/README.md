@@ -1,7 +1,8 @@
 # LiteLLM (API Gateway)
 
-LiteLLM acts as the API gateway between Open WebUI and llama-swap, providing
-routing with GPU affinity via a custom `llama_swap_affinity` plugin.
+LiteLLM acts as the API gateway between Open WebUI and the local inference
+backends (xe-serve and llama-swap), providing OpenAI-compatible routing,
+authentication, caching, and cost tracking.
 
 ## Table of Contents
 
@@ -35,7 +36,7 @@ routing with GPU affinity via a custom `llama_swap_affinity` plugin.
 ## Architecture
 
 ```txt
-Open WebUI → LiteLLM (Zitadel OIDC + cost tracking) → llama-swap → llama-server (GPU 0 or GPU 1)
+Open WebUI → LiteLLM (Zitadel OIDC + cost tracking) → xe-serve or llama-swap → vLLM XPU (GPU 0 / GPU 1)
 ```
 
 LiteLLM acts as an **OpenAI API compatibility proxy**: Open WebUI sends standard
@@ -43,12 +44,12 @@ LiteLLM acts as an **OpenAI API compatibility proxy**: Open WebUI sends standard
 caller via Zitadel OIDC, tracks token-level cost, and returns a streaming
 response in OpenAI format.
 
-Four public model aliases are exposed: three with two deployments (gpu0 and gpu1)
-for load-aware routing, and one spread embedding model using both GPUs.
-LiteLLM's **GPU affinity plugin (`llama_swap_affinity.py`) is currently
-commented out** — with the llama-swap matrix disabled, all models remain
-resident on their assigned GPUs and routing uses LiteLLM's built-in
-`least-busy` strategy instead.
+The public surface includes the xe-serve qwen4 chat aliases, an external
+flash-next alias, local 35B/27B chat aliases (commented out), and the resident
+`embed-spread` embedding profile. LiteLLM's **GPU affinity plugin
+(`llama_swap_affinity.py`) is currently commented out**; the active llama-swap
+matrix set keeps `embed-spread` resident alongside on-demand chat profiles, and
+routing uses LiteLLM's built-in `least-busy` strategy.
 
 LiteLLM also provides **response caching** (via Dragonfly Redis-compatible
 cache, 24h TTL) and **cost tracking** (per-model input/output cost per token,
@@ -69,13 +70,13 @@ The local chat surface is `qwen4-35b-a3b` (vLLM FP8, TP=2 on both GPUs) plus
 the Lightspeed agentic alias; the qwen3 entries are commented out because
 requesting one makes llama-swap evict qwen4 and load the old single-GPU models.
 
-| Public alias            | Backend                           | Notes                                                                                                                 |
-| ----------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `qwen4-35b-a3b`         | `openai/qwen4-35b-a3b`            | Default for Open WebUI, pr-agent and opencode                                                                         |
-| `qwen4-35b-a3b-agentic` | `openai/qwen4-35b-a3b`            | Lightspeed runs; `strip_agentic_params` hook                                                                          |
-| `qwen3.8-flash-next`    | external endpoint (Vault)         | Not local llama-swap                                                                                                  |
-| `qwen3-embedding-0.6b`  | `openai/embed-spread`             | RAG embeddings — llama-swap `embed-spread` profile, resident again as of 2026-12-22 (dedicated pod tried and dropped) |
-| `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below                                                                              |
+| Public alias            | Backend                           | Notes                                                                      |
+| ----------------------- | --------------------------------- | -------------------------------------------------------------------------- |
+| `qwen4-35b-a3b`         | `openai/qwen4-35b-a3b`            | Default for Open WebUI, pr-agent and opencode                              |
+| `qwen4-35b-a3b-agentic` | `openai/qwen4-35b-a3b`            | Lightspeed runs; `strip_agentic_params` hook                               |
+| `qwen3.8-flash-next`    | external endpoint (Vault)         | Not local llama-swap                                                       |
+| `qwen3-embedding-0.6b`  | `openai/embed-spread`             | RAG embeddings — BF16 vLLM pooling profile (TP=2) in llama-swap, preloaded |
+| `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below                                   |
 
 `kimi-k3.1-pro` replaced the Anthropic `claude-sonnet-5` / `claude-opus-5`
 aliases on 2026-12-21. It calls the **Cloudflare AI Gateway** named `llm`
@@ -374,14 +375,11 @@ candidate list using llama-swap's ground truth:
      GPUs on each request — this breaks the observed skew where LiteLLM's built-in
      counter always chose the first-listed deployment.
 
-Note: chat models (vLLM backends) now use vLLM `/metrics` polling for load
-balancing (Option C — see below). Embedding models still use `/slots` polling
-via `llama-swap-svc:8080/upstream/<model>/slots`.
-
-The plugin caches `/running` (1s TTL for chat, 5s TTL for embedding) and `/slots`
-(0.25s TTL, llama.cpp only) and `/metrics` (1s TTL, vLLM only) to avoid
-hammering llama-swap during request bursts. HTTP calls use a 1s timeout. The
-outer fail-open prevents the plugin from blocking routing entirely when
+Note: all active backends now use vLLM, so the plugin's historical
+`/slots` polling path is obsolete; if re-enabled, load balancing would use
+vLLM `/metrics` for every candidate. The `/running` cache uses a 5s TTL for
+embeddings and 1s TTL for chat. The plugin's HTTP calls use a 1s timeout, and
+its outer fail-open behavior prevents routing from blocking entirely when
 llama-swap is unreachable.
 
 The `/slots` and `/metrics` polls are proxied through llama-swap's
@@ -443,25 +441,20 @@ since they share the GPU and do not evict when a sibling loads.
 
 #### KV cache efficiency
 
-Session stickiness preserves llama.cpp's per-instance KV cache across consecutive
-turns in the same conversation. Without it, the round-robin tie-break caused each
-turn to alternate GPUs, evicting and rebuilding the KV cache on every request.
+The former llama.cpp embedding panels estimated cache reuse from
+`llamacpp:prompt_tokens_total` versus LiteLLM input tokens. Those panels were
+removed when `embed-spread` moved to vLLM. Use vLLM's direct prefix-cache
+metrics instead:
 
-The llama-swap Grafana dashboard's **Efficiency** row now includes panels for:
+```promql
+rate(vllm:prefix_cache_hits_total{model="embed-spread"}[5m])
+  /
+rate(vllm:prefix_cache_queries_total{model="embed-spread"}[5m])
+  * 100
+```
 
-- **KV Cache Hit Ratio %**: estimated as `1 - (llamacpp:prompt_tokens_total /
-litellm_input_tokens_metric_total)` — the fraction of input tokens served from
-  KV cache rather than re-processed by the model.
-- **KV Cache Reused Tokens**: estimated rate of tokens served from cache
-  (input_tokens − prompt_tokens_processed).
-- **Prompt Processing Ratio**: ratio of llama.cpp prompt tokens to LiteLLM input
-  tokens. A lower ratio indicates more cache reuse.
-
-Note: these are estimates because LiteLLM counts all API input tokens
-(system messages, tool calls, etc.) while llama.cpp only counts tokens actually
-processed by the model. Direct `cached_tokens` metrics from llama.cpp's
-`usage.prompt_tokens_details.cached_tokens` are not exposed via the
-llama-cpp-exporter's Prometheus metrics endpoint.
+A zero or absent ratio is expected when prefix caching is not enabled or the
+workload has little reusable prefix.
 
 ## Deployment
 
@@ -559,74 +552,32 @@ deployed via CloudNativePG (`components/cnpg-litellm/`):
 
 ## Embedding Model
 
-The `qwen3-embedding-4b` model runs on both GPUs through llama-swap, with
-GPU 1 as primary and GPU 0 as fallback. The llama-swap matrix solver picks
-the appropriate companion set:
+The public `qwen3-embedding-0.6b` alias routes to llama-swap's single
+`embed-spread` deployment. The profile uses the BF16 Hugging Face checkpoint
+with vLLM's pooling runner, `--tensor-parallel-size 2`, a 32K context, and
+`--max-num-seqs 20`. It is preloaded, has `ttl: 0`, and keeps
+`concurrencyLimit: 20`; LiteLLM limits it to 480 RPM and 10 parallel requests.
 
-- **GPU 1 idle, GPU 0 busy with chat**: `embed_35b0-1` or `embed_27b0-1` loads
-  the embed model on GPU 1 alongside a chat model on GPU 0
-- **GPU 0 idle, GPU 1 busy with chat**: `embed_35b1-0` or `embed_27b1-0` loads
-  the embed model on GPU 0 alongside a chat model on GPU 1
-- **Both GPUs busy with chat**: llama-swap evicts the lowest-cost model (embed,
-  eviction cost 5) to free a GPU, or queues the request
-
-LiteLLM routes embedding requests using GPU residency: the plugin always narrows
-to the resident GPU since the llama-swap matrix guarantees at most one model per
-GPU — routing to a non-resident GPU would evict the active chat model. When both
-GPUs happen to have the embed model loaded, the plugin polls `/slots` for least-busy
-selection with round-robin tie-breaking. The `/running` cache uses a 5s TTL to
-reduce HTTP calls during bursts. No session stickiness (embeddings don't need KV
-
-cache reuse). When no embedding model is resident, the plugin routes to the GPU
-with the highest-cost chat model (35b-gpu0 at cost 20 > 35b-gpu1 at cost 10),
-since llama-swap would evict that GPU's chat model last before evicting the other.
-If no chat model is running either, the plugin returns candidates unmodified.
+There is no GPU-0/GPU-1 embedding pair and no affinity-plugin routing for this
+model. The retired Q8_0 GGUF remains on the model PVC for rollback, but the
+active path is vLLM BF16.
 
 ### Cache and guard checks
 
-The plugin caches `/running` (1s TTL for chat, 5s TTL for embedding) and `/slots`
-(250ms TTL). Before narrowing to the resident in the "one resident" path, the plugin
-performs a live `/running` call as a guard check — if the model was evicted between
-the cache check and this guard (a race window with llama-swap's matrix solver), the
-plugin falls through to unmodified candidates, letting LiteLLM retry on a GPU that
-is confirmed to be running.
-
-| Deployment         | RPM | Requests/sec | Parallel slots | Max concurrent in-flight   |
-| ------------------ | --- | ------------ | -------------- | -------------------------- |
-| `qwen3-embed-gpu1` | 960 | 16 r/s       | 32             | ~16 (16 r/s × ~1s/request) |
-| `qwen3-embed-gpu0` | 960 | 16 r/s       | 32             | ~16 (16 r/s × ~1s/request) |
-
-The 960 RPM (16 r/s) per deployment limit leaves headroom so llama-swap never
-exceeds 50% of its 32-parallel capacity. With two GPUs, total capacity is
-~32 r/s when both embeddings are loaded.
+The historical affinity plugin is commented out. Its `/running` cache used a
+5s TTL for embeddings and a guard check before narrowing to a resident model;
+that logic is not part of the current routing path.
 
 ### Limitation: Open WebUI burst behavior
 
-Open WebUI processes documents by splitting them into chunks (default 5000
-characters) and sends all chunks to LiteLLM in a single burst. When multiple
-files are uploaded simultaneously, the burst can temporarily exceed the per-GPU
-capacity.
+Open WebUI splits documents into 4000-character chunks with 400-character
+overlap and can send many chunks concurrently. LiteLLM's
+`max_parallel_requests: 10` protects the embedding process from unbounded
+bursts; additional requests queue rather than overloading the two vLLM TP
+workers.
 
-**What happens:**
-
-1. Open WebUI sends 50-100 chunk requests at once
-2. LiteLLM allows the first ~16 requests through per GPU (limited by RPM and
-   parallel slots)
-3. Remaining requests hit the rate limit and receive HTTP 429
-4. Open WebUI displays these as "Request Failed" errors
-
-**Mitigations:**
-
-- With two GPUs loaded, total capacity is ~32 r/s (16 r/s per GPU)
-- Multi-file syncs may show transient 429s for later files
-- No client-side retry is implemented in Open WebUI (it shows the 429 error)
-- No sidecar/queue is deployed (to avoid extra latency and complexity)
-
-If 429s become problematic during large document batches, consider:
-
-- Reducing Open WebUI's `CHUNK_SIZE` to decrease per-batch burst size
-- Adding a proxy-side retry mechanism (nginx/envoy sidecar with 429 backoff)
-- Increasing `rpm` if llama-swap's `--parallel` is raised in the future
+After changing the embedding engine or checkpoint, existing vector-store rows
+must be regenerated so stored and query vectors come from the same model.
 
 ## References
 

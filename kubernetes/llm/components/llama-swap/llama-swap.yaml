@@ -13,11 +13,11 @@ upstream:
 hooks:
   on_startup:
     preload:
-      # embed-spread only — 0.6B Q8_0 uses ~2 GB across both GPUs.
-      # qwen4-35b-a3b is served by xe-serve (components/xe-serve/) since
-      # 2026-12-22 and no longer a llama-swap profile; 35b-gpu0 / 27b-gpu1
-      # stay on demand: requesting either fills the free slots of the two
-      # cards xe-serve does not hold.
+      # embed-spread only — Qwen3-Embedding-0.6B BF16 pooling (TP=2) is
+      # preloaded across both GPUs. qwen4-35b-a3b is served by xe-serve
+      # (components/xe-serve/) since 2026-12-22 and no longer a llama-swap
+      # profile; 35b-gpu0 / 27b-gpu1 stay on demand: requesting either fills
+      # the free slots of the two cards xe-serve does not hold.
       - embed-spread
 
 macros:
@@ -216,29 +216,37 @@ models:
   #     ttl: 0
 
   # ==========================================
-  # 5. Qwen3 Embedding 0.6B (spread across both GPUs)
-  #    Root cause of the earlier failure (fixed via llama-device-wrapper.sh
-  #    + the hermetic /app/rt runtime — see containerfile): this image's
-  #    default LD_LIBRARY_PATH puts /opt/venv/lib (vLLM's SYCL 9 stack)
-  #    first, so plain /app/llama-server bound vLLM's Intel OpenMP runtime
-  #    instead of the oneAPI 2025.3 runtime it was built against (all of
-  #    libiomp5/libimf/libsvml/libintlc/libirng differ by md5 between the
-  #    two). That ABI mismatch segfaulted on CPU (-ngl 0, immediately after
-  #    "llama threadpool init") and hung on GPU (-ngl 99, host-side stall
-  #    mid-layer-0 attention — VRAM allocated, GPU idle, one CPU thread
-  #    pinned). It was NOT a CPU-dispatch/Zen 2/haswell issue (haswell is
-  #    the correct ggml CPU variant for this node's Ryzen 5 3600), and NOT
-  #    a Battlemage-specific bug — llama-swap's upstream mostlygeek/
-  #    llama-swap image runs this exact command/env with no changes needed.
-  #    Returned 2026-12-22: the standalone components/embeddings/ pod was
-  #    dropped from the cutover PR; embeddings live here again, preloaded.
+  # 5. Qwen3 Embedding 0.6B (BF16 vLLM pooling, spread across both GPUs)
+  #    Source: Qwen/Qwen3-Embedding-0.6B @97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  #
+  #    The preloaded 0.6B model uses vLLM's pooling runner with TP=2. The
+  #    dual-B70 worker-affinity and oneCCL environment mirrors the Qwen4
+  #    fallback above: these cards have no PCIe P2P, and oneCCL must use
+  #    host-staged collectives without expandable segments.
+  #
+  #    --max-model-len is the checkpoint's official 32K context (the former
+  #    llama.cpp profile requested 80K). --gpu-memory-utilization is a
+  #    conservative per-card budget sized for the 0.6B BF16 weights plus a
+  #    32K-token BF16 KV pool; validate and adjust it against measured
+  #    headroom. The Q8_0 GGUF remains on the PVC for rollback but is no
+  #    longer loaded.
   # ==========================================
   embed-spread:
-    cmd: /app/llama-device-wrapper.sh --port ${PORT} --host 127.0.0.1 --cont-batching -m /data/models/Qwen3-Embedding-0.6B-Q8_0.gguf --split-mode layer --tensor-split 1,1 -ngl 99 -t 8 --threads 8 --ctx-size 81920 --cache-type-k q8_0 --cache-type-v q8_0 --embedding --ubatch-size 256 --jinja --poll 0 --kv-unified --parallel 20 --metrics
+    cmd: "${cmd_base_vllm} /data/models/Qwen3-Embedding-0.6B --runner pooling --tensor-parallel-size 2 --dtype bfloat16 --max-model-len 32768 --gpu-memory-utilization 0.15 --max-num-seqs 20 --served-model-name embed-spread"
     env:
-      - "ONEAPI_DEVICE_SELECTOR=level_zero:0,1"
+      # ONEAPI_DEVICE_SELECTOR has no effect on vLLM/torch XPU device
+      # enumeration; ZE_AFFINITY_MASK plus the worker-affinity patch is the
+      # supported placement mechanism (see the Qwen4 fallback above).
       - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
-      - "GGML_SYCL_ENABLE_GRAPH=1"
+      - "ZE_AFFINITY_MASK=0,1"
+      - "B70_WORKER_AFFINITY=1"
+      # Required by oneCCL on this dual-B70 topology (see Qwen4 fallback).
+      - "PYTORCH_ALLOC_CONF=expandable_segments:False"
+      - "CCL_TOPO_P2P_ACCESS=0"
+      - "CCL_SYCL_ALLREDUCE_SIMPLE_THRESHOLD=4294967296"
+      - "CCL_SYCL_REDUCE_SCATTER_SIMPLE_THRESHOLD=4294967296"
+      - "CCL_SYCL_ALLGATHERV_SIMPLE_THRESHOLD=4294967296"
+      - "CCL_SYCL_ALLTOALL_TMP_BUF=1"
     ttl: 0
     concurrencyLimit: 20
 

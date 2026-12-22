@@ -5,11 +5,10 @@ Native C++20 / Level-Zero inference engine
 **XeBit4 GPTQ-G16 export** of `Qwen4-35B-A3B` on both Arc Pro B70s of
 `gpu-1`. Since 2026-12-22 it is the primary chat backend: LiteLLM routes
 `qwen4-35b-a3b` (and `-agentic`) straight to `xe-serve-svc:8080`, bypassing
-llama-swap, which keeps the resident `embed-spread` embedding model and the
-on-demand `35b-gpu0` / `27b-gpu1` vLLM profiles. xe-serve v0.18.0 has no
-`/v1/embeddings` endpoint or embedding/pooling inference path, so
-Qwen3-Embedding-0.6B remains on llama.cpp; moving it would require engine
-support, not merely a different model package.
+llama-swap, which keeps the resident `embed-spread` BF16 vLLM embedding
+profile and the on-demand `35b-gpu0` / `27b-gpu1` vLLM chat profiles.
+xe-serve v0.18.0 has no `/v1/embeddings` endpoint or embedding/pooling
+inference path, so embeddings remain in llama-swap.
 
 ## Table of Contents
 
@@ -329,12 +328,12 @@ xe-serve's 9-unit request (N+1) is larger than one card holds, so the
 scheduler must spread the TP=2 ranks across both cards regardless of
 allocation policy — the unit lottery no longer applies to this workload; a
 CrashLoop after sync is something other than spread. The other 2-unit
-consumers — llama-swap (resident `embed-spread`, layer-split) and
-media-ingest — request 2 each so both cards become visible, and the
-`balanced` policy splits those requests while per-card availability is
-even; when packed they degrade to single-card operation instead of
-crashing. See the llama-swap
-README "GPU budget after the split".
+consumers — llama-swap (resident `embed-spread`, vLLM TP=2) and media-ingest —
+request 2 each so both cards become visible, and the `balanced` policy splits
+those requests while per-card availability is even. media-ingest degrades to
+single-card operation when packed; the TP=2 embedding profile may require the
+same delete-and-reroll procedure as xe-serve if both units are packed. See
+the llama-swap README "GPU budget after the split".
 
 **Health/readiness**: `/health` (200) and `/v1/models`; there is no
 `/ready`. The image warns "running as root" — accepted via checkov skips

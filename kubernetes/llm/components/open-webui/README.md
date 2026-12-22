@@ -15,6 +15,7 @@ default chat model; llama-swap serves the resident embedding model).
   - [Database \& WebSockets](#database--websockets)
   - [Storage](#storage)
   - [Document RAG](#document-rag)
+    - [Embedding engine changes](#embedding-engine-changes)
     - [Task-model offload (deferred)](#task-model-offload-deferred)
     - [RAG vs. web search](#rag-vs-web-search)
     - [Freshness / staleness](#freshness--staleness)
@@ -115,6 +116,18 @@ Open WebUI uses two storage backends:
 RAG (Retrieval-Augmented Generation) allows Open WebUI to answer questions
 based on uploaded documents. Documents are embedded and stored in the vector
 store, then retrieved during generation.
+
+### Embedding engine changes
+
+Changing the embedding engine, checkpoint, quantization, pooling behavior, or
+output dimensionality can make existing vectors incompatible with new query
+vectors. Before migrating, back up the Open WebUI database/vector store. After
+the new backend is verified, regenerate (re-index) existing knowledge so every
+stored vector and query vector comes from the same engine.
+
+The 2026-12-22 migration moved `qwen3-embedding-0.6b` from llama.cpp Q8_0 GGUF
+to vLLM BF16 pooling. The public model ID stayed `qwen3-embedding-0.6b`, but
+existing vectors must be regenerated after validation.
 
 ### Task-model offload (deferred)
 

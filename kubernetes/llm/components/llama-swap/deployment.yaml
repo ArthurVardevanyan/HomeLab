@@ -12,11 +12,11 @@ metadata:
     checkov.io/skip2: CKV_K8S_22=Model Cache Requires Writable Root FS
     checkov.io/skip3: CKV_K8S_23=Upstream Image Requires Root
 spec:
-  # Resident embed-spread host (Qwen3-Embedding-0.6B, preloaded); the
-  # 35b-gpu0 / 27b-gpu1 vLLM profiles stay on demand. Briefly scaled to 0
-  # on 2026-12-22 when embeddings moved to a dedicated pod — that pod was
-  # dropped from the cutover PR and embed-spread lives here again (see
-  # hooks.on_startup.preload in the configmap).
+  # Resident embed-spread host (Qwen3-Embedding-0.6B, BF16 vLLM pooling with
+  # TP=2, preloaded); the 35b-gpu0 / 27b-gpu1 vLLM chat profiles stay on demand.
+  # Briefly scaled to 0 on 2026-12-22 when embeddings moved to a dedicated pod —
+  # that pod was dropped from the cutover PR and embed-spread lives here again
+  # (see hooks.on_startup.preload in the configmap).
   replicas: 1
   revisionHistoryLimit: 0
   progressDeadlineSeconds: 1800
@@ -52,7 +52,7 @@ spec:
       containers:
         # Custom image = llama-swap v285 + vLLM XPU nightly (0.36.0rc1 generation, bbeefbde) + cookbook patches
         # renovate: datasource=docker depName=registry.arthurvardevanyan.com/homelab/llama-swap versioning=loose
-        - image: registry.arthurvardevanyan.com/homelab/llama-swap:v285-intel-b13559-511d20e9@sha256:2239b4b4713fdcef0eb4d86d2f1a799661d10ed1ff0c1719fb9a7bae09818a14
+        - image: registry.arthurvardevanyan.com/homelab/llama-swap:v285-intel-b13559-fecbe1c6@sha256:592ce3939f749dfbe35bce50d7d4cb0ea0a648a2f3b8dc48313925245597fd97
           imagePullPolicy: IfNotPresent
           name: llama-swap
           command: ["/app/llama-swap"]
