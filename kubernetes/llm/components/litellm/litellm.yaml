@@ -161,10 +161,12 @@ model_list:
   # Back in llama-swap (embed-spread, preloaded) as of 2026-12-22: the
   # standalone components/embeddings/ pod was dropped from the cutover PR.
   # It moved from llama.cpp Q8_0 GGUF to vLLM BF16 pooling on 2026-12-22 and
-  # is trialing the same-family 4B checkpoint since; the public model_name
-  # keeps its historical 0.6b spelling so Open WebUI references
-  # (RAG_EMBEDDING_MODEL, stored knowledge-base settings) stay valid.
-  - model_name: qwen3-embedding-0.6b
+  # is trialing the same-family 4B checkpoint since. The public model_name
+  # is the size-agnostic qwen3-embedding (renamed from
+  # qwen3-embedding-0.6b on 2026-12-22) so it stays accurate whichever
+  # checkpoint the trial keeps; the rename runbook (LiteLLM allowlist +
+  # knowledge-base embedder updates) is in components/open-webui/README.md.
+  - model_name: qwen3-embedding
     litellm_params:
       model: openai/embed-spread
       api_base: http://llama-swap-svc.llm.svc.cluster.local.:8080/v1

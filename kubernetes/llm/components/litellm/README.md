@@ -75,7 +75,7 @@ requesting one makes llama-swap evict qwen4 and load the old single-GPU models.
 | `qwen4-35b-a3b`         | `openai/qwen4-35b-a3b`            | Default for Open WebUI, pr-agent and opencode                              |
 | `qwen4-35b-a3b-agentic` | `openai/qwen4-35b-a3b`            | Lightspeed runs; `strip_agentic_params` hook                               |
 | `qwen3.8-flash-next`    | external endpoint (Vault)         | Not local llama-swap                                                       |
-| `qwen3-embedding-0.6b`  | `openai/embed-spread`             | RAG embeddings — BF16 vLLM pooling profile (TP=2) in llama-swap, preloaded |
+| `qwen3-embedding`       | `openai/embed-spread`             | RAG embeddings — BF16 vLLM pooling profile (TP=2) in llama-swap, preloaded |
 | `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below                                   |
 
 `kimi-k3.1-pro` replaced the Anthropic `claude-sonnet-5` / `claude-opus-5`
@@ -133,11 +133,11 @@ updating only the key still 403s (this is exactly what happened on
 
 Current consumers (updated 2026-12-09):
 
-| Consumer             | Key alias    | Secret (delivery)                                                                        | Team         | Allowed models                                                                 |
-| -------------------- | ------------ | ---------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------ |
-| OpenShift Lightspeed | `lightspeed` | `openshift-lightspeed/lightspeed-llm-credentials` (`apitoken`)                           | `lightspeed` | `qwen4-35b-a3b`, `qwen4-35b-a3b-agentic`                                       |
-| pr-agent             | `pr-agent`   | `pr-agent/pr-agent-secret` (`openai_api_key`)                                            | `pr-agent`   | `qwen4-35b-a3b`                                                                |
-| Open WebUI           | `open-webui` | `llm/open-webui-config` (`LITELLM_API_KEY`, from Vault `homelab/llm/litellm/open-webui`) | `open-webui` | `kimi-k3.1-pro`, `qwen4-35b-a3b`, `qwen3.8-flash-next`, `qwen3-embedding-0.6b` |
+| Consumer             | Key alias    | Secret (delivery)                                                                        | Team         | Allowed models                                                            |
+| -------------------- | ------------ | ---------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------- |
+| OpenShift Lightspeed | `lightspeed` | `openshift-lightspeed/lightspeed-llm-credentials` (`apitoken`)                           | `lightspeed` | `qwen4-35b-a3b`, `qwen4-35b-a3b-agentic`                                  |
+| pr-agent             | `pr-agent`   | `pr-agent/pr-agent-secret` (`openai_api_key`)                                            | `pr-agent`   | `qwen4-35b-a3b`                                                           |
+| Open WebUI           | `open-webui` | `llm/open-webui-config` (`LITELLM_API_KEY`, from Vault `homelab/llm/litellm/open-webui`) | `open-webui` | `kimi-k3.1-pro`, `qwen4-35b-a3b`, `qwen3.8-flash-next`, `qwen3-embedding` |
 
 Open WebUI used to authenticate with the LiteLLM **master key** (it was the
 gateway's largest consumer by volume); on 2026-12-09 it was migrated to the
@@ -552,19 +552,22 @@ deployed via CloudNativePG (`components/cnpg-litellm/`):
 
 ## Embedding Model
 
-The public `qwen3-embedding-0.6b` alias routes to llama-swap's single
+The public `qwen3-embedding` alias routes to llama-swap's single
 `embed-spread` deployment. The profile uses the BF16 Hugging Face checkpoint
 with vLLM's pooling runner, `--tensor-parallel-size 2`, a 32K context, and
 `--max-num-seqs 20`. It is preloaded, has `ttl: 0`, and keeps
 `concurrencyLimit: 20`; LiteLLM limits it to 480 RPM and 10 parallel requests.
 
-Since 2026-12-22 the backend runs the same-family **4B** checkpoint as a size
-trial (measuring per-card VRAM alongside xe-serve); the alias keeps its
-historical `0.6b` spelling so Open WebUI references stay valid. The 4B
-checkpoint emits 2560 dimensions, truncated to Open WebUI's
+The alias was renamed from `qwen3-embedding-0.6b` to the size-agnostic
+`qwen3-embedding` on 2026-12-22 so it stays accurate whichever checkpoint the
+ongoing 4B size trial keeps (the backend currently runs the same-family **4B**
+checkpoint, measuring per-card VRAM alongside xe-serve). The 4B checkpoint
+emits 2560 dimensions, truncated to Open WebUI's
 `PGVECTOR_INITIALIZE_MAX_VECTOR_LENGTH` (768) — within its Matryoshka
 32–2560 range. The 0.6B checkpoint and the retired Q8_0 GGUF remain on the
-model PVC for fallback/rollback; the active path is vLLM BF16.
+model PVC for fallback/rollback; the active path is vLLM BF16. The rename
+runbook (LiteLLM allowlist + knowledge-base embedder updates) lives in
+[Open WebUI README → Embedding engine changes](../open-webui/README.md#embedding-engine-changes).
 
 ### Cache and guard checks
 

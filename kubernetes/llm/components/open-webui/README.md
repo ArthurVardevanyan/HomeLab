@@ -125,12 +125,26 @@ vectors. Before migrating, back up the Open WebUI database/vector store. After
 the new backend is verified, regenerate (re-index) existing knowledge so every
 stored vector and query vector comes from the same engine.
 
-The 2026-12-22 migration moved `qwen3-embedding-0.6b` from llama.cpp Q8_0 GGUF
-to vLLM BF16 pooling, and a same-day size trial moved the backend from the
-0.6B to the same-family 4B checkpoint. The public model ID stayed
-`qwen3-embedding-0.6b` (historical spelling; `RAG_EMBEDDING_MODEL` and stored
-knowledge-base settings are unaffected), but existing vectors must be
-regenerated after validation.
+The 2026-12-22 migration moved the embedding model from llama.cpp Q8_0 GGUF to
+vLLM BF16 pooling, a same-day size trial moved the backend from the 0.6B to
+the same-family 4B checkpoint, and the public model ID was renamed from
+`qwen3-embedding-0.6b` to the size-agnostic `qwen3-embedding`. The rename
+needs a coordinated cutover because the ID is referenced in three places:
+
+1. **LiteLLM allowlists (DB-side, before syncing manifests)**: add
+   `qwen3-embedding` to the `open-webui` key and team allowlists (they
+   currently list `qwen3-embedding-0.6b` — see the litellm README consumer
+   table). Adding it early is harmless: an allowlist entry for a not-yet-
+   configured model is simply inert. Without this step, Open WebUI's embedding
+   requests are denied the moment `RAG_EMBEDDING_MODEL` flips.
+2. **Sync manifests**: `RAG_EMBEDDING_MODEL` (open-webui deployment) and the
+   LiteLLM `model_name` flip to `qwen3-embedding` together (same ArgoCD app).
+   Requests for the old ID then fail — time the sync so step 3 follows
+   immediately; knowledge-base embedding/retrieval is briefly unavailable.
+3. **Knowledge-base embedders (Open WebUI UI, after sync)**: stored knowledge
+   bases still reference `qwen3-embedding-0.6b`; re-point each knowledge base's
+   embedder to `qwen3-embedding`, then re-index. Drop the old ID from the
+   allowlists once no knowledge base references it.
 
 ### Task-model offload (deferred)
 
