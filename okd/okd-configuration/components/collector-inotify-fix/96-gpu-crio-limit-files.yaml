@@ -1,7 +1,7 @@
 ---
 # CRI-O default ulimits for containers on the gpu pool (gpu-1).
 #
-# memlock=unlimited lets xe-serve's PLE table (19.37 GiB) take its
+# memlock=-1:-1 (unlimited) lets xe-serve's PLE table (19.37 GiB) take its
 # ram-pinned residency path (mlock + MADV_HUGEPAGE) instead of falling back
 # to the demand-paged mmap-fast path (-35 to -40 tok/s plus sustained major
 # page faults). Upstream's documented container invocation uses
@@ -20,17 +20,11 @@ metadata:
 spec:
   config:
     ignition:
-      config: {}
-      security:
-        tls: {}
-      timeouts: {}
       version: 3.2.0
-    networkd: {}
-    passwd: {}
     storage:
       files:
         - contents:
-            source: data:text/plain;charset=utf-8;base64,W2NyaW8ucnVudGltZV0KCmRlZmF1bHRfdWxpbWl0cz1bCgkibm9maWxlPTEwNDg1Nzc6MTA0ODU3NyIsCgkibWVtbG9jaz11bmxpbWl0ZWQ6dW5saW1pdGVkIiwKXQo=
+            source: data:text/plain;charset=utf-8;base64,W2NyaW8ucnVudGltZV0KCmRlZmF1bHRfdWxpbWl0cz1bCgkibm9maWxlPTEwNDg1Nzc6MTA0ODU3NyIsCgkibWVtbG9jaz0tMTotMSIsCl0K
           mode: 420
           overwrite: true
           path: /etc/crio/crio.conf.d/50-ulimits

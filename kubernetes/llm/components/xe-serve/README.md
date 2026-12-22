@@ -82,9 +82,9 @@ sustained major page faults during generation. The blocker was the container
 runtime's rlimit, not the `restricted-v2` SCC (mlock within `RLIMIT_MEMLOCK`
 needs no capability; the engine only checks the rlimit value before attempting
 mlock, so `CAP_IPC_LOCK` alone would not help). The gpu pool's CRI-O
-`default_ulimits` now sets `memlock=unlimited:unlimited`
+`default_ulimits` now sets `memlock=-1:-1` (unlimited)
 (`okd/okd-configuration/components/collector-inotify-fix/96-gpu-crio-limit-files.yaml`),
-mirroring upstream's documented `--ulimit memlock=-1:-1`; the engine then
+matching upstream's documented `--ulimit memlock=-1:-1`; the engine then
 selects `ram-pinned` residency (mlock + `MADV_HUGEPAGE`) automatically.
 
 **Memory limit sizing (2026-12-22 incident).** The limit must exceed the
