@@ -70,11 +70,17 @@ spillover.
 
 | Model id                | Backend   | Model                                          | Context |
 | ----------------------- | --------- | ---------------------------------------------- | ------- |
-| `qwen4-35b-a3b`         | vLLM      | Qwen4-35B-A3B (MoE, FP8, both GPUs)            | 224K    |
 | `35b-gpu0` / `35b-gpu1` | vLLM      | Qwen3.6-35B-A3B (MoE, GPTQ-Int4, with vision)  | 256K    |
 | `27b-gpu0` / `27b-gpu1` | vLLM      | Qwen3.8-27B (dense, GPTQ-Int4, with vision)    | 131K    |
 | `embed-spread`          | llama.cpp | Qwen3-Embedding-0.6B (Q8_0 GGUF)               | 120K    |
 | `flash-next`            | llama.cpp | Qwen3.8-Flash-Next (UD-IQ4_XS GGUF, both GPUs) | 256K    |
+
+**qwen4-35b-a3b is no longer a llama-swap profile** — since 2026-12-22
+the default chat model is served by the standalone xe-serve deployment
+([../xe-serve/README.md](../xe-serve/README.md)), which takes 2 of the 8
+GPU units; llama-swap holds the other 2 (media-ingest keeps 4). The vLLM
+FP8 profile it replaces is documented in
+[Measured Performance (2026-12-22)](#measured-performance-2026-12-22).
 
 > `embed-spread` previously failed to load: plain `/app/llama-server` was
 > segfaulting on CPU (`-ngl 0`, immediately after "llama threadpool init")
@@ -92,14 +98,15 @@ spillover.
 
 The **matrix** uses sets that pick exactly one model per GPU. The solver picks
 a set, guaranteeing at most one model per GPU. **Only
-`dual_35b0-27b1-spread` and `flash_next` (`flash-next` + `embed-spread`, both
-GPUs) are currently active**; the others below are commented out in
-`llama-swap.yaml` and listed for reference. `qwen4-35b-a3b` (TP=2, both GPUs)
-is preloaded with `embed-spread` via the `qwen4_spread` set; requesting
-`35b-gpu0` or `27b-gpu1` evicts it. See
-[PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881). A model in
-no active set (`35b-gpu1`, `27b-gpu0`) can only run alone, so requesting it
-evicts every other model.
+`dual_35b0-27b1-spread` (`35b-gpu0` + `27b-gpu1` + `embed-spread`) is
+currently active**; the others below are commented out in `llama-swap.yaml`
+and listed for reference. `embed-spread` is the sole startup preload;
+`35b-gpu0` and `27b-gpu1` load on demand into the two cards xe-serve does
+not exclusively hold — with llama-swap's 2 GPU units they no longer evict
+the chat model (the old `qwen4_spread` set is gone; see
+[PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881) for the
+pre-cutover topology). A model in no active set (`35b-gpu1`, `27b-gpu0`)
+can only run alone, so requesting it evicts every other llama-swap model.
 
 - **Dual** (same model on both GPUs): `dual_35b`, `dual_27b`
   — requires both GPUs, provides redundancy and doubles throughput for
@@ -794,6 +801,21 @@ first qwen4 boot died with `ReasoningConfig: failed to tokenize reasoning
 strings` (transient; retry after the download completed booted clean).
 The downloader overwrites shards in place and vLLM keeps them mmap'd —
 **future rev refreshes must scale llama-swap to 0 first.**
+
+### Addendum (same day): cutover to xe-serve (config C)
+
+Later in the same maintenance window the XeBit4 GPTQ-G16 export ran the
+identical bench on the standalone **xe-serve** engine (131072 window):
+c1 **225.4** / c4 **421.0** / c8 **553.2** tok/s, TTFT p50 0.40–0.70 s,
+0 failed samples (engine counters: 0 request failures, MTP-1 acceptance
+86%, prefill ~4.0K tok/s). An independent 80K-token passkey probe at the
+131K window answered exactly (the bench's own NIAH probe false-negatives;
+see `notes/xe-serve-eval.md`). Traffic for `qwen4-35b-a3b` subsequently
+cut over to `xe-serve-svc`; the vLLM profile, preload, matrix set and the
+extra GPU units were removed from this component. The client-vs-engine
+counting caveats above apply even harder to the C numbers (the bench
+counts xe-serve's `reasoning_content` deltas but not vLLM's `reasoning`
+ones), so read the ratio as ~2.5–3.5×, not a clean 3.2×.
 
 ## Memory model
 

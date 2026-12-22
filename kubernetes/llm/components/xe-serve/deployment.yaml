@@ -1,0 +1,153 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: xe-serve
+  namespace: llm
+  labels:
+    app: xe-serve
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+    checkov.io/skip1: CKV_K8S_40=Upstream Image Runs as Root
+    checkov.io/skip2: CKV_K8S_22=Engine Writes Runtime Files Under Root FS
+spec:
+  # Primary chat backend (see kubernetes/llm/README.md "Serving architecture"
+  # and components/xe-serve/README.md). Serves qwen4-35b-a3b (XeBit4 export)
+  # on both GPUs; llama-swap keeps embed-spread + the on-demand 35B/27B
+  # profiles and the GPU-unit budget is split llama-swap 2 / xe-serve 2 /
+  # media-ingest 4. Rollout note: the engine fails fast if the scheduler
+  # packs both units onto one card (weights would not fit twice); a
+  # CrashLoop after sync means unit spread, not the engine.
+  replicas: 1
+  revisionHistoryLimit: 0
+  progressDeadlineSeconds: 1800
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: xe-serve
+  template:
+    metadata:
+      labels:
+        app: xe-serve
+    spec:
+      hostname: xe-serve
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      terminationGracePeriodSeconds: 60
+      automountServiceAccountToken: false
+      serviceAccountName: xe-serve
+      enableServiceLinks: false
+      dnsPolicy: ClusterFirst
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        runAsNonRoot: true
+      tolerations:
+        - key: node-role.kubernetes.io/gpu
+          operator: Exists
+          effect: NoSchedule
+      nodeSelector:
+        feature.node.kubernetes.io/custom-intel.xe.gpu: "true"
+      containers:
+        # xe-serve: native C++20 / Level-Zero inference engine
+        # (github.com/SergiioB/xe-serve). Serves the XeBit4 GPTQ-G16 export
+        # of Qwen4-35B-A3B. Args follow the official 2x Arc Pro B70 recipe
+        # (TP=2, MTP-1 speculative decode, 8 serve slots, 2K prefill chunk)
+        # with --max-seq raised 8192 -> 131072: fleet qwen4 traffic is p50
+        # 48K / p90 155K tokens (README Measured Performance 2026-12-18);
+        # the 131072 window fits the KV pool at 12.7/10.6 GiB per card and
+        # passed the 80K passkey-NIAH probe in the 2026-12-22 eval window
+        # (components/xe-serve/README.md). The kernel pack ships inside the
+        # image, so no internet egress is needed under the deny-all policy.
+        # renovate: datasource=docker depName=ghcr.io/sergiiob/xe-serve
+        - image: ghcr.io/sergiiob/xe-serve:v0.18.0@sha256:472c2b59bafd36fada6afb4c3f674bb00265adc7031ccd06875957eba393d7a0
+          imagePullPolicy: IfNotPresent
+          name: xe-serve
+          command:
+            - /usr/local/bin/xe-serve
+          args:
+            - serve
+            - --model
+            - /data/models/Qwen4-35B-A3B-XeBit4
+            - --serve
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --tp
+            - "2"
+            - --mtp-k
+            - "1"
+            - --max-seq
+            - "131072"
+            - --prefill-chunk
+            - "2048"
+            - --max-concurrent
+            - "8"
+            - --served-model-name
+            - qwen4-35b-a3b
+            - --no-update-check
+          env:
+            # The container runs as an arbitrary UID (restricted-v2); keep
+            # any runtime scratch writes in the writable /tmp emptyDir.
+            - name: HOME
+              value: /tmp
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: false
+            allowPrivilegeEscalation: false
+            privileged: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 90
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "4"
+              memory: 16Gi
+              ephemeral-storage: "2Gi"
+              gpu.intel.com/xe: "2"
+            limits:
+              cpu: "12"
+              memory: 64Gi
+              ephemeral-storage: "4Gi"
+              gpu.intel.com/xe: "2"
+          volumeMounts:
+            - name: model-storage
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim:
+            claimName: llm-models
+        - name: tmp
+          emptyDir: {}

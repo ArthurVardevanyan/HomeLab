@@ -13,14 +13,13 @@ upstream:
 hooks:
   on_startup:
     preload:
-      # Preload Qwen4-35B-A3B (TP=2, both GPUs) — the default chat model.
-      # embed-spread is also preloaded — 0.6B Q8_0 uses ~2 GB across both GPUs,
-      # fitting alongside Qwen4 (--gpu-memory-utilization 0.86 leaves headroom).
-      # 35b-gpu0 / 27b-gpu1 are on demand: requesting either evicts Qwen4 (they
-      # cannot share the GPUs), and requesting Qwen4 evicts them.
-      # flash-next is disabled (commented out) - see its comment block below.
+      # embed-spread only — 0.6B Q8_0 uses ~2 GB across both GPUs.
+      # qwen4-35b-a3b is served by xe-serve (components/xe-serve/) since
+      # 2026-12-22 and no longer a llama-swap profile; 35b-gpu0 / 27b-gpu1
+      # stay on demand: requesting either fills the free slots of the two
+      # cards xe-serve does not hold. flash-next is disabled (commented
+      # out) - see its comment block below.
       - embed-spread
-      - qwen4-35b-a3b
 
 macros:
   # vllm-wrapper with level-2 sleep (PVC-backed, weights discarded on sleep).
@@ -53,7 +52,8 @@ macros:
   cmd_base_vllm_35b_gpu1: "/app/vllm-wrapper serve --sleep-level 2 --wait-timeout 600s --vllm-url http://127.0.0.1:8001 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
   cmd_base_vllm_27b_gpu0: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8002 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
   cmd_base_vllm_27b_gpu1: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8003 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
-  cmd_base_vllm_qwen4: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8004 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
+  # qwen4 macro disabled with the model (2026-12-22 xe-serve cutover).
+  # cmd_base_vllm_qwen4: "/app/vllm-wrapper serve --wait-timeout 600s --vllm-url http://127.0.0.1:8004 --listen :${PORT} -- /app/vllm-device-wrapper.sh"
   cmd_base_llama: "/app/llama-device-wrapper.sh --port ${PORT} --host 127.0.0.1 --cont-batching -ngl 99 --flash-attn on --cache-type-k f16 --cache-type-v f16 --ubatch-size 2048 --jinja --poll 0 -t 12 --threads-http 4 --cache-reuse 256 --load-mode none --metrics"
 
 models:
@@ -203,6 +203,14 @@ models:
   # 4. Qwen 4 35B-A3B (MoE) — FP8 vLLM path, tensor parallel on both GPUs
   #    Source: Qwen/Qwen4-35B-A3B-FP8
   #
+  #    DISABLED 2026-12-22: qwen4-35b-a3b is served by the standalone
+  #    xe-serve deployment (components/xe-serve/) — ~3x faster on the same
+  #    bench. To restore, uncomment the macro, this model, the preload
+  #    entry, MQ4 + qwen4_spread below, the LiteLLM api_base, and give
+  #    llama-swap 4 GPU units again (xe-serve must be scaled to 0 first —
+  #    TP=2 needs both cards and the unit pool does not guarantee spread).
+  #    Full FP8-era tuning history retained below.
+  #
   #    Needs a vLLM XPU build that includes vllm#71866 (Qwen4 MoE on XPU,
   #    merged 2026-12-05); the llama-swap image is based on that nightly.
   #    Tensor parallel across both GPUs, so it evicts every other model
@@ -227,34 +235,34 @@ models:
   #    ~29.7 GiB was free per GPU at KV allocation on the last load. Refine
   #    max-model-len only if KV memory changes.
   # ==========================================
-  qwen4-35b-a3b:
-    cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --trust-remote-code --tensor-parallel-size 2 --max-model-len 229376 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 4 --max-num-batched-tokens 4096 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 3650722202'
-    env:
-      - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
-      - "ZE_AFFINITY_MASK=0,1"
-      # Image patch_vllm_worker_affinity.py narrows the mask to one GPU per
-      # TP worker at spawn time (needs an image rebuilt with that patch).
-      - "B70_WORKER_AFFINITY=1"
-      # The image-wide expandable_segments:True makes oneCCL 2022.1.2 treat
-      # device buffers as host pointers and segfault in libfabric
-      # (ofi_copy_iov_buf) on the first all-reduce. Disabled for this TP entry
-      # only; each GPU holds half the weights, unlike the single-GPU 35B where
-      # this fragmented allocations (see README "SYCL / Level Zero env").
-      - "PYTORCH_ALLOC_CONF=expandable_segments:False"
-      # Dual B70s have no PCIe P2P. Above a small message size oneCCL's SYCL
-      # collectives open peer device-memory IPC handles, which fails
-      # (zeMemOpenIpcHandle) or segfaults in the libfabric staging path.
-      # Force host-staged / tmp-buffer algorithms (intel/llm-scaler#594).
-      # Do NOT set FI_PROVIDER, CCL_ATL_SHM, CCL_ZE_IPC_EXCHANGE or
-      # CCL_TOPO_FABRIC_VERTEX_CONNECTION_CHECK: they select the handle
-      # exchange, not the algorithm, and returned us to the failing path.
-      - "CCL_TOPO_P2P_ACCESS=0"
-      - "CCL_SYCL_ALLREDUCE_SIMPLE_THRESHOLD=4294967296"
-      - "CCL_SYCL_REDUCE_SCATTER_SIMPLE_THRESHOLD=4294967296"
-      - "CCL_SYCL_ALLGATHERV_SIMPLE_THRESHOLD=4294967296"
-      - "CCL_SYCL_ALLTOALL_TMP_BUF=1"
-    ttl: 0
-    sleepLevel: 0
+  #   qwen4-35b-a3b:
+  #     cmd: '${cmd_base_vllm_qwen4} /data/models/Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8004 --trust-remote-code --tensor-parallel-size 2 --max-model-len 229376 --gpu-memory-utilization 0.86 --kv-cache-dtype fp8 --enable-prefix-caching --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --speculative-config ''{"method": "mtp", "num_speculative_tokens": 3}'' --max-num-seqs 4 --max-num-batched-tokens 4096 --served-model-name qwen4-35b-a3b --kv-cache-memory-bytes 3650722202'
+  #     env:
+  #       - "SYCL_PI_LEVEL_ZERO_USE_IMMEDIATE_COMMANDLISTS=1"
+  #       - "ZE_AFFINITY_MASK=0,1"
+  #       # Image patch_vllm_worker_affinity.py narrows the mask to one GPU per
+  #       # TP worker at spawn time (needs an image rebuilt with that patch).
+  #       - "B70_WORKER_AFFINITY=1"
+  #       # The image-wide expandable_segments:True makes oneCCL 2022.1.2 treat
+  #       # device buffers as host pointers and segfault in libfabric
+  #       # (ofi_copy_iov_buf) on the first all-reduce. Disabled for this TP entry
+  #       # only; each GPU holds half the weights, unlike the single-GPU 35B where
+  #       # this fragmented allocations (see README "SYCL / Level Zero env").
+  #       - "PYTORCH_ALLOC_CONF=expandable_segments:False"
+  #       # Dual B70s have no PCIe P2P. Above a small message size oneCCL's SYCL
+  #       # collectives open peer device-memory IPC handles, which fails
+  #       # (zeMemOpenIpcHandle) or segfaults in the libfabric staging path.
+  #       # Force host-staged / tmp-buffer algorithms (intel/llm-scaler#594).
+  #       # Do NOT set FI_PROVIDER, CCL_ATL_SHM, CCL_ZE_IPC_EXCHANGE or
+  #       # CCL_TOPO_FABRIC_VERTEX_CONNECTION_CHECK: they select the handle
+  #       # exchange, not the algorithm, and returned us to the failing path.
+  #       - "CCL_TOPO_P2P_ACCESS=0"
+  #       - "CCL_SYCL_ALLREDUCE_SIMPLE_THRESHOLD=4294967296"
+  #       - "CCL_SYCL_REDUCE_SCATTER_SIMPLE_THRESHOLD=4294967296"
+  #       - "CCL_SYCL_ALLGATHERV_SIMPLE_THRESHOLD=4294967296"
+  #       - "CCL_SYCL_ALLTOALL_TMP_BUF=1"
+  #     ttl: 0
+  #     sleepLevel: 0
 
   # ==========================================
   # 5. Qwen3 Embedding 0.6B (spread across both GPUs)
@@ -352,8 +360,8 @@ matrix:
     M27-1: 27b-gpu1
     # Spread models
     S35-e: embed-spread
-    # Both-GPU vLLM chat model (TP=2)
-    MQ4: qwen4-35b-a3b
+    # Both-GPU vLLM chat model (TP=2) — disabled 2026-12-22 (xe-serve cutover)
+    # MQ4: qwen4-35b-a3b
     # Both-GPU llama.cpp chat model (see flash-next above)
     # MFLASH: flash-next
   #
@@ -387,9 +395,10 @@ matrix:
     # dual_27b0-35b1-spread: M27-0 & M35-1 & S35-e
 
     # --- Qwen4-35B-A3B (TP=2 on both GPUs) + embed on both ---
-    # Requesting qwen4 evicts 35b-gpu0/27b-gpu1 (keeps embed-spread);
-    # requesting either of those evicts qwen4.
-    qwen4_spread: MQ4 & S35-e
+    # Disabled 2026-12-22: qwen4-35b-a3b now runs in the standalone
+    # xe-serve deployment (components/xe-serve/); MQ4 above is commented
+    # out with it.
+    # qwen4_spread: MQ4 & S35-e
 
     # --- Flash-Next on both GPUs + embed on both ---
     # Requesting flash-next evicts 35b-gpu0/27b-gpu1 (keeps embed-spread);

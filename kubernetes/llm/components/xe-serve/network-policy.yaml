@@ -1,0 +1,26 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-xe-serve-ingress
+  namespace: llm
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  podSelector:
+    matchLabels:
+      app: xe-serve
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        # LiteLLM is the only client: it routes qwen4-35b-a3b here (see
+        # components/litellm/litellm.yaml). The engine has no other egress
+        # needs — models load from the llm-models PVC and the kernel pack
+        # ships inside the image (deny-all policy respected).
+        - podSelector:
+            matchLabels:
+              app: litellm
+      ports:
+        - protocol: TCP
+          port: 8080
