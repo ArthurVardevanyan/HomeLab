@@ -1,0 +1,16 @@
+---
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: sable-dns-anycast
+  namespace: metallb-system
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  # Anycast DNS VIP, advertised from OKD (this pool, as a /26 aggregate) and
+  # from the dc1 MicroShift box (kube-vip BGP, as a /32 that wins while it is
+  # up). Deliberately a separate pool from metallb-pool: it needs different
+  # BGP advertisement semantics (aggregationLength) and pools must not overlap.
+  # See https://github.com/ArthurVardevanyan/HomeLab/issues/964
+  addresses:
+    - 10.101.9.53/32
