@@ -22,6 +22,12 @@ spec:
     transportConfig: {}
 
     upstreams:
+      # Anycast DNS VIP (issue #964): preferred front door, served by OKD and
+      # the dc1 MicroShift box via BGP. The per-site VIPs below stay as
+      # fallbacks while the failover window is bounded by BGP hold timers.
+      - address: 10.101.9.53
+        port: 53
+        type: Network
       - address: 10.101.9.254
         port: 53
         type: Network

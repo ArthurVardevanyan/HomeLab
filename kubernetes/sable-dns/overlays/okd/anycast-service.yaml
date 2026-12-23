@@ -1,0 +1,40 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    metallb.universe.tf/address-pool: sable-dns-anycast
+    metallb.universe.tf/loadBalancerIPs: "10.101.9.53"
+  name: sable-dns-anycast
+  namespace: sable-dns
+spec:
+  # Local: announce .53 (and serve traffic) only from OKD nodes that have a
+  # Ready sable endpoint. With the DNS-aware readiness probe (issue #964), a
+  # broken DNS listener flips the endpoint NotReady, so the node stops
+  # announcing and .53 falls back to the dc1 Pi (/32). Also avoids the extra
+  # hop of Cluster-mode cross-node forwarding. (MetalLB already withdraws the
+  # /26 aggregate when the Service has no endpoints at all; Local makes the
+  # announcement per-node endpoint-aware.)
+  externalTrafficPolicy: Local
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+    - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+    - name: dns-udp
+      port: 53
+      protocol: UDP
+      targetPort: dns-udp
+    - name: dns-tcp
+      port: 53
+      protocol: TCP
+      targetPort: dns-tcp
+    - name: https
+      port: 53443
+      protocol: TCP
+      targetPort: https-console
+  selector:
+    app: sable-dns
+  type: LoadBalancer
+  loadBalancerClass: metallb.io/metallb-class

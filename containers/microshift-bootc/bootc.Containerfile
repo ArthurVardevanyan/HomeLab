@@ -282,6 +282,23 @@ C /etc/containers/policy.json - - - - /usr/share/containers/policy.json
 C /etc/containers/registries.d - - - - /usr/share/containers/registries.d
 EOF
 
+# Loose reverse-path filtering so asymmetric anycast DNS traffic is not dropped.
+# The anycast VIP 10.101.9.53 is announced over BGP on the br1.10 uplink, but the
+# return route for most clients is br-ex (default via 10.101.1.1). Strict mode (1)
+# drops that asymmetric traffic at the kernel; loose mode (2) only requires the
+# source to be reachable on some interface. The effective value is
+# max(all, <interface>), so setting "all" covers interfaces that
+# NetworkManager/OVS recreate (br1.10, eth0). Shipped from /usr/lib (not /etc) so
+# bootc upgrades always deliver the image's value instead of a stale node-side
+# override. Mirrors machineConfigs/servers/microshift/etc/sysctl.d/ and
+# okd/okd-configuration/components/rp-filter-loose/.
+RUN cat > /usr/lib/sysctl.d/99-rp-filter-loose.conf <<'EOF'
+# Loose RPF for asymmetric anycast DNS traffic; see the bootc.Containerfile
+# comment above this file for the full rationale.
+net.ipv4.conf.all.rp_filter = 2
+EOF
+RUN grep -q '^net.ipv4.conf.all.rp_filter = 2$' /usr/lib/sysctl.d/99-rp-filter-loose.conf
+
 # Greenboot: MicroShift on first boot (image pulls, OVN, cert generation) can take
 # longer than the 600s default on this hardware. A too-short timeout burns the boot
 # counter and pins the node to the rollback deployment. Keep rollback enabled.

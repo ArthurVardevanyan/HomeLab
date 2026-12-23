@@ -1,0 +1,36 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sable-dns-anycast-bgp
+  namespace: sable-dns
+  labels:
+    app.kubernetes.io/instance: sable-dns
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    kube-vip.io/loadbalancerIPs: "10.101.9.53"
+spec:
+  # Announced as a /32 by kube-vip BGP (kube-vip-ds-bgp) so the dc1 Pi wins
+  # the anycast route while it is up; OKD advertises the wider /26 aggregate
+  # as the fallback. See issue #964.
+  loadBalancerClass: kube-vip.io/kube-vip-class-bgp
+  type: LoadBalancer
+  ipFamilies:
+    - IPv4
+  ipFamilyPolicy: SingleStack
+  externalTrafficPolicy: Local
+  ports:
+    - name: dns-udp
+      port: 53
+      protocol: UDP
+      targetPort: dns-udp
+    - name: dns-tcp
+      port: 53
+      protocol: TCP
+      targetPort: dns-tcp
+    - name: https
+      port: 53443
+      protocol: TCP
+      targetPort: https-console
+  selector:
+    app: sable-dns
