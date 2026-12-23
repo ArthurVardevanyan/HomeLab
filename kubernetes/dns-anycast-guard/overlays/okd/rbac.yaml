@@ -1,0 +1,90 @@
+# RBAC for dns-anycast-guard.
+#
+# The guard runs in the dns-anycast-guard namespace but needs narrowly-scoped
+# access in two other namespaces:
+#
+#   - metallb-system: get/create/delete the BGPAdvertisement it owns
+#     (sable-dns-anycast-advertisement). It NEVER touches IPAddressPools,
+#     BGPPeer, the anycast Service, or anything else.
+#   - sable-dns: read the Endpoints of the headless sable-dns-service to
+#     discover Ready backend pod IPs for the site-local DNS probe.
+#
+# RoleBindings may reference ServiceAccounts from other namespaces, so the
+# bindings below point at dns-anycast-guard/dns-anycast-guard.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dns-anycast-guard
+  namespace: metallb-system
+  labels:
+    app: dns-anycast-guard
+rules:
+  # create cannot be scoped by resourceNames (the object does not exist yet
+  # when the guard creates it), so it gets its own unscoped rule.
+  - apiGroups:
+      - metallb.io
+    resources:
+      - bgpadvertisements
+    verbs:
+      - create
+  - apiGroups:
+      - metallb.io
+    resources:
+      - bgpadvertisements
+    resourceNames:
+      - sable-dns-anycast-advertisement
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dns-anycast-guard
+  namespace: metallb-system
+  labels:
+    app: dns-anycast-guard
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dns-anycast-guard
+subjects:
+  - kind: ServiceAccount
+    name: dns-anycast-guard
+    namespace: dns-anycast-guard
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dns-anycast-guard
+  namespace: sable-dns
+  labels:
+    app: dns-anycast-guard
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - endpoints
+    resourceNames:
+      - sable-dns-service
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dns-anycast-guard
+  namespace: sable-dns
+  labels:
+    app: dns-anycast-guard
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dns-anycast-guard
+subjects:
+  - kind: ServiceAccount
+    name: dns-anycast-guard
+    namespace: dns-anycast-guard

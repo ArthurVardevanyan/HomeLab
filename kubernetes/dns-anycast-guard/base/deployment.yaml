@@ -1,0 +1,66 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dns-anycast-guard
+  namespace: dns-anycast-guard
+  labels:
+    app: dns-anycast-guard
+    app.kubernetes.io/instance: dns-anycast-guard
+spec:
+  replicas: 1
+  # Recreate: two guard pods could race on the single BGPAdvertisement they
+  # own (one withdraws while the other re-advertises). There is no need for
+  # zero-downtime here — the advertisement only toggles on DNS failure.
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: dns-anycast-guard
+  template:
+    metadata:
+      labels:
+        app: dns-anycast-guard
+    spec:
+      serviceAccountName: dns-anycast-guard
+      automountServiceAccountToken: true
+      securityContext:
+        # restricted-v2 assigns the UID from the namespace uid-range.
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dns-anycast-guard
+          # renovate: datasource=docker depName=registry.arthurvardevanyan.com/homelab/dns-anycast-guard versioning=loose
+          image: registry.arthurvardevanyan.com/homelab/dns-anycast-guard:2026.12.23.050149@sha256:04635ed86f0525b6050b2b95bc79b383aad8c2f7c6d6770949b238535ac85e18
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: false
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          # No probes: the guard serves no listener (the image is distroless,
+          # so exec probes have no shell). The loop is a fixed-interval probe +
+          # reconcile; a crash restarts the container, and a restart
+          # re-initializes advertisement state from the live object.
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+      restartPolicy: Always
+      terminationGracePeriodSeconds: 30
+      dnsPolicy: ClusterFirst
+      schedulerName: default-scheduler
+      enableServiceLinks: false
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          effect: NoSchedule
