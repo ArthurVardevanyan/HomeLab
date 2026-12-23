@@ -151,14 +151,35 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 60
             timeoutSeconds: 10
+          # DNS-aware readiness: query sable's OWN DNS listener (127.0.0.1:8053)
+          # with its built-in `sable query` client. The image is distroless (no
+          # shell/dig) but ships the sable binary, which doubles as a DNS client.
+          # The previous probe checked the HTTP console (5380), which stays up
+          # when the DNS listener is broken, so kube-vip kept advertising
+          # 10.101.9.53 into a blackhole. `sable query` exits non-zero only when
+          # the listener does not answer at all (transport failure/timeout), so
+          # it catches the blackhole case without withdrawing on an upstream
+          # SERVFAIL (a forwarder outage is not a local fault and routing cannot
+          # fix it). A failing probe flips the endpoint NotReady; kube-vip's
+          # per-service election (externalTrafficPolicy: Local + svc_election)
+          # then withdraws the /32 and .53 falls back to OKD's /26.
+          # See issue #964 phase 3. Runtime verification still pending: confirm
+          # kube-vip actively withdraws (not merely stops re-advertising) when
+          # the endpoint goes NotReady — do not rely on .53-only resolvers until
+          # that is proven.
           readinessProbe:
-            httpGet:
-              path: /
-              port: http-console
-              scheme: HTTP
-            initialDelaySeconds: 10
+            exec:
+              command:
+                - /usr/local/bin/sable
+                - query
+                - --server
+                - 127.0.0.1:8053
+                - example.com
+                - A
+            initialDelaySeconds: 15
             periodSeconds: 10
             timeoutSeconds: 5
+            failureThreshold: 3
       volumes:
         - name: sable-dns-data
           persistentVolumeClaim:
