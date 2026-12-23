@@ -18,6 +18,8 @@
 #
 # Variables:
 #   USHIFT_GITREF       Git ref/branch/tag (default: main)
+#   NODE                Target node variant: dc1 or dc2 (default: dc2); sets
+#                       DOMAIN/NODE_IP defaults, tag suffix and LVM_VOLSIZE
 #   BOOTC_IMAGE_TAG     Base image SHA override (auto-fetched if unset)
 #   IMAGE_TAG           Image tag (auto-detected from version.txt if empty)
 #   ISO_OUTPUT_DIR      Output directory for ISO (default: ./output)
@@ -25,6 +27,9 @@
 #   PUSH_ORG            Registry org (default: homelab)
 #   BUILD_MODE          RPM source: "local" (build) or "release" (pre-built)
 #   WITH_UFS            1 (default) builds UFS modules + initramfs for MinisForum S100; 0 skips
+#   DOMAIN              API server domain (default: per NODE variant)
+#   NODE_IP             Node IP baked into SANs (default: per NODE variant)
+#   LVM_VOLSIZE         TopoLVM sparse disk size (default: per NODE variant)
 #   INSTALL_DISK        Target disk printed by install-live (default: /dev/sda)
 #   STORE_SIZE          tmpfs size for container storage in install-live (default: 6G)
 #   PODMAN_OPTS         Extra podman build flags (e.g. --no-cache for clean rebuilds)
@@ -63,11 +68,33 @@ IMAGE_SUFFIX  ?= $(shell date +%Y-%m-%d_%H%M%S)
 # --- Build mode (local, copr, or release) ---
 BUILD_MODE ?= local
 
+# --- Node variant ---
+# NODE selects the target node and derives DOMAIN/NODE_IP defaults, the pushed
+# image tag suffix and the TopoLVM sparse-disk size:
+#   dc1 = original microshift node (microshift.arthurvardevanyan.com / 10.101.1.7)
+#   dc2 = DC2 node (microshift.dc2.vardevanyan.com / 10.102.1.7, default)
+# Explicit DOMAIN/NODE_IP/LVM_VOLSIZE on the command line still win.
+NODE ?= dc2
+ifeq ($(NODE),dc1)
+NODE_DOMAIN_DEFAULT ?= microshift.arthurvardevanyan.com
+NODE_IP_DEFAULT     ?= 10.101.1.7
+NODE_TAG_SUFFIX     ?= -dc1
+NODE_LVM_VOLSIZE    ?= 150G
+else ifeq ($(NODE),dc2)
+NODE_DOMAIN_DEFAULT ?= microshift.dc2.vardevanyan.com
+NODE_IP_DEFAULT     ?= 10.102.1.7
+NODE_TAG_SUFFIX     ?=
+NODE_LVM_VOLSIZE    ?= 75G
+else
+$(error Unknown NODE "$(NODE)" (expected: dc1 or dc2))
+endif
+
 # --- Image build args (must be Make variables: ${VAR:-x} shell syntax expands to "" in Make) ---
 WITH_UFS ?= 1
 COCKPIT ?= 0
-DOMAIN ?= microshift.dc2.vardevanyan.com
-NODE_IP ?= 10.102.1.7
+DOMAIN ?= $(NODE_DOMAIN_DEFAULT)
+NODE_IP ?= $(NODE_IP_DEFAULT)
+LVM_VOLSIZE ?= $(NODE_LVM_VOLSIZE)
 # --- Extra podman build flags (e.g. --no-cache for clean rebuilds) ---
 PODMAN_OPTS ?=
 
@@ -200,19 +227,22 @@ rpm-release: rpm-copr
 # ==============================================================================
 image: $(SSH_KEY_FILE) rpm
 	@test -f $(SSH_KEY_FILE) || touch $(SSH_KEY_FILE)
-	@echo "Building BootC image using custom Containerfile..."
+	@echo "Building BootC image using custom Containerfile (NODE=$(NODE))..."
+	@echo "  DOMAIN=$(DOMAIN) NODE_IP=$(NODE_IP) LVM_VOLSIZE=$(LVM_VOLSIZE)"
 	@BOOTC_IMAGE_TAG="$(BOOTC_IMAGE_TAG)" \
 		BUILD_MODE="$(BUILD_MODE)" \
 		COCKPIT="$(COCKPIT)" \
 		DOMAIN="$(DOMAIN)" \
 		NODE_IP="$(NODE_IP)" \
 		WITH_UFS="$(WITH_UFS)" \
+		LVM_VOLSIZE="$(LVM_VOLSIZE)" \
 		podman build -f "$(shell pwd)/bootc.Containerfile" \
 		--build-arg BUILD_MODE="$(BUILD_MODE)" \
 		--build-arg COCKPIT="$(COCKPIT)" \
 		--build-arg WITH_UFS="$(WITH_UFS)" \
 		--build-arg DOMAIN="$(DOMAIN)" \
 		--build-arg NODE_IP="$(NODE_IP)" \
+		--build-arg LVM_VOLSIZE="$(LVM_VOLSIZE)" \
 		$(PODMAN_OPTS) \
 		-t "microshift-bootc:$(BOOTC_IMAGE_TAG)" \
 		-t "localhost/microshift-bootc:latest" \
@@ -232,6 +262,11 @@ image: $(SSH_KEY_FILE) rpm
 _version_file = $(CLONE_DIR)/_output/rpmbuild/RPMS/version.txt
 _image_version = $(shell cat $(_version_file) 2>/dev/null | tr '-' '_' || echo "")
 
+# Effective image tag: an explicit IMAGE_TAG wins; otherwise the upstream
+# version with the node suffix appended (e.g. <version>-dc1 for NODE=dc1).
+# dc2 has an empty suffix, so its tags stay byte-identical to before.
+_image_ver = $(if $(IMAGE_TAG),$(IMAGE_TAG),$(_image_version)$(NODE_TAG_SUFFIX))
+
 # ==============================================================================
 # Push image to registry
 # ==============================================================================
@@ -240,13 +275,13 @@ _image_version = $(shell cat $(_version_file) 2>/dev/null | tr '-' '_' || echo "
 # ==============================================================================
 push: image
 	@if [ -z "$(IMAGE_TAG)" ]; then \
-		echo "Auto-detected version from $(_version_file): $(_image_version)"; \
+		echo "Auto-detected version from $(_version_file): $(_image_version) -> tag $(_image_ver)"; \
 	fi
-	@IMAGE_REF="$(IMAGE_NAME):$(if $(IMAGE_TAG),$(IMAGE_TAG),$(_image_version))"; \
+	@IMAGE_REF="$(IMAGE_NAME):$(_image_ver)"; \
 	if [ -n "$(IMAGE_SUFFIX)" ]; then \
 		IMAGE_REF="$$IMAGE_REF-$(IMAGE_SUFFIX)"; \
 	fi ; \
-	PLAIN_REF="$(IMAGE_NAME):$(if $(IMAGE_TAG),$(IMAGE_TAG),$(_image_version))"; \
+	PLAIN_REF="$(IMAGE_NAME):$(_image_ver)"; \
 	echo "Pushing plain '$$PLAIN_REF' (+ suffixed '$$IMAGE_REF') to $(PUSH_REGISTRY)/$(PUSH_ORG)/..." ; \
 	podman tag "localhost/microshift-bootc:latest" "$$PLAIN_REF" ; \
 	podman push "$$PLAIN_REF" ; \
@@ -274,7 +309,7 @@ push: image
 iso: image push
 	@mkdir -p "$(BIB_OUT)"
 	@echo "Staging image into rootful store..."
-	@podman save $(IMAGE_NAME):$(if $(IMAGE_TAG),$(IMAGE_TAG),$(_image_version)) -o $(ISO_OUTPUT_DIR)/bootc-image.tar
+	@podman save $(IMAGE_NAME):$(_image_ver) -o $(ISO_OUTPUT_DIR)/bootc-image.tar
 	@sudo podman load -i $(ISO_OUTPUT_DIR)/bootc-image.tar
 	@sudo rm -f $(ISO_OUTPUT_DIR)/bootc-image.tar
 	@echo "Building ISO with bootc-image-builder..."
@@ -282,7 +317,7 @@ iso: image push
 		-v $(BIB_OUT):/output \
 		-v /var/lib/containers/storage:/var/lib/containers/storage:z \
 		$(BIB_IMAGE) --type anaconda-iso --output /output \
-		$(IMAGE_NAME):$(if $(IMAGE_TAG),$(IMAGE_TAG),$(_image_version))
+		$(IMAGE_NAME):$(_image_ver)
 	@sudo mv $(BIB_OUT)/bootiso/install.iso $(ISO_OUTPUT_DIR)/microshift.iso
 	@sudo rm -rf $(BIB_OUT)
 	@echo ""
@@ -316,13 +351,13 @@ install-live:
 	@echo "  sudo mount -t tmpfs -o size=2G tmpfs /var/tmp"
 	@echo ""
 	@echo "  # 2. Pull the image (as root, so it lands in /var/lib/containers)."
-	@echo "  sudo podman pull $(IMAGE_NAME):$(if $(IMAGE_TAG),$(IMAGE_TAG),$(_image_version))"
+	@echo "  sudo podman pull $(IMAGE_NAME):$(_image_ver)"
 	@echo ""
 	@echo "  # 3. Install to disk."
 	@echo "  sudo podman run --rm --privileged --pid=host --entrypoint bootc \\"
 	@echo "    -v /dev:/dev -v /var/lib/containers:/var/lib/containers \\"
 	@echo "    --security-opt label=type:unconfined_t \\"
-	@echo "    $(IMAGE_NAME):$(if $(IMAGE_TAG),$(IMAGE_TAG),$(_image_version)) \\"
+	@echo "    $(IMAGE_NAME):$(_image_ver) \\"
 	@echo "    install to-disk --wipe $(INSTALL_DISK)"
 	@echo ""
 	@echo "The image must be built with WITH_UFS=1 (default) so its initramfs has the UFS modules."

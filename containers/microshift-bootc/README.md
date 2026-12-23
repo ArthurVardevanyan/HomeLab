@@ -13,6 +13,8 @@ Builds a MicroShift BootC image with OS-level configs baked in (firewall, sysctl
 - [Pull from VM](#pull-from-vm)
 - [Burn to Flash Drive](#burn-to-flash-drive)
 - [MinisForum S100 UFS Support](#minisforum-s100-ufs-support)
+- [Node Variants (dc1/dc2)](#node-variants-dc1dc2)
+- [dc1 Cutover Runbook](#dc1-cutover-runbook)
 - [Upgrading a Node](#upgrading-a-node)
 - [Variables](#variables)
 - [Troubleshooting](#troubleshooting)
@@ -403,9 +405,161 @@ modprobe ufshcd-pci
 exit
 ```
 
+## Node Variants (dc1/dc2)
+
+`NODE` selects which physical node the image is built for. It derives the
+`DOMAIN`/`NODE_IP` defaults (baked into the API SANs and hostname), the pushed
+tag suffix and the TopoLVM sparse-disk size:
+
+| Variant | Node                       | `DOMAIN`                           | `NODE_IP`    | Tag suffix | `LVM_VOLSIZE` | Hardware                   |
+| ------- | -------------------------- | ---------------------------------- | ------------ | ---------- | ------------- | -------------------------- |
+| `dc1`   | Original microshift (S100) | `microshift.arthurvardevanyan.com` | `10.101.1.7` | `-dc1`     | `150G`        | MinisForum S100, 256GB UFS |
+| `dc2`   | DC2 microshift (S100)      | `microshift.dc2.vardevanyan.com`   | `10.102.1.7` | (none)     | `75G`         | MinisForum S100, 128GB UFS |
+
+```bash
+# dc2 (default) — unchanged tags and behavior
+make push BUILD_MODE=release
+
+# dc1 — publishes <version>-dc1 (floating) + <version>-dc1-<datetime> (immutable)
+make push BUILD_MODE=release NODE=dc1
+```
+
+Notes:
+
+- Explicit `DOMAIN=`, `NODE_IP=` or `LVM_VOLSIZE=` on the command line still
+  override the variant defaults.
+- An explicit `IMAGE_TAG=` replaces the whole tag (no variant suffix appended).
+- `LVM_VOLSIZE` is baked into `microshift-lvm.service` at build time (systemd
+  does not see image `ENV`), so the sparse TopoLVM backing disk
+  (`/var/lib/microshift-okd/lvmdisk.image`) grows to the variant size on first
+  boot. The file is only created when missing — an existing sparse file keeps
+  its provisioned size.
+- The Tekton PaC pipeline (`.tekton/microshift-bootc-image.yaml`) builds and
+  pushes **dc2 only**; dc1 images are built manually on the build VM.
+
+## dc1 Cutover Runbook
+
+Replacing the Raspberry Pi microshift node with a second S100. The new node
+takes over the identity `microshift.arthurvardevanyan.com` / `10.101.1.7` and
+the `microshift` ArgoCD cluster; the 19 ArgoCD Applications under
+`kubernetes/argocd/components/applications/microshift/` keep their destination
+and resume syncing once the cluster secret is back.
+
+Impact during the window: dc1 DNS primary is down (the dc2/okd sable replicas
+keep serving), KFCA/credential rotation pauses, and the Pi-hosted apps are
+offline. CI pushes are unaffected (`registry.arthurvardevanyan.com` is quay on
+the OKD gateway, not the Pi).
+
+### 1. Capture from the Pi (before it is wiped)
+
+```bash
+ssh arthur@10.101.1.7 'sudo nmcli -f name,type,device con show; \
+  sudo tar czf - /etc/NetworkManager/system-connections' > pi-nm.tar.gz
+ssh arthur@10.101.1.7 'sudo ovs-vsdb show; sudo ovs-ofctl dump-flows br-ex' > pi-ovs.txt
+```
+
+Record: the OVS `br-ex` setup (DHCP, 10.101.1.7/24), VLANs `eth0.3/10/11` →
+bridges `br1.3` (10.101.3.133), `br1.10` (10.101.10.46), `br1.11`
+(10.101.11.47), and the cloned MAC `2C:CF:67:5C:28:12`. The repo's nmstate
+policies for these are commented out ("not working") — the config is
+replicated at NM/OVS level on the new node. Also export the **sable-dns zone
+config** (console or a dc2 replica): a fresh empty dc1 primary must not
+clobber the replicas.
+
+### 2. Build and push the dc1 image
+
+On the build VM (x86_64), same flow as DC2:
+
+```bash
+ssh arthur@10.101.11.7
+cd HomeLab/containers/microshift-bootc
+make push BUILD_MODE=release NODE=dc1
+```
+
+### 3. Install on the new S100
+
+Same UFS flow as DC2 — the Anaconda ISO cannot see the S100's UFS disk. Burn a
+Fedora Live USB, then (the target of `make install-live NODE=dc1` prints the
+exact commands):
+
+```bash
+make install-live NODE=dc1   # prints the bootc install sequence
+# From the live USB, as root:
+#   mount tmpfs over /var/lib/containers (live root is too small)
+#   podman pull registry.arthurvardevanyan.com/homelab/microshift-bootc:<version>-dc1
+#   podman run --rm --privileged --pid=host --entrypoint bootc \
+#     -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
+#     --security-opt label=type:unconfined_t \
+#     registry.arthurvardevanyan.com/homelab/microshift-bootc:<version>-dc1 \
+#     install to-disk --wipe /dev/sda
+```
+
+Network first: either clone the Pi's MAC (`2C:CF:67:5C:28:12`) on the new
+node's OVS port or move the DHCP reservation for 10.101.1.7, then replicate
+the captured OVS/VLAN config.
+
+### 4. Verify first boot
+
+```bash
+bootc status                          # installed deployment is current
+sudo systemctl status microshift greenboot
+sudo journalctl -b -u microshift-lvm  # VG myvg1 + thin-pool-1 on a 150G sparse disk
+kubectl get nodes -o wide             # node microshift.arthurvardevanyan.com @ 10.101.1.7
+ip addr show br-ex                    # 10.101.1.7 + kube-vip VIPs 10.101.1.2/10.101.1.4
+```
+
+Expect the long first-boot wait (`MICROSHIFT_WAIT_TIMEOUT_SEC=1200`). If the
+health check fails three times, greenboot pins the rollback deployment — see
+[Upgrading a Node](#upgrading-a-node).
+
+### 5. Re-register with ArgoCD (new cluster CA)
+
+Refresh the local kubeconfig from the new node
+(`/root/.kube/config` symlinks to
+`/var/lib/microshift/resources/kubeadmin/kubeconfig`) as `~/.kube/microshift`,
+then mirror the DC2 bootstrap (see
+[kubernetes/vault/README.md](../../kubernetes/vault/README.md)):
+
+```bash
+export VAULT_ADDR=https://vault.arthurvardevanyan.com
+VAULT_TOKEN=$(vault login --tls-skip-verify -method=userpass -token-only username=arthur)
+
+# 1. New API CA — picked up by the microshift-ca ExternalSecret
+MICROSHIFT_CA=$(KUBECONFIG=~/.kube/microshift kubectl config view --raw \
+  -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d)
+vault kv put secret/microshift ca="${MICROSHIFT_CA}"
+
+# 2. Point the microshift k8s auth method at the new cluster (after the
+#    argocd SA exists, i.e. once okd-configuration-microshift has synced)
+MICROSHIFT_JWT=$(KUBECONFIG=~/.kube/microshift kubectl create token argocd -n argocd --duration=87600h)
+vault write auth/microshift/config \
+  kubernetes_host="https://microshift.arthurvardevanyan.com:6443" \
+  kubernetes_ca_cert="${MICROSHIFT_CA}" \
+  token_reviewer_jwt="${MICROSHIFT_JWT}" \
+  disable_iss_validation=true
+```
+
+The `microshift-credential-rotation` CronJob
+(`kubernetes/argocd/components/argocd/microshift/cronjob.yaml`) then
+re-establishes the `microshift` cluster secret via KFCA.
+
+### 6. Re-seed DNS and verify
+
+1. Restore the exported sable-dns zones on the new dc1 node **before** it
+   serves as primary again (dc2/okd replicas cover DNS throughout).
+2. Verify: the 19 `microshift` Applications resume syncing, homelab DNS
+   records resolve, the KFCA token exchange works, and ESO secrets sync.
+
+Known follow-ups (deferred): the minio (500Gi) and registry (50Gi) PVCs do
+not fit the new node's TopoLVM disk — expect Pending PVCs until they are
+resized or moved to the UNAS NFS (`minio-unas` already exists there).
+
 ## Upgrading a Node
 
-Each push publishes two tags: a floating `<version>` tag and an immutable `<version>-<datetime>` tag. Install from and follow the **floating** tag. A node tracking a dated tag never sees new builds with `bootc upgrade`.
+Each push publishes two tags: a floating `<version>` tag (suffixed `-dc1` for
+`NODE=dc1` builds) and an immutable `<version>-<datetime>` tag. Install from
+and follow the **floating** tag. A node tracking a dated tag never sees new
+builds with `bootc upgrade`.
 
 ```bash
 # One-time: point the node at the floating tag and reboot into it
@@ -427,22 +581,25 @@ which also restores CRI-O's `policy.json` and `registries.d` if missing.
 
 ## Variables
 
-| Variable              | Default                                           | Description                                     |
-| --------------------- | ------------------------------------------------- | ----------------------------------------------- |
-| `BUILD_MODE`          | `local`                                           | RPM source mode: `local`, `copr`, or `release`  |
-| `USHIFT_GITREF`       | `main`                                            | Git ref/branch/~~tag~~ for upstream repo        |
-| ~~`BOOTC_IMAGE_TAG`~~ | auto-fetched                                      | Base image SHA override                         |
-| `PUSH_REGISTRY`       | `~~registry~~.arthurvardevanyan.com`              | Target registry host                            |
-| `PUSH_ORG`            | `homelab`                                         | Target registry org                             |
-| `WITH_KINDNET`        | 1                                                 | Unused; the CNI stays OVN-Kubernetes            |
-| `WITH_TOPOLVM`        | 1                                                 | Install TopoLVM storage                         |
-| `WITH_OLM`            | 1                                                 | Install OLM operator lifecycle manager          |
-| `WITH_MULTUS`         | 1                                                 | Install Multus CNI                              |
-| `COCKPIT`             | 0                                                 | Enable Cockpit web console                      |
-| `WITH_UFS`            | 1                                                 | Build UFS modules + initramfs (MinisForum S100) |
-| `DOMAIN`              | `microshift.dc2.vardevanyan.com`                  | Domain for API server                           |
-| `BIB_IMAGE`           | `quay.io/centos-bootc/bootc-image-builder:latest` | bootc-image-builder container image             |
-| `BIB_OUT`             | `./output/bib-out`                                | Temporary build directory for ISO               |
+| Variable              | Default                                           | Description                                        |
+| --------------------- | ------------------------------------------------- | -------------------------------------------------- |
+| `NODE`                | `dc2`                                             | Node variant: `dc1` or `dc2` (see below)           |
+| `BUILD_MODE`          | `local`                                           | RPM source mode: `local`, `copr`, or `release`     |
+| `USHIFT_GITREF`       | `main`                                            | Git ref/branch/~~tag~~ for upstream repo           |
+| ~~`BOOTC_IMAGE_TAG`~~ | auto-fetched                                      | Base image SHA override                            |
+| `PUSH_REGISTRY`       | `~~registry~~.arthurvardevanyan.com`              | Target registry host                               |
+| `PUSH_ORG`            | `homelab`                                         | Target registry org                                |
+| `WITH_KINDNET`        | 1                                                 | Unused; the CNI stays OVN-Kubernetes               |
+| `WITH_TOPOLVM`        | 1                                                 | Install TopoLVM storage                            |
+| `WITH_OLM`            | 1                                                 | Install OLM operator lifecycle manager             |
+| `WITH_MULTUS`         | 1                                                 | Install Multus CNI                                 |
+| `COCKPIT`             | 0                                                 | Enable Cockpit web console                         |
+| `WITH_UFS`            | 1                                                 | Build UFS modules + initramfs (MinisForum S100)    |
+| `DOMAIN`              | per `NODE` variant                                | Domain for API server                              |
+| `NODE_IP`             | per `NODE` variant                                | Node IP baked into the API SANs                    |
+| `LVM_VOLSIZE`         | per `NODE` variant                                | TopoLVM sparse disk size (baked into the LVM unit) |
+| `BIB_IMAGE`           | `quay.io/centos-bootc/bootc-image-builder:latest` | bootc-image-builder container image                |
+| `BIB_OUT`             | `./output/bib-out`                                | Temporary build directory for ISO                  |
 
 ## Troubleshooting
 

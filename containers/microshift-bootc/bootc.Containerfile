@@ -10,6 +10,9 @@
 # Build Args:
 #   COCKPIT       Enable Cockpit installation (default: 0)
 #   DOMAIN        Domain for API server (default: microshift.dc2.vardevanyan.com)
+#   NODE_IP       Node IP baked into API SANs (default: 10.102.1.7)
+#   LVM_VOLSIZE   TopoLVM sparse disk size, baked into microshift-lvm.service
+#                 (default: 75G)
 #   BUILD_MODE    RPM source mode: local or release (default: release)
 # ==============================================================================
 
@@ -130,6 +133,7 @@ LABEL org.opencontainers.image.source="https://github.com/ArthurVardevanyan/Home
 ARG DOMAIN=microshift.dc2.vardevanyan.com
 ARG COCKPIT=0
 ARG NODE_IP=10.102.1.7
+ARG LVM_VOLSIZE=75G
 ARG WITH_KINDNET=1
 ARG WITH_TOPOLVM=1
 ARG WITH_OLM=1
@@ -138,7 +142,7 @@ ARG WITH_MULTUS=1
 ENV \
   CONTAINER_NAME=microshift-okd \
   LVM_DISK=/var/lib/microshift-okd/lvmdisk.image \
-  LVM_VOLSIZE=75G \
+  LVM_VOLSIZE=${LVM_VOLSIZE} \
   VG_NAME=myvg1 \
   EXTRA_CONFIG=/etc/microshift/config.d/10-san.yaml \
   DOMAIN=${DOMAIN} \
@@ -236,6 +240,12 @@ RUN if [ "${WITH_TOPOLVM}" = "1" ]; then \
         | grep -q 'type: thin'; \
     fi
 COPY microshift-lvm.service /usr/lib/systemd/system/microshift-lvm.service
+# systemd does not see image ENV, so bake LVM_VOLSIZE into the unit itself.
+# It lives under /usr (not /etc) so bootc upgrades always deliver the value
+# built into the image, instead of a stale node-side override.
+RUN sed -i '/^\[Service\]/a Environment=LVM_VOLSIZE=${LVM_VOLSIZE}' \
+      /usr/lib/systemd/system/microshift-lvm.service && \
+    grep -q '^Environment=LVM_VOLSIZE=' /usr/lib/systemd/system/microshift-lvm.service
 RUN systemctl enable microshift-lvm.service
 
 # MicroShift runs on the host as microshift.service (enabled below); this is a
