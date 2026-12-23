@@ -9,6 +9,7 @@ settings) in a SQLite database on a PVC.
 
 - [Sable DNS](#sable-dns)
   - [Table of Contents](#table-of-contents)
+  - [Anycast DNS failover](#anycast-dns-failover)
   - [Ports](#ports)
   - [Configuration (GitOps)](#configuration-gitops)
   - [Clustering](#clustering)
@@ -18,6 +19,45 @@ settings) in a SQLite database on a PVC.
   - [Debugging](#debugging)
   - [Notes](#notes)
   - [Links](#links)
+
+## Anycast DNS failover
+
+The anycast VIP `10.101.9.53` is advertised to the UDM SE from both sites.
+MicroShift announces the more-specific `10.101.9.53/32`, so the Pi is the
+preferred path. OKD announces the `10.101.9.0/26` aggregate as hot standby.
+This is route-based failover, not active-active load balancing.
+
+```mermaid
+flowchart TD
+    Q["Client queries 10.101.9.53"] --> U{"UDM BGP route selection"}
+    U -->|"Preferred: 10.101.9.53/32"| P["Pi: kube-vip → Sable DNS"]
+    U -.->|"Fallback: 10.101.9.0/26"| O["OKD: MetalLB + frr-k8s → Sable DNS"]
+    U -.->|"Last resort: connected /24"| D["No anycast advertiser: blackhole"]
+
+    P --> PR{"DNS-aware readiness probe"}
+    PR -->|"healthy: valid local DNS reply"| KEEP["Keep /32 advertised"]
+    PR -->|"listener down or no reply"| DOWN["Endpoint becomes NotReady"]
+    DOWN --> WI["kube-vip withdraws /32"]
+    WI --> U
+
+    O --> OR{"Local Sable endpoint Ready?"}
+    OR -->|"yes"| KEEP2["Keep OKD node announcement"]
+    OR -->|"no"| WO["MetalLB withdraws OKD announcement"]
+    WO --> U
+```
+
+The readiness probe queries a local name through Sable's own listener. An
+internet outage therefore does not withdraw a healthy Pi listener, but a dead
+listener or unreachable DNS transport flips the endpoint `NotReady`. Both
+kube-vip and MetalLB are endpoint-aware, so pod, listener, or node failure
+removes the corresponding anycast advertisement; no separate health-aware
+withdrawal guard is needed. The UDM's connected `10.101.9.0/24` route remains
+as a last-resort blackhole, while client resolver lists keep `10.101.9.254`
+and `10.101.1.4` as direct fallbacks.
+
+Loose reverse-path filtering (`net.ipv4.conf.all.rp_filter=2`) is configured on
+both MicroShift and OKD because queries can arrive over the BGP uplink while
+responses leave through the default gateway.
 
 ## Ports
 
