@@ -9,7 +9,14 @@ metadata:
   name: sable-dns-anycast
   namespace: sable-dns
 spec:
-  externalTrafficPolicy: Cluster
+  # Local: announce .53 (and serve traffic) only from OKD nodes that have a
+  # Ready sable endpoint. With the DNS-aware readiness probe (issue #964), a
+  # broken DNS listener flips the endpoint NotReady, so the node stops
+  # announcing and .53 falls back to the dc1 Pi (/32). Also avoids the extra
+  # hop of Cluster-mode cross-node forwarding. (MetalLB already withdraws the
+  # /26 aggregate when the Service has no endpoints at all; Local makes the
+  # announcement per-node endpoint-aware.)
+  externalTrafficPolicy: Local
   internalTrafficPolicy: Cluster
   ipFamilies:
     - IPv4
