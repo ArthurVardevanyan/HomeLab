@@ -163,6 +163,15 @@ spec:
           # fix it). A failing probe flips the endpoint NotReady; kube-vip's
           # per-service election (externalTrafficPolicy: Local + svc_election)
           # then withdraws the /32 and .53 falls back to OKD's /26.
+          #
+          # The probe queries a LOCAL name (microshift.arthurvardevanyan.com)
+          # that the UniFi gateways answer from their own zone, not a public name
+          # like example.com: sable runs in forward mode with no local zone, so a
+          # public name depends on upstream reachability. `sable query` treats a
+          # timeout as failure, so with the internet down example.com can make
+          # sable wait on a slow forwarder, blow the query timeout, and withdraw a
+          # perfectly healthy listener. A local name resolves via the LAN forwarder
+          # in <1ms, so the probe only fails when the listener is truly dead.
           # See issue #964 phase 3. Runtime verification still pending: confirm
           # kube-vip actively withdraws (not merely stops re-advertising) when
           # the endpoint goes NotReady — do not rely on .53-only resolvers until
@@ -174,7 +183,7 @@ spec:
                 - query
                 - --server
                 - 127.0.0.1:8053
-                - example.com
+                - microshift.arthurvardevanyan.com
                 - A
             initialDelaySeconds: 15
             periodSeconds: 10
