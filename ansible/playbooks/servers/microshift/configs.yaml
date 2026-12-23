@@ -16,6 +16,13 @@
         create: true
         mode: "0644"
 
+    - name: Loose RPF for asymmetric anycast DNS traffic
+      ansible.builtin.copy:
+        src: "../../../../machineConfigs/servers/microshift/etc/sysctl.d/99-rp-filter-loose.conf"
+        dest: /etc/sysctl.d/99-rp-filter-loose.conf
+        mode: "0644"
+      notify: Reload sysctl
+
     - name: CGroupsV2
       ansible.builtin.copy:
         src: "../../../../machineConfigs/servers/microshift/boot/cmdline.txt"
@@ -59,3 +66,8 @@
         lv: rhel
         size: 1g
         force: true
+
+  handlers:
+    - name: Reload sysctl
+      ansible.builtin.command: /sbin/sysctl -p /etc/sysctl.d/99-rp-filter-loose.conf
+      changed_when: false
