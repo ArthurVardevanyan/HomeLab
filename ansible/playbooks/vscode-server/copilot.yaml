@@ -21,6 +21,23 @@
         group: arthur
         mode: "0644"
 
+    - name: Ensure kubernetes-mcp-server config directory exists
+      ansible.builtin.file:
+        path: /home/arthur/.config/kubernetes-mcp-server
+        state: directory
+        owner: arthur
+        group: arthur
+        mode: "0755"
+
+    - name: Install kubernetes-mcp-server cluster configs
+      ansible.builtin.copy:
+        src: "../../../machineConfigs/desktop/home/arthur/.config/kubernetes-mcp-server/"
+        dest: /home/arthur/.config/kubernetes-mcp-server/
+        owner: arthur
+        group: arthur
+        mode: "0644"
+        directory_mode: "0755"
+
     - name: Ensure global agent skills directory exists
       ansible.builtin.file:
         path: /home/arthur/.agents/skills
