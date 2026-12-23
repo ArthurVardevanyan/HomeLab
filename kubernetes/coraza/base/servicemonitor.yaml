@@ -28,7 +28,14 @@ spec:
       # Operator metrics must not emit `job` or `instance` labels; the guard below
       # drops them if they ever appear so scrape-target identity stays authoritative.
       honorLabels: true
-      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      # The chart hardcodes `bearerTokenFile` here, which prometheus-operator
+      # rejects (PrometheusOperatorRejectedResources). Present the dedicated
+      # scrape ServiceAccount's token from a Secret instead; the token
+      # controller populates it (see metrics-auth.yaml).
+      authorization:
+        credentials:
+          name: coraza-metrics-reader-token
+          key: token
       tlsConfig:
         # No CA provided; skip TLS verification for the
         # self-signed or unverifiable metrics certificate.

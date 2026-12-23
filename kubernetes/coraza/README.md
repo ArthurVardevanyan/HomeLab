@@ -8,6 +8,7 @@ Vendored deployment manifests for the
 
 - [Table of Contents](#table-of-contents)
 - [Deployment Model](#deployment-model)
+- [Metrics Scrape Authentication](#metrics-scrape-authentication)
 - [Release Pin](#release-pin)
 - [Re-vendoring the Manifests](#re-vendoring-the-manifests)
 
@@ -27,6 +28,34 @@ Vendored deployment manifests for the
   re-vendoring.
 - Deployed by the ArgoCD app `coraza-operator`
   ([kubernetes/argocd/components/applications/okd/coraza.yaml](../argocd/components/applications/okd/coraza.yaml)).
+- `base/metrics-auth.yaml` is a local addition (not chart-rendered): the
+  scrape ServiceAccount, its RBAC, and the token Secret for the metrics
+  endpoint. See [Metrics Scrape Authentication](#metrics-scrape-authentication).
+
+## Metrics Scrape Authentication
+
+The chart's ServiceMonitor template hardcodes `bearerTokenFile`, which
+prometheus-operator rejects (`PrometheusOperatorRejectedResources` alert —
+the monitor is never accepted and the metrics are never scraped). The chart
+exposes no values escape hatch for this, so the vendored `servicemonitor.yaml`
+deviates: it presents a dedicated ServiceAccount token via
+`authorization.credentials` instead.
+
+`base/metrics-auth.yaml` provides:
+
+- the `coraza-metrics-reader` ServiceAccount in `coraza-system`;
+- a ClusterRole/ClusterRoleBinding granting it `get` on `nonResourceURLs
+/metrics` — the coraza metrics server authenticates with TokenReview +
+  SubjectAccessReview, so the scrape identity needs this permission (mirrors
+  the cluster's `prometheus-user-workload` grant);
+- `coraza-metrics-reader-token`, an empty Secret annotated with
+  `kubernetes.io/service-account.name`. The cluster's token controller
+  populates `data.token` with a non-expiring token. This legacy mechanism
+  still works on OKD 1.36, but Red Hat may remove it — re-verify when
+  upgrading the cluster.
+
+The `coraza-operator` ArgoCD Application ignores `/data` on that Secret so
+syncs don't fight the token controller.
 
 ## Release Pin
 
