@@ -1,0 +1,72 @@
+---
+# Local addition — NOT rendered from the upstream chart (survives re-vendoring).
+#
+# The chart's ServiceMonitor template hardcodes `bearerTokenFile`, which
+# prometheus-operator rejects (PrometheusOperatorRejectedResources alert), and
+# the chart exposes no values escape hatch for metrics auth. The coraza
+# metrics server authenticates via TokenReview + SubjectAccessReview
+# (controller-runtime's WithAuthenticationAndAuthorization), so the scrape
+# identity needs a dedicated ServiceAccount whose token the ServiceMonitor
+# presents via `authorization.credentials` (see servicemonitor.yaml).
+#
+# The token Secret is committed empty with the `kubernetes.io/service-account.name`
+# annotation; the cluster's token controller populates `data.token` with a
+# non-expiring token. This legacy mechanism still works on OKD 1.36, but Red
+# Hat may remove it — re-verify when upgrading the cluster. The `coraza-operator`
+# ArgoCD Application ignores `/data` on this Secret so syncs don't fight the
+# token controller.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: coraza-metrics-reader
+  namespace: coraza-system
+  labels:
+    app.kubernetes.io/name: coraza-kubernetes-operator
+    app.kubernetes.io/instance: coraza-kubernetes-operator
+    control-plane: coraza-controller-manager
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: coraza-metrics-reader
+  labels:
+    app.kubernetes.io/name: coraza-kubernetes-operator
+    app.kubernetes.io/instance: coraza-kubernetes-operator
+    control-plane: coraza-controller-manager
+rules:
+  # Mirrors the cluster's prometheus-user-workload grant: the metrics server
+  # authorizes GET /metrics via SubjectAccessReview (non-resource URL).
+  - nonResourceURLs:
+      - /metrics
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: coraza-metrics-reader
+  labels:
+    app.kubernetes.io/name: coraza-kubernetes-operator
+    app.kubernetes.io/instance: coraza-kubernetes-operator
+    control-plane: coraza-controller-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: coraza-metrics-reader
+subjects:
+  - kind: ServiceAccount
+    name: coraza-metrics-reader
+    namespace: coraza-system
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: coraza-metrics-reader-token
+  namespace: coraza-system
+  annotations:
+    kubernetes.io/service-account.name: coraza-metrics-reader
+  labels:
+    app.kubernetes.io/name: coraza-kubernetes-operator
+    app.kubernetes.io/instance: coraza-kubernetes-operator
+    control-plane: coraza-controller-manager
+type: kubernetes.io/service-account-token
