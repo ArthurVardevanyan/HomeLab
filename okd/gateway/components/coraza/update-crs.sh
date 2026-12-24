@@ -366,6 +366,29 @@ spec:
          setvar:tx.crs_setup_version=${CRS_SETUP_VERSION}"
 EOF
 
+# ─── Escape bare '{' in @rx regexes (coraza-rs compatibility) ────────────────
+# envoy-coraza (coraza-rs) compiles every @rx operand with Rust's `regex`
+# crate, which rejects a `{` that is not a valid counted repetition
+# ({n}, {n,}, {n,m}). The operator's admission-time validation uses Go's
+# `regexp`, which treats such a `{` as a literal — so a RuleSource containing
+# e.g. the shellshock pattern `^\(\s*\)\s+{` is ACCEPTED at admission but then
+# NACKed by Envoy over ECDS, leaving the WAF silently not inspecting traffic.
+# Upstream OWASP CRS has fixed several of these regexes for coraza
+# compatibility; this pass keeps the vendored rules loadable no matter which
+# source (wasm/crs) they are regenerated from. The transform only escapes a
+# bare `{` to `\{` (a literal in every regex engine), so it is idempotent and
+# a no-op on patterns that are already valid.
+if ! command -v python3 &>/dev/null; then
+  echo "ERROR: python3 is required to apply the @rx regex compatibility fix." >&2
+  echo "       Without it, generated rules may be rejected by envoy-coraza" >&2
+  echo "       over ECDS and the WAF will not inspect traffic. Install python3" >&2
+  echo "       and re-run this script." >&2
+  exit 1
+fi
+
+echo "==> Applying @rx regex compatibility fix (escaping bare '{')..."
+python3 "${SCRIPT_DIR}/fix_crs_regexes.py" "${RULES_DIR}"
+
 # ─── Format Generated Files ──────────────────────────────────────────────────
 echo "==> Running prettier on generated YAML..."
 if command -v prettier &>/dev/null; then
