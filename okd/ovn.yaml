@@ -6,10 +6,15 @@ metadata:
 spec:
   clusterNetwork:
     - cidr: 10.101.32.0/19
-      hostPrefix: 23
+      hostPrefix: 22
   serviceNetwork:
     - 10.101.16.0/22
   defaultNetwork:
     type: OVNKubernetes
     ovnKubernetesConfig:
-      v4InternalSubnet: 10.101.15.0/24
+      ipv4:
+        internalJoinSubnet: 10.101.15.0/24
+        internalTransitSwitchSubnet: 100.88.0.0/16 # Default Ranges not Customized
+      gatewayConfig:
+        ipv4:
+          internalMasqueradeSubnet: 169.254.0.0/17 # Default Ranges not Customized
