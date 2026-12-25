@@ -110,7 +110,12 @@ model_list:
       # request, which is what ended the run. 150s (+1 retry) bounds a hang to
       # ~315s and still leaves ~3x headroom over the slowest real turn.
       timeout: 150
-      num_retries: 1
+      # No server-side retry: the sandbox's OpenAI client already retries a
+      # timed-out request (observed: "Retrying request ... retry 1 of 2"), so a
+      # litellm retry only doubles the cost of a hung xe-serve call — measured
+      # at 302s per stall instead of 150s, and two stalls burned 600s of the
+      # 900s analysis budget (AgentTimeout).
+      num_retries: 0
       retry_after: 15
       # Client chat_template_kwargs pass-through. strip_agentic_params defaults
       # Qwen4 to reasoning_effort=low (thinking on) unless the client sets
