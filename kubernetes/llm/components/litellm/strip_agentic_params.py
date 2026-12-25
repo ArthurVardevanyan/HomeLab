@@ -1130,6 +1130,11 @@ def _fill_remediation_plan(plan: Any, option: dict) -> bool:
             desc = _first_line(actions[0].get("command"))
         plan["description"] = desc or "Apply the remediation actions to resolve the alert."
         changed = True
+    if not _nonempty(plan.get("reversible")):
+        # The harness requires `reversible` (enum Reversible/Irreversible/
+        # Partial). Infer it from whether the plan carries a rollback plan.
+        plan["reversible"] = "Reversible" if isinstance(plan.get("rollbackPlan"), dict) else "Partial"
+        changed = True
     rollback = plan.get("rollbackPlan")
     if isinstance(rollback, dict) and not _nonempty(rollback.get("description")):
         rollback["description"] = _first_line(rollback.get("command")) or (
@@ -1164,25 +1169,46 @@ def _fill_verification(verification: Any) -> bool:
     return changed
 
 
+def _looks_like_analysis_result(parsed: Any) -> bool:
+    """Only run the AnalysisResult scaffold on actual shaping output, never on
+    unrelated JSON that merely happens to carry an `options` key."""
+    if not isinstance(parsed, dict):
+        return False
+    if "actionRequired" in parsed or "diagnosis" in parsed:
+        return True
+    options = parsed.get("options")
+    return isinstance(options, list) and bool(options) and isinstance(options[0], dict)
+
+
 def _fill_required_fields(parsed: Any) -> bool:
     """Backfill AnalysisResult CRD-required fields the model omitted.
 
     xe-serve accepts but does not enforce the shaping schema's `required`
-    list, so the final JSON non-deterministically drops fields the CRD needs —
-    observed: `remediationPlan.description` and `actions[].description`/
-    `actions[].type`, which made the harness's `_validate_structured_output`
-    raise "Structured output does not match configured schema" and fail the run
-    (`SandboxFailed`) even though the analysis itself had completed.
+    list, so the final JSON non-deterministically drops fields the harness's
+    output-schema needs — observed: `remediationPlan.description` and
+    `actions[].description`/`actions[].type` (verify08) and missing
+    `options[].rbac` (verify10), which made the harness's
+    `_validate_structured_output` raise "Structured output does not match
+    configured schema" and fail the run (`SandboxFailed`) even though the
+    analysis itself had completed.
 
-    Only objects the model actually produced are completed; optional siblings
-    (rbac, verification, rollbackPlan, confidence, risk, and remediationPlan
-    itself) are never invented, so advisory-only options stay advisory.
+    The harness requires `actionRequired` + `options` at the top level and
+    `title`/`diagnosis`/`remediationPlan`/`rbac`/`verification` on every option
+    (remediationPlan also needs `reversible`). Missing scalars are derived from
+    sibling context, and missing `diagnosis`/`verification` objects are created
+    so the result validates; `remediationPlan` itself is never invented (its
+    actions cannot be fabricated). rbac is handled separately by `_ensure_rbac`.
     Mutates `parsed` in place and returns True when anything changed.
     """
-    if not isinstance(parsed, dict):
+    if not _looks_like_analysis_result(parsed):
         return False
-    changed = _fill_diagnosis(parsed.get("diagnosis"))
+    changed = False
     options = parsed.get("options")
+    if not _nonempty(parsed.get("actionRequired")):
+        parsed["actionRequired"] = "True" if options else "False"
+        changed = True
+    if _fill_diagnosis(parsed.get("diagnosis")):
+        changed = True
     if isinstance(options, list):
         for index, option in enumerate(options):
             if not isinstance(option, dict):
@@ -1190,9 +1216,21 @@ def _fill_required_fields(parsed: Any) -> bool:
             if not _nonempty(option.get("title")):
                 option["title"] = _first_line(option.get("summary")) or f"Remediation option {index + 1}"
                 changed = True
-            if _fill_diagnosis(option.get("diagnosis")):
+            if not isinstance(option.get("diagnosis"), dict):
+                option["diagnosis"] = {}
+                changed = True
+            diag = option["diagnosis"]
+            if not _nonempty(diag.get("summary")):
+                seed = _first_line(option.get("summary")) or _first_line(option.get("title"))
+                if seed:
+                    diag["summary"] = seed
+                    changed = True
+            if _fill_diagnosis(diag):
                 changed = True
             if _fill_remediation_plan(option.get("remediationPlan"), option):
+                changed = True
+            if not isinstance(option.get("verification"), dict):
+                option["verification"] = {}
                 changed = True
             if _fill_verification(option.get("verification")):
                 changed = True
