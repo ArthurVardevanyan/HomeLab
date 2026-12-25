@@ -257,22 +257,23 @@ kubectl get agenticruns -l agentic.openshift.io/source=alertmanager -n openshift
 
 Findings from bringing up agentic runs on OKD 5.0 (tech preview). Each entry says whether it was verified or is an inference.
 
-| #   | Issue                                               | Status             | Where it is fixed                                                                           |
-| --- | --------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
-| 1   | Sandbox claim rejected: no `lightspeed-agent` RBAC  | Fixed              | `components/agentic/{serviceaccount,rbac}.yaml`                                             |
-| 2   | Sandbox pods cannot reach LiteLLM                   | Fixed              | `kubernetes/llm/base/network-policy.yaml`                                                   |
-| 3   | MCP session 404 with 2 MCP replicas                 | Fixed (inferred)   | `base/olsconfig.yaml` (`mcpServer.replicas: 1`)                                             |
-| 4   | Chat has no tools unless `spec.tools` is set        | Workaround         | See [Chat tools](#chat-tools-mcp)                                                           |
-| 5   | Model never calls tools (backend bugs)              | Workaround         | `kubernetes/llm/components/litellm/strip_agentic_params.py`                                 |
-| 6   | Run fails: `result CR missing options`              | Open               | None                                                                                        |
-| 7   | `tokenUsage` always 0                               | Open               | None                                                                                        |
-| 8   | Sandbox pod and logs deleted immediately            | Open               | None                                                                                        |
-| 9   | Console "Loading logs..." never finishes            | Open (upstream)    | None                                                                                        |
-| 10  | `disable_auth` patch lost on OLS operator reconcile | Fixed              | uid claim mapping workaround, since reverted upstream (see [OIDC Auth Fix](#oidc-auth-fix)) |
-| 11  | MCP tools `helm_install` and `pods_run` filtered    | Open, not analyzed | None                                                                                        |
-| 12  | Chat tool result fails the safety inspection        | Fixed              | xe-serve backend; `base/olsconfig.yaml` (`guardrails.toolResultInspection.enabled: true`)   |
-| 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 262144`)                                         |
-| 14  | Runs fail: LangGraph recursion limit at 40          | Fixed              | `components/agentic/agent.yaml` (`maxTurns: 120`) + hook (issue 5)                          |
+| #   | Issue                                               | Status             | Where it is fixed                                                                              |
+| --- | --------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------- |
+| 1   | Sandbox claim rejected: no `lightspeed-agent` RBAC  | Fixed              | `components/agentic/{serviceaccount,rbac}.yaml`                                                |
+| 2   | Sandbox pods cannot reach LiteLLM                   | Fixed              | `kubernetes/llm/base/network-policy.yaml`                                                      |
+| 3   | MCP session 404 with 2 MCP replicas                 | Fixed (inferred)   | `base/olsconfig.yaml` (`mcpServer.replicas: 1`)                                                |
+| 4   | Chat has no tools unless `spec.tools` is set        | Workaround         | See [Chat tools](#chat-tools-mcp)                                                              |
+| 5   | Model never calls tools (backend bugs)              | Workaround         | `kubernetes/llm/components/litellm/strip_agentic_params.py`                                    |
+| 6   | Run fails: `result CR missing options`              | Open               | None                                                                                           |
+| 7   | `tokenUsage` always 0                               | Open               | None                                                                                           |
+| 8   | Sandbox pod and logs deleted immediately            | Open               | None                                                                                           |
+| 9   | Console "Loading logs..." never finishes            | Open (upstream)    | None                                                                                           |
+| 10  | `disable_auth` patch lost on OLS operator reconcile | Fixed              | uid claim mapping workaround, since reverted upstream (see [OIDC Auth Fix](#oidc-auth-fix))    |
+| 11  | MCP tools `helm_install` and `pods_run` filtered    | Open, not analyzed | None                                                                                           |
+| 12  | Chat tool result fails the safety inspection        | Fixed              | xe-serve backend; `base/olsconfig.yaml` (`guardrails.toolResultInspection.enabled: true`)      |
+| 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 262144`)                                            |
+| 14  | Runs fail: LangGraph recursion limit at 40          | Fixed              | `components/agentic/agent.yaml` (`maxTurns: 120`) + hook (issue 5)                             |
+| 15  | Runs stopped: "A possible security issue..."        | Fixed              | `base/olsconfig.yaml` (`toolResultInspection.enabled: false`) + `components/agentic/rbac.yaml` |
 
 ### 1. Missing `lightspeed-agent` RBAC (fixed)
 
@@ -438,6 +439,16 @@ Fixes (all in this repo):
 
 Upstream mismatch worth reporting: the Agent CRD documents `maxTurns` as "the maximum number of tool-use turns", but the DeepAgents harness uses it as LangGraph's `recursion_limit` in super-steps.
 
+### 15. Runs stopped: "A possible security issue was detected in the tool output" (fixed)
+
+Recurring `ToolResultSafetyInspectionFailed` condition (the run is stopped for "safety") with no actual detection. The condition has three distinct paths, all confirmed against preserved sandbox logs (`agentic.openshift.io/preserve-sandbox: "true"` keeps the pod for diagnosis):
+
+1. **A 403 error string read as an attack.** The `openshift-mcp-server` `get_alerts` tool authenticates with the sandbox's own token and calls the Alertmanager API. Sandbox service accounts (`ls-anl-*`) had no such permission, so the tool result was literally `failed to get alerts: ... (status 403): {}`. The classifier read that as `category: "data_exfiltration"`, `outcome: malicious` and stopped the run. Fixed in `components/agentic/rbac.yaml` by binding the namespace service-account group to the operator-owned `monitoring-alertmanager-view` Role; `get_alerts` then returns real alerts (`alertCount: 14+`).
+2. **Classifier output outside its own enum.** The classifier emitted `category: "data_exfiltration"` while its schema declared an uppercase member, the harness rejected all three attempts and failed closed. Fixed in the LiteLLM hook (`_canonical_enum`, case-insensitive match onto the declared enum; unknown values are never coerced).
+3. **The classifier call itself erroring** (`inspection.outcome=classifier_error`) — the harness treats a classifier failure as a detection and stops the run, regardless of whether anything was flagged.
+
+Because of path 3, the guardrail is disabled in `base/olsconfig.yaml` (`spec.ols.guardrails.toolResultInspection.enabled: false`). With the guardrail on, a false positive is indistinguishable from a real detection — the run just stops. With it off, analysis completes; the RBAC fix removed the false-positive trigger that mattered in practice. Re-enable once the classifier produces schema-valid verdicts end-to-end.
+
 ## Troubleshooting
 
 ### Console shows "Loading logs..." forever for an AgenticRun
@@ -465,4 +476,4 @@ OKD 5.x `type: OIDC` does not create OpenShift User/Identity objects. The upstre
 
 ### "A tool result failed the safety inspection"
 
-See [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail). The classifier was disabled while the backend was vLLM, which could not honor the classifier's `response_format: json_schema`. It has been re-enabled against xe-serve, whose structured-output backend accepts the classifier's schema. If this error returns, check the backend's `response_format` support first.
+See [issue 15](#15-runs-stopped-a-possible-security-issue-was-detected-in-the-tool-output-fixed) and the [Tool-Result Inspection Guardrail](#tool-result-inspection-guardrail) section. The guardrail is currently **disabled** in `base/olsconfig.yaml`. If you re-enable it and the condition returns, check in this order: whether `get_alerts` (or any other MCP tool) is returning an error string — a 403/4xx body is the most common false-positive trigger — and whether the classifier span's `inspection.outcome` is `malicious`, `classifier_error`, or the attempts were simply rejected.
