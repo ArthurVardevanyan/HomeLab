@@ -40,16 +40,21 @@ spec:
     maxIterations: 30
     logLevel: INFO
     credentialHotReload: false
-    # The tool-result inspection classifier calls the plain LLM with
-    # response_format: json_schema. Its pydantic-derived schema uses only
-    # keywords xe-serve accepts (type/properties/enum/required/
-    # additionalProperties), so the classifier works on the current backend
-    # (re-enabled 2026-12-23). It was disabled while the vLLM backend
-    # mishandled the request (README issue 12); if classifier_error returns,
-    # check the backend's structured-output support first.
+    # Disabled: the inspection classifier fail-closes the run on model output
+    # it cannot use — it can return a verdict outside its own enum (3 attempts,
+    # all rejected -> ToolResultSafetyInspectionFailed), or the classifier call
+    # itself can error (same condition), even when the inspected tool result is
+    # plainly benign. With a false-positive-prone model, this is the difference
+    # between a completed analysis and a hard stop.
+    #
+    # Re-enable only after the classifier produces schema-valid verdicts
+    # end-to-end (README issue 15). The RBAC fix in components/agentic/rbac.yaml
+    # removed the 403 error string that most often triggered the false
+    # "data_exfiltration" verdict; the remaining trigger is classifier
+    # fail-closing, not a real detection.
     guardrails:
       toolResultInspection:
-        enabled: true
+        enabled: false
     conversationCache:
       postgres:
         maxConnections: 2000
