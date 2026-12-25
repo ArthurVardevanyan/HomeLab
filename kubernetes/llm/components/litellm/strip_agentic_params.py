@@ -610,22 +610,90 @@ def _normalize_enum_casing(node: Any) -> bool:
     return changed
 
 
-def _clean_crd_json(text: str) -> str:
+def _schema_properties(schema: Any) -> dict | None:
+    """The property map a schema node accepts, unioning `anyOf`/`oneOf`
+    branch properties. `None` means "no property information to judge by".
+    """
+    if not isinstance(schema, dict):
+        return None
+    props = schema.get("properties")
+    if isinstance(props, dict):
+        return props
+    merged: dict = {}
+    found = False
+    for combinator in ("anyOf", "oneOf"):
+        branches = schema.get(combinator)
+        if isinstance(branches, list):
+            for branch in branches:
+                sub = _schema_properties(branch)
+                if sub:
+                    found = True
+                    merged.update(sub)
+    return merged if found else None
+
+
+def _prune_to_schema(data: Any, schema: Any) -> Any:
+    """Best-effort repair of shaping output against its `response_format`
+    schema: drop keys the schema does not declare, and rename a key that is
+    the unique prefix of exactly one declared property (the model emitted
+    truncated keys like "justificatio"/"expecte"/"descriptio" — observed
+    post-`reasoning_effort=off`). Recurses through objects and arrays.
+    """
+    if isinstance(data, dict):
+        props = _schema_properties(schema)
+        if props is None:
+            # No property information: keep the node as-is rather than guess.
+            return data
+        keep_unknown = schema.get("additionalProperties") is True
+        out: dict = {}
+        for key, value in data.items():
+            if key in props:
+                out[key] = _prune_to_schema(value, props[key])
+                continue
+            candidates = [name for name in props if name.startswith(key)]
+            if len(candidates) == 1:
+                target = candidates[0]
+                out[target] = _prune_to_schema(value, props[target])
+                continue
+            if keep_unknown:
+                out[key] = value
+            else:
+                logger.debug("dropping out-of-schema shaping key %r", key)
+        return out
+    if isinstance(data, list):
+        items = schema.get("items") if isinstance(schema, dict) else None
+        if isinstance(items, dict):
+            return [_prune_to_schema(item, items) for item in data]
+        return data
+    return data
+
+
+def _clean_crd_json(text: str, response_format: Any = None) -> str:
     """Make converted agentic JSON satisfy the AnalysisResult CRD.
 
-    Drops empty/incomplete rbac (`_drop_empty_rbac`) and title-cases the
-    confidence/risk enums (`_normalize_enum_casing`). Best-effort: a non-JSON
-    answer is returned unchanged so the harness can still surface it. Applied
-    to every path that produces the final JSON — the hook's own conversion
-    call and the harness's tool-free shaping calls — because each has 422'd
-    the AnalysisResult write when the output did not match the CRD.
+    Drops empty/incomplete rbac (`_drop_empty_rbac`), title-cases the
+    confidence/risk enums (`_normalize_enum_casing`), and — when the shaping
+    `response_format` is passed — drops/renames keys the schema does not
+    declare (`_prune_to_schema`). Best-effort: a non-JSON answer is returned
+    unchanged so the harness can still surface it. Applied to every path that
+    produces the final JSON — the hook's own conversion call and the harness's
+    tool-free shaping calls — because each has 422'd the AnalysisResult write
+    when the output did not match the CRD.
     """
     cleaned = _drop_empty_rbac(text)
     try:
         parsed = json.loads(cleaned)
     except (ValueError, TypeError):
         return cleaned
-    if _normalize_enum_casing(parsed):
+    changed = _normalize_enum_casing(parsed)
+    if isinstance(response_format, dict):
+        schema = (response_format.get("json_schema") or {}).get("schema")
+        if isinstance(schema, dict):
+            pruned = _prune_to_schema(parsed, schema)
+            if pruned != parsed:
+                parsed = pruned
+                changed = True
+    if changed:
         return json.dumps(parsed)
     return cleaned
 
@@ -748,7 +816,7 @@ async def _convert_to_json(request_data: dict, response_format: dict, answer: st
         extra_body={"chat_template_kwargs": {"reasoning_effort": SHAPING_REASONING_EFFORT}},
     )
     raw = response.choices[0].message.content or ""
-    cleaned = _clean_crd_json(raw)
+    cleaned = _clean_crd_json(raw, response_format)
     try:
         options = json.loads(cleaned).get("options") or []
         logger.debug(
@@ -893,7 +961,9 @@ class StripAgenticParams(CustomLogger):
             # the harness's shaping call: clean its buffered answer to match the
             # AnalysisResult CRD and replay it in place of the raw text.
             if not has_tool_calls and isinstance(request_data.get("response_format"), dict):
-                for chunk in _replay_with_content(chunks, _clean_crd_json("".join(answer))):
+                for chunk in _replay_with_content(
+                    chunks, _clean_crd_json("".join(answer), request_data.get("response_format"))
+                ):
                     yield chunk
                 return
             for chunk in chunks:
@@ -940,7 +1010,7 @@ class StripAgenticParams(CustomLogger):
             if isinstance(data.get("response_format"), dict):
                 content = getattr(message, "content", None)
                 if isinstance(content, str) and content:
-                    message.content = _clean_crd_json(content)
+                    message.content = _clean_crd_json(content, data.get("response_format"))
             return response
         try:
             message.content = await _convert_to_json(data, response_format, message.content or "")
