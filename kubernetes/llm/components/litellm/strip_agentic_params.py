@@ -632,28 +632,48 @@ def _schema_properties(schema: Any) -> dict | None:
     return merged if found else None
 
 
+def _canonical_enum(value: Any, schema: Any) -> Any:
+    """Map a model-emitted enum variant onto the declared enum value by a
+    case-insensitive match (e.g. `data_exfiltration` -> `DATA_EXFILTRATION`),
+    leaving values that match nothing untouched. Unknown values are never
+    coerced to a "safe" member on purpose: the model verdict stays authoritative.
+    """
+    if not isinstance(schema, dict) or not isinstance(value, str):
+        return value
+    enum = schema.get("enum")
+    if not isinstance(enum, list) or not enum or value in enum:
+        return value
+    for candidate in enum:
+        if isinstance(candidate, str) and candidate.lower() == value.lower():
+            return candidate
+    return value
+
+
 def _prune_to_schema(data: Any, schema: Any) -> Any:
     """Best-effort repair of shaping output against its `response_format`
-    schema: drop keys the schema does not declare, and rename a key that is
-    the unique prefix of exactly one declared property (the model emitted
+    schema: drop keys the schema does not declare, rename a key that is the
+    unique prefix of exactly one declared property (the model emitted
     truncated keys like "justificatio"/"expecte"/"descriptio" — observed
-    post-`reasoning_effort=off`). Recurses through objects and arrays.
+    post-`reasoning_effort=off`), and canonicalize enum values
+    case-insensitively (`_canonical_enum`). Recurses objects and arrays.
     """
     if isinstance(data, dict):
         props = _schema_properties(schema)
         if props is None:
             # No property information: keep the node as-is rather than guess.
-            return data
+            return _canonical_enum(data, schema) if isinstance(schema, dict) else data
         keep_unknown = schema.get("additionalProperties") is True
         out: dict = {}
         for key, value in data.items():
             if key in props:
-                out[key] = _prune_to_schema(value, props[key])
+                out[key] = _canonical_enum(_prune_to_schema(value, props[key]), props[key])
                 continue
             candidates = [name for name in props if name.startswith(key)]
             if len(candidates) == 1:
                 target = candidates[0]
-                out[target] = _prune_to_schema(value, props[target])
+                out[target] = _canonical_enum(
+                    _prune_to_schema(value, props[target]), props[target]
+                )
                 continue
             if keep_unknown:
                 out[key] = value
@@ -663,9 +683,9 @@ def _prune_to_schema(data: Any, schema: Any) -> Any:
     if isinstance(data, list):
         items = schema.get("items") if isinstance(schema, dict) else None
         if isinstance(items, dict):
-            return [_prune_to_schema(item, items) for item in data]
+            return [_canonical_enum(_prune_to_schema(item, items), items) for item in data]
         return data
-    return data
+    return _canonical_enum(data, schema)
 
 
 def _clean_crd_json(text: str, response_format: Any = None) -> str:
