@@ -18,6 +18,10 @@ spec:
   # effective cap, as it was before.
   maxTurns: 120
   timeouts:
-    analysisSeconds: 900
+    # Measured on the live model: a full investigate-alert analysis needs
+    # ~700s of model time plus tool execution, and a single hung xe-serve
+    # structured-output call adds 150s per stall. 900s was too tight — the run
+    # was killed mid-analysis (AgentTimeout) while still making progress.
+    analysisSeconds: 1800
     executionSeconds: 300
     verificationSeconds: 180
