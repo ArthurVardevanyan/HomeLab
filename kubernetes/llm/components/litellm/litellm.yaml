@@ -204,6 +204,29 @@ model_list:
       retry_after: 15
       allowed_openai_params: ["chat_template_kwargs"]
 
+  # --- Qwen4 fallback via Nerd Heroes (External OpenAI-Compatible) ---
+  # Failover target for qwen4-35b-a3b when xe-serve errors out after retries
+  # (see fallbacks under litellm_settings). Q5/128K vs the local XeBit4/256K:
+  # availability over parity; prompts >128K are not rescued (they fail as
+  # they would without a fallback). Internal alias — not in Open WebUI's
+  # MODEL_ORDER_LIST; reachable only via the fallback. Model ID verified
+  # responding 2026-12-25 via /api/v1/models + a live completion.
+  - model_name: qwen4-35b-a3b-nh
+    model_info:
+      # Fallback-only: never ping NH on the 300s background health check.
+      disable_background_health_check: true
+    litellm_params:
+      model: openai/Qwen4-35B-A3B-Q5-128K-Q8
+      api_base: "<path:secret/data/homelab/llm/nh#url>"
+      api_key: "<path:secret/data/homelab/llm/nh#api-key>"
+      # Mirrors the flash-next NH rates pending NH's actual Qwen4 pricing.
+      input_cost_per_token: 0.0000000103
+      output_cost_per_token: 0.00000002624
+      timeout: 900
+      num_retries: 2
+      retry_after: 15
+      allowed_openai_params: ["chat_template_kwargs"]
+
 general_settings:
   # Close the Admin UI's shared bootstrap login (UI_USERNAME/UI_PASSWORD, or
   # the master key when UI_PASSWORD is unset — as here). Only DB users and
@@ -226,6 +249,15 @@ router_general_settings:
 
 litellm_settings:
   request_timeout: 900
+  # Failover for the default chat model: when xe-serve errors out after its
+  # retries, serve from Nerd Heroes' hosted Qwen4 (qwen4-35b-a3b-nh) instead
+  # of failing. Keyed on the plain alias only — qwen4-35b-a3b-agentic
+  # (Lightspeed runs) has no fallback and stays local. Current LiteLLM
+  # enforces the caller's key/team model access on fallback targets, so
+  # qwen4-35b-a3b-nh must be added to the open-webui, pr-agent and lightspeed
+  # keys AND teams (README "Fallbacks" runbook) or the fallback is skipped.
+  fallbacks:
+    - qwen4-35b-a3b: ["qwen4-35b-a3b-nh"]
   cache: true
   cache_params:
     type: redis

@@ -13,6 +13,7 @@ authentication, caching, and cost tracking.
     - [`litellm.yaml`](#litellmyaml)
     - [Public model aliases](#public-model-aliases)
     - [API keys, teams, and model allowlists](#api-keys-teams-and-model-allowlists)
+    - [Fallbacks](#fallbacks)
     - [Pricing model](#pricing-model)
       - [Re-derivation (2026-12-22, xe-serve cutover)](#re-derivation-2026-12-22-xe-serve-cutover)
       - [Recomputing costs](#recomputing-costs)
@@ -71,6 +72,7 @@ requesting one makes llama-swap evict qwen4 and load the old single-GPU models.
 | ----------------------- | --------------------------------- | -------------------------------------------------------------------------- |
 | `qwen4-35b-a3b`         | `openai/qwen4-35b-a3b`            | Default for Open WebUI, pr-agent and opencode                              |
 | `qwen4-35b-a3b-agentic` | `openai/qwen4-35b-a3b`            | Lightspeed runs; `strip_agentic_params` hook                               |
+| `qwen4-35b-a3b-nh`      | `openai/Qwen4-35B-A3B-Q5-128K-Q8` | Nerd Heroes fallback target; internal alias — see [Fallbacks](#fallbacks)  |
 | `qwen3.8-flash-next`    | external endpoint (Vault)         | Not local llama-swap                                                       |
 | `qwen3-embedding`       | `openai/embed-spread`             | RAG embeddings — BF16 vLLM pooling profile (TP=2) in llama-swap, preloaded |
 | `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below                                   |
@@ -175,6 +177,39 @@ runbook above now covers both layers. The two older unnamed keys that allowed
 the nonexistent `qwen3-embedding-4b` have since been deleted (they remain in
 `LiteLLM_DeletedVerificationToken` for audit only and can no longer
 authenticate).
+
+### Fallbacks
+
+`qwen4-35b-a3b` (the default chat model) fails over to `qwen4-35b-a3b-nh` —
+Nerd Heroes' hosted `Qwen4-35B-A3B-Q5-128K-Q8` — when the xe-serve deployment
+errors out after its retries (connection refused, 5xx, timeout):
+
+```yaml
+litellm_settings:
+  fallbacks:
+    - qwen4-35b-a3b: ["qwen4-35b-a3b-nh"]
+```
+
+The rule is keyed on the plain alias only: `qwen4-35b-a3b-agentic` (Lightspeed
+runs) has no fallback and always stays on xe-serve. The Lightspeed guardrail
+classifier calls the plain alias, so it inherits the fallback; NH advertises
+grammar-constrained output, so its `json_schema` requests are expected to work
+there (untested).
+
+- **Context:** NH serves 128K vs xe-serve's 256K — prompts over 128K are not
+  rescued and fail as they would without a fallback. Fleet prompts are p50
+  ~48K / p90 ~155K, so most traffic is covered.
+- **Key/team allowlists:** current LiteLLM enforces the caller's key/team model
+  access on fallback targets — an unauthorized target is skipped and the caller
+  gets the primary's error. After the first sync, add `qwen4-35b-a3b-nh` to the
+  `open-webui`, `pr-agent` and `lightspeed` keys **and teams** with the runbook
+  above (both layers, per the 2026-12-09 incident). Side effect: the alias
+  shows up in Open WebUI's model picker (`/v1/models` is key-filtered).
+- **Verification:** fallback-served spend-log rows carry
+  `attempted_fallbacks: 1` and `original_model_group: qwen4-35b-a3b` in the
+  `metadata` column.
+- **Cost:** the NH entry mirrors the flash-next per-token rates pending NH's
+  actual Qwen4 pricing.
 
 ### Pricing model
 
