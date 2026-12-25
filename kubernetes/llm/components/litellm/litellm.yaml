@@ -103,10 +103,13 @@ model_list:
       output_cost_per_token: 0.000000065
       # The 900s run budget is measured from agent start, but a per-request
       # timeout counts from dispatch, so 900s never fires before the sandbox
-      # watchdog and a hung xe-serve structured-output call silently burns the
-      # whole run (AgentTimeout). 300s (+1 retry) bounds a hang to ~615s so it
-      # surfaces as an API-timeout error instead, still >15x the slowest turn.
-      timeout: 300
+      # watchdog and a hung xe-serve call silently burns the whole run
+      # (AgentTimeout). Measured on the live model: the slowest legitimate turn
+      # is 52.8s (median 2.5s), while a single hung structured-output call
+      # burned 602s at timeout 300 — two thirds of the 900s budget in one
+      # request, which is what ended the run. 150s (+1 retry) bounds a hang to
+      # ~315s and still leaves ~3x headroom over the slowest real turn.
+      timeout: 150
       num_retries: 1
       retry_after: 15
       # Client chat_template_kwargs pass-through. strip_agentic_params defaults
