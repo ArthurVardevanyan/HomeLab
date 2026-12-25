@@ -186,10 +186,15 @@ model_list:
       num_retries: 2
       retry_after: 5
 
-  # --- Flash-Next (External OpenAI-Compatible) ---
+  # --- Flash-Next (External OpenAI-Compatible, Nerd Heroes) ---
+  # Model ID verified 2026-12-25 against the NH API (/api/v1/models): the old
+  # "flash-next" id 400s with "Model not found"; NH serves
+  # Qwen3.8-Flash-Next-IQR-V4-256K-I8 (max_model_len 262144, resident).
+  # chat_template_kwargs is forwarded as-is: NH honors enable_thinking and
+  # reasoning_effort (verified live), so the OpenCode variants take effect.
   - model_name: qwen3.8-flash-next
     litellm_params:
-      model: openai/flash-next
+      model: openai/Qwen3.8-Flash-Next-IQR-V4-256K-I8
       api_base: "<path:secret/data/homelab/llm/nh#url>"
       api_key: "<path:secret/data/homelab/llm/nh#api-key>"
       input_cost_per_token: 0.0000000103
@@ -197,6 +202,7 @@ model_list:
       timeout: 900
       num_retries: 2
       retry_after: 15
+      allowed_openai_params: ["chat_template_kwargs"]
 
 general_settings:
   # Close the Admin UI's shared bootstrap login (UI_USERNAME/UI_PASSWORD, or
