@@ -39,3 +39,27 @@ roleRef:
   kind: ClusterRole
   name: lightspeed-agent-extra
   apiGroup: rbac.authorization.k8s.io
+---
+# Grants the per-run agent sandbox service accounts (`ls-anl-*`) read access
+# to the Alertmanager API. The `openshift-mcp-server` `get_alerts` tool
+# forwards the sandbox token to `alertmanagers/api`; without this binding it
+# gets `403` and the agent sees only an error string instead of alert data.
+# Reuses the operator-owned `monitoring-alertmanager-view` Role (same rules
+# the alerts adapter uses) and binds the whole namespace service account
+# group, since sandbox service accounts are created per run and have random
+# names.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lightspeed-agentic-sandbox-alertmanager-view
+  namespace: openshift-monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+subjects:
+  - kind: Group
+    name: system:serviceaccounts:openshift-lightspeed
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: monitoring-alertmanager-view
+  apiGroup: rbac.authorization.k8s.io
