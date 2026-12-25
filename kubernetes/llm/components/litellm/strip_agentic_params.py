@@ -528,10 +528,20 @@ def _shaping_schema_instruction(response_format: dict) -> str:
     return (
         "Convert your final answer above into a single JSON object that conforms "
         "to the JSON Schema below. Keep every finding, diagnosis, and remediation "
-        "action. Use the exact property names, include every required field "
-        "(remediation plans need a description and concrete actions; each action "
-        "needs a description and a type), and return only the JSON object with no "
-        "surrounding prose.\n\nJSON Schema:\n" + json.dumps(schema)
+        "action. Use the exact property names and include every required field, "
+        "and return only the JSON object with no surrounding prose.\n\n"
+        "Required fields (the schema rejects the result without them):\n"
+        "- Every option: title, diagnosis, remediationPlan, rbac, verification.\n"
+        "- remediationPlan: description, actions, reversible.\n"
+        "- Every action: command, type, description.\n"
+        "- verification: description.\n"
+        "- rbac: must be NON-EMPTY with at least one complete rule (apiGroups, "
+        "resources, verbs, justification). Derive rules from the option's "
+        "commands using the write-verb mapping. For an option whose actions are "
+        "read-only or run outside the cluster (e.g. editing a Git repo, resizing "
+        "hardware via BMC), include a read rule for the resources its "
+        "diagnostic/verification commands inspect (e.g. nodes, pods) so rbac is "
+        "never empty.\n\nJSON Schema:\n" + json.dumps(schema)
     )
 
 
@@ -644,6 +654,284 @@ def _drop_empty_rbac(text: str) -> str:
         return json.dumps(parsed) if changed else text
     except (ValueError, AttributeError):
         return text
+
+
+# resource token -> (apiGroup, plural, scope) for the resources remediation and
+# diagnostic commands commonly touch. scope is "cluster" or "ns".
+_RESOURCE_MAP = {
+    "node": ("", "nodes", "cluster"), "nodes": ("", "nodes", "cluster"), "no": ("", "nodes", "cluster"),
+    "namespace": ("", "namespaces", "cluster"), "namespaces": ("", "namespaces", "cluster"), "ns": ("", "namespaces", "cluster"),
+    "clusteroperator": ("config.openshift.io", "clusteroperators", "cluster"),
+    "clusteroperators": ("config.openshift.io", "clusteroperators", "cluster"), "co": ("config.openshift.io", "clusteroperators", "cluster"),
+    "machineconfigpool": ("machineconfiguration.openshift.io", "machineconfigpools", "cluster"),
+    "machineconfigpools": ("machineconfiguration.openshift.io", "machineconfigpools", "cluster"), "mcp": ("machineconfiguration.openshift.io", "machineconfigpools", "cluster"),
+    "machineconfig": ("machineconfiguration.openshift.io", "machineconfigs", "cluster"),
+    "machineconfigs": ("machineconfiguration.openshift.io", "machineconfigs", "cluster"), "mc": ("machineconfiguration.openshift.io", "machineconfigs", "cluster"),
+    "pod": ("", "pods", "ns"), "pods": ("", "pods", "ns"), "po": ("", "pods", "ns"),
+    "deployment": ("apps", "deployments", "ns"), "deployments": ("apps", "deployments", "ns"), "deploy": ("apps", "deployments", "ns"),
+    "statefulset": ("apps", "statefulsets", "ns"), "statefulsets": ("apps", "statefulsets", "ns"), "sts": ("apps", "statefulsets", "ns"),
+    "daemonset": ("apps", "daemonsets", "ns"), "daemonsets": ("apps", "daemonsets", "ns"), "ds": ("apps", "daemonsets", "ns"),
+    "service": ("", "services", "ns"), "services": ("", "services", "ns"), "svc": ("", "services", "ns"),
+    "configmap": ("", "configmaps", "ns"), "configmaps": ("", "configmaps", "ns"), "cm": ("", "configmaps", "ns"),
+    "secret": ("", "secrets", "ns"), "secrets": ("", "secrets", "ns"),
+    "persistentvolumeclaim": ("", "persistentvolumeclaims", "ns"), "persistentvolumeclaims": ("", "persistentvolumeclaims", "ns"), "pvc": ("", "persistentvolumeclaims", "ns"),
+    "machine": ("machine.openshift.io", "machines", "ns"), "machines": ("machine.openshift.io", "machines", "ns"),
+    "machineset": ("machine.openshift.io", "machinesets", "ns"), "machinesets": ("machine.openshift.io", "machinesets", "ns"),
+    "cronjob": ("batch", "cronjobs", "ns"), "cronjobs": ("batch", "cronjobs", "ns"),
+    "job": ("batch", "jobs", "ns"), "jobs": ("batch", "jobs", "ns"),
+    "route": ("route.openshift.io", "routes", "ns"), "routes": ("route.openshift.io", "routes", "ns"),
+}
+
+_READ_SUBCOMMANDS = frozenset(("get", "describe", "logs", "top", "wait", "explain"))
+# subcommand -> verbs to grant on the target resource (write path).
+_WRITE_VERBS = {
+    "patch": ["patch"], "edit": ["patch"], "label": ["patch"], "annotate": ["patch"],
+    "delete": ["delete"], "create": ["create"], "apply": ["create", "patch"],
+    "replace": ["update"], "set": ["patch"],
+}
+
+
+def _split_resource(token: str) -> tuple[str, str | None]:
+    """`pods` -> ("pods", None); `pod/foo` -> ("pod", "foo")."""
+    if "/" in token:
+        res, name = token.split("/", 1)
+        return res, name or None
+    return token, None
+
+
+def _rules_from_command(command: str) -> tuple[list, list, bool]:
+    """Derive (clusterScoped, namespaceScoped, saw_write) RBAC rules from one
+    oc/kubectl command line, following the verb mapping the shaping prompt
+    documents. Read subcommands yield read rules (a harmless fallback so an
+    option's rbac is never empty); write subcommands yield the corresponding
+    write rules. Unrecognized or non-cluster commands (Git edits, BMC/hardware
+    operations, MCP calls) yield nothing.
+    """
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = command.split()
+    # Work on the first oc/kubectl invocation only (ignore pipes to jq/grep).
+    for sep in ("|", "&&", ";"):
+        if sep in tokens:
+            tokens = tokens[: tokens.index(sep)]
+    start = next((i for i, t in enumerate(tokens) if t in ("oc", "kubectl")), None)
+    if start is None:
+        return [], [], False
+    tokens = tokens[start + 1:]
+    if tokens and tokens[0] == "adm":
+        tokens = tokens[1:]
+    if not tokens:
+        return [], [], False
+    sub = tokens[0]
+    rest = tokens[1:]
+    # Compound subcommands.
+    if sub == "rollout" and rest:
+        action = rest[0]
+        rest = rest[1:]
+        if action in ("status", "history"):
+            sub = "get"
+        elif action in ("undo", "restart"):
+            sub = "patch"
+        else:
+            sub = "get"
+    elif sub == "set" and rest:
+        rest = rest[1:]
+        sub = "set"
+
+    # Positional resource/name and flags.
+    positional: list[str] = []
+    namespace = None
+    all_namespaces = False
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        if tok in ("-n", "--namespace"):
+            if i + 1 < len(rest):
+                namespace = rest[i + 1]
+            i += 2
+            continue
+        if tok.startswith("--namespace="):
+            namespace = tok.split("=", 1)[1]
+            i += 1
+            continue
+        if tok in ("-A", "--all-namespaces"):
+            all_namespaces = True
+            i += 1
+            continue
+        if tok.startswith("-"):
+            # Flag value (best-effort): skip a non-flag value for long flags.
+            if not tok.startswith("--") and i + 1 < len(rest) and not rest[i + 1].startswith("-"):
+                i += 2
+                continue
+            i += 1
+            continue
+        positional.append(tok)
+        i += 1
+    if not positional:
+        return [], [], False
+    res_token = positional[0]
+    res, name = _split_resource(res_token)
+    if name is None and len(positional) > 1 and not positional[1].startswith("-"):
+        name = positional[1]
+    api_group, plural, scope = _RESOURCE_MAP.get(res, ("", res if res.endswith("s") else res + "s", "ns"))
+    justification = _first_line(command, limit=200) or f"{sub} {plural}"
+
+    def make_rule(verbs: list[str], resource: str, names: list[str] | None) -> dict:
+        rule = {
+            "apiGroups": [api_group],
+            "resources": [resource],
+            "verbs": verbs,
+            "justification": justification,
+        }
+        if names:
+            rule["resourceNames"] = names
+        if scope == "ns" and namespace and not all_namespaces:
+            rule["namespace"] = namespace
+        return rule
+
+    cluster: list = []
+    namespaced: list = []
+
+    def emit(rule: dict) -> None:
+        # A namespaced rule is only valid with a concrete namespace (the harness
+        # requires it). When the namespace is unknown or the command spans all
+        # namespaces (-A), grant cluster-wide instead — valid for namespaced
+        # resources via a ClusterRole and needs no namespace field.
+        if scope == "ns" and rule.get("namespace"):
+            namespaced.append(rule)
+        else:
+            cluster.append(rule)
+
+    if sub in _READ_SUBCOMMANDS:
+        verbs = ["get"] if name else ["get", "list"]
+        emit(make_rule(verbs, plural, [name] if name else None))
+        return cluster, namespaced, False
+    if sub == "scale":
+        emit(make_rule(["get", "update"], f"{plural}/scale", [name] if name else None))
+        return cluster, namespaced, True
+    if sub in ("taint", "cordon", "uncordon", "drain"):
+        # Node lifecycle operations are patches on nodes.
+        node_rule = {
+            "apiGroups": [""], "resources": ["nodes"], "verbs": ["patch"],
+            "justification": justification,
+        }
+        if name:
+            node_rule["resourceNames"] = [name]
+        cluster.append(node_rule)
+        return cluster, namespaced, True
+    if sub in ("exec", "cp"):
+        emit(make_rule(["get"], "pods", [name] if name else None))
+        exec_rule = {
+            "apiGroups": [""], "resources": ["pods/exec"], "verbs": ["create"],
+            "justification": justification,
+        }
+        if name:
+            exec_rule["resourceNames"] = [name]
+        if namespace and not all_namespaces:
+            exec_rule["namespace"] = namespace
+        emit(exec_rule)
+        return cluster, namespaced, True
+    if sub in _WRITE_VERBS:
+        emit(make_rule(_WRITE_VERBS[sub], plural, [name] if name else None))
+        return cluster, namespaced, True
+    return [], [], False
+
+
+def _option_commands(option: dict) -> list[str]:
+    """Every command string in an option's remediation and verification plans."""
+    commands: list[str] = []
+    plan = option.get("remediationPlan")
+    if isinstance(plan, dict):
+        for action in plan.get("actions") or []:
+            if isinstance(action, dict) and isinstance(action.get("command"), str):
+                commands.append(action["command"])
+        rollback = plan.get("rollbackPlan")
+        if isinstance(rollback, dict) and isinstance(rollback.get("command"), str):
+            commands.append(rollback["command"])
+    verification = option.get("verification")
+    if isinstance(verification, dict):
+        for step in verification.get("steps") or []:
+            if isinstance(step, dict) and isinstance(step.get("command"), str):
+                commands.append(step["command"])
+    return commands
+
+
+def _option_rbac_valid(option: dict) -> bool:
+    """True if the option already carries at least one complete rbac rule."""
+    rbac = option.get("rbac")
+    if not isinstance(rbac, dict):
+        return False
+    for scope in ("clusterScoped", "namespaceScoped"):
+        rules = rbac.get(scope)
+        if isinstance(rules, list) and any(_rbac_rule_complete(r) for r in rules):
+            return True
+    return False
+
+
+def _ensure_rbac(parsed: Any) -> bool:
+    """Guarantee every remediation option carries a non-empty, valid rbac.
+
+    The harness's `output-schema` (input ConfigMap) requires `options[].rbac`
+    to be present, while the AnalysisResult CRD requires it to be non-empty
+    (`minProperties: 1`, `minItems: 1` per scope) — so an option can only pass
+    both with at least one complete rule. The model often emits advisory or
+    external options (resize hardware via BMC, edit a Git repo, `oc get`) with
+    `rbac: {}`/`rbac: null` or none, which `_drop_empty_rbac` then dropped and
+    the harness rejected (`<option>: 'rbac' is a required property`, verify10).
+
+    When an option has no complete rule, derive rules from its own commands:
+    write verbs per the shaping prompt's mapping, and — for options whose
+    actions are read-only or run outside the cluster — read rules for the
+    resources its diagnostic/verification commands inspect. Read rules are
+    harmless (the execution environment already has read access) and a human
+    approves the plan before execution. Existing complete rules are left
+    untouched. Mutates `parsed`; returns True if anything changed.
+    """
+    if not isinstance(parsed, dict):
+        return False
+    options = parsed.get("options")
+    if not isinstance(options, list):
+        return False
+    changed = False
+    for option in options:
+        if not isinstance(option, dict):
+            continue
+        # The harness requires `namespace` on every namespaceScoped rule (the CRD
+        # does not). A model-emitted namespaceScoped rule without one is invalid,
+        # so grant it cluster-wide instead — valid for namespaced resources via a
+        # ClusterRole and needs no namespace field.
+        rbac = option.get("rbac")
+        if isinstance(rbac, dict):
+            ns_rules = rbac.get("namespaceScoped")
+            if isinstance(ns_rules, list):
+                moved = [r for r in ns_rules if isinstance(r, dict) and not r.get("namespace")]
+                if moved:
+                    rbac["namespaceScoped"] = [r for r in ns_rules if r not in moved]
+                    if not rbac["namespaceScoped"]:
+                        del rbac["namespaceScoped"]
+                    rbac.setdefault("clusterScoped", []).extend(moved)
+                    changed = True
+        if _option_rbac_valid(option):
+            continue
+        cluster: list = []
+        namespaced: list = []
+        for command in _option_commands(option):
+            for line in command.splitlines():
+                c, n, _wrote = _rules_from_command(line)
+                cluster.extend(c)
+                namespaced.extend(n)
+        rbac: dict = {}
+        if cluster:
+            rbac["clusterScoped"] = cluster
+        if namespaced:
+            rbac["namespaceScoped"] = namespaced
+        if rbac:
+            option["rbac"] = rbac
+            changed = True
+            logger.info("derived rbac for option %r: %d cluster + %d namespaced rule(s)",
+                        str(option.get("title"))[:40], len(cluster), len(namespaced))
+    return changed
 
 
 # Canonical CRD enum casing, derived from the RISK/CONFIDENCE enums above so
@@ -949,6 +1237,11 @@ def _clean_crd_json(text: str, response_format: Any = None) -> str:
     if json.dumps(parsed, sort_keys=True) != before:
         changed = True
     if _fill_required_fields(parsed):
+        changed = True
+    # The harness's output-schema requires options[].rbac present and the CRD
+    # requires it non-empty, so derive rules from the option's own commands when
+    # the model left it empty/missing (see _ensure_rbac).
+    if _ensure_rbac(parsed):
         changed = True
     if changed:
         return json.dumps(parsed)
