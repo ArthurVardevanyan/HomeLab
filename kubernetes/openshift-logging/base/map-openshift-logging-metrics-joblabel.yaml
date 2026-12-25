@@ -1,0 +1,41 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: map-openshift-logging-metrics-joblabel
+spec:
+  reinvocationPolicy: Never
+  failurePolicy: Fail
+  matchConditions:
+    - expression: >-
+        'logging.observability.openshift.io/service-type' in object.metadata.labels &&
+        object.metadata.labels['logging.observability.openshift.io/service-type'] == 'metrics' &&
+        'app.kubernetes.io/component' in object.metadata.labels &&
+        object.metadata.labels['app.kubernetes.io/component'] in ['logfilesmetricexporter', 'collector']
+      name: metrics-services
+  matchConstraints:
+    matchPolicy: Equivalent
+    namespaceSelector: {}
+    objectSelector: {}
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - services
+        scope: Namespaced
+  mutations:
+    - jsonPatch:
+        expression: >-
+          object.metadata.labels['app.kubernetes.io/component'] == 'logfilesmetricexporter' ? [
+            JSONPatch{op: 'add', path: '/metadata/labels/monitor-logfilesmetricexporter', value: 'logfilesmetricexporter'},
+            JSONPatch{op: 'add', path: '/metadata/labels/monitor-telemetry-logfilesmetricexporter', value: 'telemetry-logfilesmetricexporter'}
+          ] : [
+            JSONPatch{op: 'add', path: '/metadata/labels/monitor-collector', value: 'collector'},
+            JSONPatch{op: 'add', path: '/metadata/labels/monitor-telemetry-collector', value: 'telemetry-collector'}
+          ]
+      patchType: JSONPatch
