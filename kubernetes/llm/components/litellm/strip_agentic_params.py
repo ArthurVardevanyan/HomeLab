@@ -56,6 +56,12 @@ changes three things the hook adapts to:
   (see above) with HTTP 400, so `_sanitize_response_format` drops every
   keyword the engine does not accept from schema-bearing tool-free requests;
   the AnalysisResult CRD still enforces the dropped constraints server-side.
+  Those shaping calls are also aligned with the CRD (`_match_crd`) and their
+  output cleaned (`_clean_crd_json`): the sandbox schema is looser than the
+  CRD, and shaping output that violated it (`confidence: "high"`, `rbac: {}`)
+  failed the run with HTTP 422 on the status write. Both the hook's own
+  conversion call and the harness's shaping calls now go through the same
+  CRD alignment and cleanup.
 """
 
 import copy
@@ -331,6 +337,27 @@ async def _collect_stream(response: Any) -> tuple[list, bool, list[str]]:
     return chunks, has_tool_calls, answer_parts
 
 
+def _replay_with_content(chunks: list, content: str):
+    """Yield buffered chunks with the answer text replaced by `content`.
+
+    The first content-bearing chunk carries the text; later content chunks are
+    blanked. Role, reasoning, finish_reason and usage chunks pass through
+    untouched. Used to hand the converted/cleaned JSON back to the harness in
+    place of the model's raw answer text.
+    """
+    injected = False
+    for chunk in chunks:
+        choice = _first_choice(chunk)
+        delta = getattr(choice, "delta", None) if choice else None
+        if delta is not None and getattr(delta, "content", None):
+            delta.content = "" if injected else content
+            injected = True
+        elif delta is not None and not injected and getattr(choice, "finish_reason", None):
+            delta.content = content
+            injected = True
+        yield chunk
+
+
 # --- Streaming path ---
 def _truncate_tool_results(messages: list) -> None:
     for message in messages:
@@ -536,6 +563,64 @@ def _drop_empty_rbac(text: str) -> str:
         return text
 
 
+# Canonical CRD enum casing, derived from the RISK/CONFIDENCE enums above so
+# the two cannot drift. The model sometimes emits these lower-case (or mixed),
+# which the AnalysisResult CRD rejects on the status write.
+ENUM_CANONICAL = {value.lower(): value for value in (*RISK["enum"], *CONFIDENCE["enum"])}
+
+# AnalysisResult fields whose values are CRD enums and must match the enum
+# casing exactly. Anywhere in the converted JSON they appear, they are
+# normalised on the way out.
+ENUM_FIELD_NAMES = frozenset(("confidence", "risk"))
+
+
+def _normalize_enum_casing(node: Any) -> bool:
+    """Title-case confidence/risk values to the CRD enum casing, in place.
+
+    The conversion schema constrains these with enums, but xe-serve's
+    constrained decoding is best-effort: a run wrote `confidence: "high"` and
+    failed the AnalysisResult status update with HTTP 422 (`Unsupported value:
+    "high": supported values: "Low", "Medium", "High"`). Values outside the
+    enum are left untouched — the CRD rejects them and the hook will not invent
+    a replacement. Returns True if anything changed.
+    """
+    changed = False
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in ENUM_FIELD_NAMES and isinstance(value, str):
+                canonical = ENUM_CANONICAL.get(value.strip().lower())
+                if canonical is not None and value != canonical:
+                    node[key] = canonical
+                    changed = True
+            elif _normalize_enum_casing(value):
+                changed = True
+    elif isinstance(node, list):
+        for item in node:
+            if _normalize_enum_casing(item):
+                changed = True
+    return changed
+
+
+def _clean_crd_json(text: str) -> str:
+    """Make converted agentic JSON satisfy the AnalysisResult CRD.
+
+    Drops empty/incomplete rbac (`_drop_empty_rbac`) and title-cases the
+    confidence/risk enums (`_normalize_enum_casing`). Best-effort: a non-JSON
+    answer is returned unchanged so the harness can still surface it. Applied
+    to every path that produces the final JSON — the hook's own conversion
+    call and the harness's tool-free shaping calls — because each has 422'd
+    the AnalysisResult write when the output did not match the CRD.
+    """
+    cleaned = _drop_empty_rbac(text)
+    try:
+        parsed = json.loads(cleaned)
+    except (ValueError, TypeError):
+        return cleaned
+    if _normalize_enum_casing(parsed):
+        return json.dumps(parsed)
+    return cleaned
+
+
 # JSON Schema keywords xe-serve's structured-output backend rejects, each with
 # HTTP 400 "response_format JSON schema: unsupported keyword <name>" even when
 # it appears alone (probed against the serving v0.18.0 build, 2026-12-22).
@@ -634,7 +719,7 @@ async def _convert_to_json(request_data: dict, response_format: dict, answer: st
         stream=False,
     )
     raw = response.choices[0].message.content or ""
-    cleaned = _drop_empty_rbac(raw)
+    cleaned = _clean_crd_json(raw)
     try:
         options = json.loads(cleaned).get("options") or []
         logger.debug(
@@ -694,8 +779,17 @@ class StripAgenticParams(CustomLogger):
         if not tools:
             # Tool-free json_schema call: the harness's structured-output
             # shaping (final-answer conversion, and the step-limit recovery
-            # path). xe-serve rejects the schema's constraint keywords with
-            # HTTP 400, so strip them here instead of failing the run.
+            # path). Align the schema with the AnalysisResult CRD first: the
+            # sandbox schema is looser than the CRD (it omits the confidence /
+            # risk enums and the rbac shape), and shaping output that violates
+            # the CRD fails the run with HTTP 422 on the status write — a run
+            # wrote `confidence: "high"` and `rbac: {}` and was rejected.
+            # _match_crd injects the CRD-only fields; _sanitize_response_format
+            # then drops the constraint keywords xe-serve rejects (the CRD
+            # still enforces them server-side).
+            response_format = data.get("response_format")
+            if isinstance(response_format, dict) and response_format.get("type") == "json_schema":
+                data["response_format"] = _match_crd(response_format)
             dropped = _sanitize_response_format(data.get("response_format"))
             if dropped:
                 logger.warning(
@@ -765,6 +859,13 @@ class StripAgenticParams(CustomLogger):
 
         response_format = _saved_response_format(request_data)
         if has_tool_calls or not response_format:
+            # A tool-free request that still carried its own response_format is
+            # the harness's shaping call: clean its buffered answer to match the
+            # AnalysisResult CRD and replay it in place of the raw text.
+            if not has_tool_calls and isinstance(request_data.get("response_format"), dict):
+                for chunk in _replay_with_content(chunks, _clean_crd_json("".join(answer))):
+                    yield chunk
+                return
             for chunk in chunks:
                 yield chunk
             return
@@ -779,16 +880,7 @@ class StripAgenticParams(CustomLogger):
 
         # Replay the original chunks (role, reasoning, finish_reason, usage) with
         # the answer text replaced by the converted JSON.
-        injected = False
-        for chunk in chunks:
-            choice = _first_choice(chunk)
-            delta = getattr(choice, "delta", None) if choice else None
-            if delta is not None and getattr(delta, "content", None):
-                delta.content = "" if injected else final_json
-                injected = True
-            elif delta is not None and not injected and getattr(choice, "finish_reason", None):
-                delta.content = final_json
-                injected = True
+        for chunk in _replay_with_content(chunks, final_json):
             yield chunk
 
     async def async_post_call_success_hook(
@@ -810,6 +902,15 @@ class StripAgenticParams(CustomLogger):
             _patch_message_tool_calls(message)
             return response
         if not response_format:
+            # Tool-free shaping call (the harness's own final-JSON conversion):
+            # the request carried its own response_format rather than the
+            # metadata-saved one. The output still has to satisfy the
+            # AnalysisResult CRD, so clean it the same way as the conversion
+            # path (drop empty rbac, title-case confidence/risk enums).
+            if isinstance(data.get("response_format"), dict):
+                content = getattr(message, "content", None)
+                if isinstance(content, str) and content:
+                    message.content = _clean_crd_json(content)
             return response
         try:
             message.content = await _convert_to_json(data, response_format, message.content or "")
