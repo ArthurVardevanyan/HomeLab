@@ -168,22 +168,32 @@ spec:
             # backend already configured; file_context uses the pgvector RAG;
             # vision enables image analysis; code_interpreter gives the
             # Python sandbox (no-op unless Open Terminal is connected).
+            # usage makes Open WebUI send stream_options.include_usage on
+            # streaming requests so the engine reports real token counts.
+            # Added 2026-12-25 after the context-compaction undercount:
+            # without it no usage was ever reported (232/234 assistant
+            # messages in chat 818f563e had usage {"incomplete": true}), so
+            # the compaction estimator fell back to a whole-chat chars/4
+            # estimate, undercounted dense content by ~16%, and never fired
+            # before xe-serve rejected a 274432-token prompt against its
+            # 262144 max-seq cap. xe-serve honors include_usage (xe-serve#106).
             # defaultFeatureIds turns web search / code interpreter on in every
             # new chat (native mode only injects search_web/fetch_url when the
             # capability AND the default feature are both set).
             - name: DEFAULT_MODEL_METADATA
-              value: '{"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true},"defaultFeatureIds":["web_search","code_interpreter"]}'
-            # Per-model capability overrides (takes precedence over DEFAULT_MODEL_METADATA).
-            # Explicitly enables web_search, vision, file_context, and code_interpreter
-            # for the listed chat models so settings persist across ENABLE_PERSISTENT_CONFIG=false.
-            - name: MODEL_CONFIGS
-              value: '{"qwen4-35b-a3b":{"name":"Qwen 4 35B-A3B","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"qwen3.8-flash-next":{"name":"Qwen 3.8 Flash Next","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}},"kimi-k3.1-pro":{"name":"Kimi K3.1 Pro","model_info":{},"model_weights":{},"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true}}}'
-            # Model display/priority order in the Open WebUI UI. The qwen3
+              value: '{"capabilities":{"web_search":true,"file_context":true,"vision":true,"code_interpreter":true,"usage":true},"defaultFeatureIds":["web_search","code_interpreter"]}'
+            # Model display/priority order in the Open WebUI UI (config key
+            # ui.model_order_list, a JSON list of model ids). The qwen3
             # models are commented out in litellm, so only the remaining
             # models belong here. kimi-k3.1-pro is last so qwen4 stays the
             # default pick.
-            - name: DEFAULT_MODEL_ORDER
-              value: "qwen4-35b-a3b,qwen3.8-flash-next,kimi-k3.1-pro"
+            # Renamed from the dead DEFAULT_MODEL_ORDER env var and dropped
+            # MODEL_CONFIGS entirely: v0.14.3 no longer reads either (the
+            # upstream fork that consumed MODEL_CONFIGS was dropped
+            # 2026-12-22). The DEFAULT_MODEL_METADATA capabilities above are
+            # what actually apply to all models.
+            - name: MODEL_ORDER_LIST
+              value: '["qwen4-35b-a3b","qwen3.8-flash-next","kimi-k3.1-pro"]'
             # The AnyIO default of 40 causes app-wide freezes under load.
             # 2000+ is recommended for production servers; idle high
             # ceiling costs nothing (it's a concurrency limit, not a pool).
@@ -192,24 +202,38 @@ spec:
             - name: THREAD_POOL_SIZE
               value: "2000"
             # Open WebUI ships its own context compaction (auto history-summarization).
-            # Enabled here at 229376, just below the qwen4-35b-a3b context cap
+            # Enabled here at 196608 (192K), below the qwen4-35b-a3b context cap
             # (262144 on xe-serve since the 2026-12-22 bf16/256K rollout; was
             # 229376 with int8 KV, 131072 before), so the summarization
             # sub-request still fits under the cap.
+            # Lowered from 229376 on 2026-12-25: the threshold is a SOFT trigger
+            # evaluated against a token ESTIMATE, not enforcement. The estimate
+            # anchors on the latest reply's reported usage; with no usage ever
+            # reported (see the usage capability above) it falls back to
+            # chars/4 for the whole chat, which undercounts dense content by
+            # ~16%. At 229376 that put the effective trigger at ~273K actual
+            # tokens - past the 262144 cap - so compaction never fired before
+            # xe-serve rejected the request (chat 818f563e, 2026-12-25:
+            # 232956 -> 233138 -> 274432). With the usage capability the
+            # estimate should be accurate again; 196608 is defense-in-depth in
+            # case LiteLLM drops the usage chunk (known proxy-mode quirk,
+            # BerriAI/litellm#8450): the ~16% undercount would then fire at
+            # ~234K effective, safely under the cap.
             # For chats made in the Open WebUI UI, this is the backstop. Requests
             # from OpenCode compact with their own cap and never reach this one, so
-            # Open WebUI only sees them if a UI session exceeds 229376. Threshold is
+            # Open WebUI only sees them if a UI session exceeds 196608. Threshold is
             # a soft trigger for the summarization sub-request, not a hard cap.
             # Authoritative because ENABLE_PERSISTENT_CONFIG=false.
             #
-            # CAVEAT - if history is already too large to summarise at 229376, the
+            # CAVEAT - if history is already too large to summarise at 196608, the
             # "too large to compact" error can recur. Escape hatches if needed:
+            #   - Run /compact manually in the chat (no threshold gate).
             #   - Disable entirely (ENABLE_CONTEXT_COMPACTION=false) so OpenCode
             #     manages context alone like the direct llama.cpp path.
             - name: ENABLE_CONTEXT_COMPACTION
               value: "true"
             - name: CONTEXT_COMPACTION_TOKEN_THRESHOLD
-              value: "229376" # 262144 - 32768 output headroom
+              value: "196608" # 192K; 262144 cap - 65536 (32768 output headroom + 32768 estimate-error buffer)
             - name: ENABLE_API_KEYS
               value: "true"
             - name: ENABLE_USER_WEBHOOKS
