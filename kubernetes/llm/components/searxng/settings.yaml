@@ -3,7 +3,74 @@ use_default_settings:
   engines:
     remove:
       - ahmia
+      # Blocked from this instance's egress IP since at least 2026-12-18:
+      # Brave returns HTTP 429 (rate-limited), DuckDuckGo and Startpage
+      # respond with CAPTCHAs on every query. See the SearXNG engine issue
+      # for details and remediation options.
+      - brave
+      - brave.images
+      - brave.news
+      - brave.videos
+      - "duckduckgo images"
+      - "duckduckgo news"
+      - "duckduckgo videos"
+      - duckduckgo
+      - "startpage images"
+      - "startpage news"
+      - startpage
       - torch
+
+# Re-enable useful engines that are disabled by default. Each engine below
+# was probed on 2026-12-25 and returned results from this instance's egress
+# IP. Engines that returned zero results (yahoo, dogpile, mojeek, qwant,
+# yep, tusksearch, etc.) were left disabled.
+engines:
+  - name: bing
+    disabled: false
+  - name: crates.io
+    disabled: false
+  - name: crossref
+    disabled: false
+  - name: discuss.python
+    disabled: false
+  - name: emojipedia
+    disabled: false
+  - name: encyclosearch
+    disabled: false
+  - name: gitlab
+    disabled: false
+  - name: hackernews
+    disabled: false
+  - name: huggingface
+    disabled: false
+  - name: imdb
+    disabled: false
+  - name: microsoft learn
+    disabled: false
+  - name: mwmbl
+    disabled: false
+  - name: npm
+    disabled: false
+  - name: openlibrary
+    disabled: false
+  - name: pkg.go.dev
+    disabled: false
+  - name: pub.dev
+    disabled: false
+  - name: rottentomatoes
+    disabled: false
+  - name: wikibooks
+    disabled: false
+  - name: wikiquote
+    disabled: false
+  - name: wikispecies
+    disabled: false
+  - name: wikisource
+    disabled: false
+  - name: wikivoyage
+    disabled: false
+  - name: wiby
+    disabled: false
 
 server:
   bind_address: "0.0.0.0"
