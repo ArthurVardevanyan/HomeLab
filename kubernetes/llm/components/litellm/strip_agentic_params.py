@@ -51,17 +51,25 @@ changes three things the hook adapts to:
   `read_file`, `write_file`, `edit_file`, `delete`, `glob`, `grep`, `execute`,
   `write_todos`, `task`), not `exec_command` with `cmd`. Shell-style calls are
   rewritten to `execute`, and calls that already use a built-in are left alone.
-- The harness ends runs with tool-free "shaping" calls that preserve the
-  output schema verbatim. xe-serve rejects the schema's constraint keywords
-  (see above) with HTTP 400, so `_sanitize_response_format` drops every
-  keyword the engine does not accept from schema-bearing tool-free requests;
-  the AnalysisResult CRD still enforces the dropped constraints server-side.
-  Those shaping calls are also aligned with the CRD (`_match_crd`) and their
-  output cleaned (`_clean_crd_json`): the sandbox schema is looser than the
-  CRD, and shaping output that violated it (`confidence: "high"`, `rbac: {}`)
-  failed the run with HTTP 422 on the status write. Both the hook's own
-  conversion call and the harness's shaping calls now go through the same
-  CRD alignment and cleanup.
+- The harness ends runs with tool-free "shaping" calls that carry the output
+  schema as `response_format=json_schema` (guided decoding). xe-serve's guided
+  decoding is a liability here: it intermittently hangs compiling the grammar
+  for the large AnalysisResult schema, producing zero tokens for the whole
+  request timeout (verify06/07 stalls, verify09's 408 `SandboxFailed`), and it
+  does not actually enforce the schema either (verify08 emitted schema-
+  violating JSON through that path). So shaping calls are aligned with the CRD
+  (`_match_crd`) and then rewritten to `json_object` with the schema moved into
+  the prompt (`_use_json_object_shaping`): `json_object` uses a trivial
+  generic-JSON grammar (no hang) and still guarantees parseable JSON. Their
+  output is cleaned (`_clean_crd_json`) — pruned to the schema, enums
+  canonicalized, nulls dropped, and CRD-required fields backfilled — because
+  the sandbox schema is looser than the CRD and shaping output that violated it
+  (`confidence: "high"`, `rbac: {}`, missing `description`/`type`) failed the
+  run with HTTP 422 or a schema-validation `SandboxFailed`. Both the hook's own
+  conversion call and the harness's shaping calls go through the same path.
+  (`_sanitize_response_format` is retained for reference: it documents the
+  schema keywords xe-serve's guided decoding rejects, and is needed again only
+  if guided decoding is ever re-enabled.)
 """
 
 import copy
@@ -75,6 +83,11 @@ from litellm.integrations.custom_logger import CustomLogger
 
 AGENTIC_SUFFIX = "-agentic"
 METADATA_KEY = "agentic_response_format"
+# Where the CRD-aligned shaping schema is stashed when a tool-free shaping call
+# is rewritten from json_schema (guided decoding) to json_object. Kept separate
+# from METADATA_KEY so the post-call hooks clean the answer in place instead of
+# re-invoking `_convert_to_json`.
+SHAPING_SCHEMA_KEY = "agentic_shaping_schema"
 
 MAX_TOOL_RESULT_CHARS = 20000
 TRUNCATION_NOTE = (
@@ -473,13 +486,14 @@ def _match_crd(response_format: dict) -> dict:
     gap failed a run with `422 Unprocessable Entity`:
 
     - `remediationPlan.actions` may be empty, but the CRD requires minItems 1.
-      (xe-serve rejects `minItems`/`maxItems` in response_format schemas, so
-      the injected bounds are stripped before the call by
-      `_sanitize_response_format`; the CRD still rejects empty actions
-      server-side, and CONVERT_INSTRUCTION tells the model to list actions.)
+      (The schema is sent to the model in the prompt via json_object shaping,
+      so the injected bounds stay in the prompt as guidance; the CRD still
+      rejects empty actions server-side, and the shaping instruction tells the
+      model to list concrete actions.)
     - The CRD has `remediationPlan.risk` and `diagnosis.confidence` enums the
       sandbox schema omits, so the model invented values such as "Low-Medium".
-      (Enums ARE supported by xe-serve, so this alignment is enforced.)
+      (The shaping instruction carries these enums, and `_canonical_enum` maps
+      case-variants back onto the declared values at cleanup.)
     - The CRD requires `options[].rbac` to have at least one property (it must
       be omitted for advisory-only options), but the model emitted `rbac: {}`.
       That one is fixed after conversion by `_drop_empty_rbac`, because forcing
@@ -503,6 +517,66 @@ def _match_crd(response_format: dict) -> dict:
         logger.warning("could not align response_format with the CRD (%r); keys: %s", exc,
                        list(((response_format.get("json_schema") or {}).get("schema") or {}).get("properties", {})))
     return fixed
+
+
+def _shaping_schema_instruction(response_format: dict) -> str:
+    """Prompt instruction carrying the shaping schema, used when the call is
+    rewritten to `json_object` so the model still knows the target structure."""
+    schema = (response_format.get("json_schema") or {}).get("schema")
+    if schema is None:
+        return CONVERT_INSTRUCTION
+    return (
+        "Convert your final answer above into a single JSON object that conforms "
+        "to the JSON Schema below. Keep every finding, diagnosis, and remediation "
+        "action. Use the exact property names, include every required field "
+        "(remediation plans need a description and concrete actions; each action "
+        "needs a description and a type), and return only the JSON object with no "
+        "surrounding prose.\n\nJSON Schema:\n" + json.dumps(schema)
+    )
+
+
+def _use_json_object_shaping(data: dict, aligned: dict) -> None:
+    """Rewrite a tool-free shaping call from guided decoding to `json_object`.
+
+    xe-serve's guided decoding (`response_format=json_schema`) compiles a grammar
+    for the large AnalysisResult schema and intermittently hangs producing ZERO
+    tokens for the whole 150s request timeout (verify06/07 stalls, and verify09's
+    `SandboxFailed`: three identical prompt=4194 calls each returned 408 after
+    150s with completion=0). It also does not actually enforce the schema —
+    verify08 emitted schema-violating JSON through this same path. `json_object`
+    mode uses a trivial generic-JSON grammar (no expensive compilation, no hang)
+    and still guarantees parseable JSON, so the schema moves into the prompt and
+    `_clean_crd_json` restores CRD validity (prune, enum canonicalization, null
+    pruning, required-field backfill). The aligned schema is stashed under
+    SHAPING_SCHEMA_KEY for that cleaning step.
+    """
+    metadata = data.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
+        data["metadata"] = metadata
+    metadata[SHAPING_SCHEMA_KEY] = aligned
+    data["response_format"] = {"type": "json_object"}
+    messages = data.get("messages")
+    if isinstance(messages, list):
+        messages.append({"role": "user", "content": _shaping_schema_instruction(aligned)})
+
+
+def _cleaning_response_format(data: Any) -> Any:
+    """The schema to clean shaping output against.
+
+    When a shaping call was rewritten to `json_object`, the CRD-aligned schema
+    lives under SHAPING_SCHEMA_KEY; return it so `_prune_to_schema` and enum
+    canonicalization still apply. Otherwise fall back to the request's own
+    `response_format`.
+    """
+    if isinstance(data, dict):
+        metadata = data.get("metadata")
+        if isinstance(metadata, dict):
+            saved = metadata.get(SHAPING_SCHEMA_KEY)
+            if saved is not None:
+                return saved
+        return data.get("response_format")
+    return None
 
 
 def _prune_empty(value: Any) -> Any:
@@ -982,16 +1056,17 @@ async def _convert_to_json(request_data: dict, response_format: dict, answer: st
     if llm_router is None:
         raise RuntimeError("LiteLLM router is not initialised")
     response_format = _match_crd(response_format)
-    dropped = _sanitize_response_format(response_format)
-    if dropped:
-        logger.info("dropped %d schema keywords xe-serve rejects from the conversion schema", dropped)
     messages = copy.deepcopy(request_data.get("messages") or [])
     messages.append({"role": "assistant", "content": answer or "(no answer text)"})
-    messages.append({"role": "user", "content": CONVERT_INSTRUCTION})
+    # json_object + schema-in-prompt rather than guided decoding: xe-serve's
+    # guided decoding hangs on this large schema and does not enforce it (see
+    # _use_json_object_shaping). The instruction also replaces CONVERT_INSTRUCTION.
+    # _clean_crd_json below restores CRD validity against the aligned schema.
+    messages.append({"role": "user", "content": _shaping_schema_instruction(response_format)})
     response = await llm_router.acompletion(
         model=request_data["model"],
         messages=messages,
-        response_format=response_format,
+        response_format={"type": "json_object"},
         stream=False,
         # Reasoning off for the conversion call: it re-serializes the answer
         # already produced above; default high reasoning starves the content
@@ -1059,23 +1134,20 @@ class StripAgenticParams(CustomLogger):
         if not tools:
             # Tool-free json_schema call: the harness's structured-output
             # shaping (final-answer conversion, and the step-limit recovery
-            # path). Align the schema with the AnalysisResult CRD first: the
-            # sandbox schema is looser than the CRD (it omits the confidence /
-            # risk enums and the rbac shape), and shaping output that violates
-            # the CRD fails the run with HTTP 422 on the status write — a run
-            # wrote `confidence: "high"` and `rbac: {}` and was rejected.
-            # _match_crd injects the CRD-only fields; _sanitize_response_format
-            # then drops the constraint keywords xe-serve rejects (the CRD
-            # still enforces them server-side).
+            # path). Align the schema with the AnalysisResult CRD, then send it
+            # as json_object with the schema in the prompt instead of guided
+            # decoding: xe-serve's guided decoding intermittently hangs on this
+            # large schema producing zero tokens for the whole request timeout,
+            # and it does not enforce the schema anyway (see
+            # _use_json_object_shaping). The aligned schema is kept for the
+            # response-side _clean_crd_json.
             _force_shaping_no_reasoning(data)
             response_format = data.get("response_format")
             if isinstance(response_format, dict) and response_format.get("type") == "json_schema":
-                data["response_format"] = _match_crd(response_format)
-            dropped = _sanitize_response_format(data.get("response_format"))
-            if dropped:
+                aligned = _match_crd(response_format)
+                _use_json_object_shaping(data, aligned)
                 logger.warning(
-                    "stripped %d schema keywords xe-serve's structured-output backend rejects",
-                    dropped,
+                    "agentic shaping call rewritten to json_object to avoid xe-serve guided-decoding hang"
                 )
             return data
 
@@ -1145,7 +1217,7 @@ class StripAgenticParams(CustomLogger):
             # AnalysisResult CRD and replay it in place of the raw text.
             if not has_tool_calls and isinstance(request_data.get("response_format"), dict):
                 for chunk in _replay_with_content(
-                    chunks, _clean_crd_json("".join(answer), request_data.get("response_format"))
+                    chunks, _clean_crd_json("".join(answer), _cleaning_response_format(request_data))
                 ):
                     yield chunk
                 return
@@ -1193,7 +1265,7 @@ class StripAgenticParams(CustomLogger):
             if isinstance(data.get("response_format"), dict):
                 content = getattr(message, "content", None)
                 if isinstance(content, str) and content:
-                    message.content = _clean_crd_json(content, data.get("response_format"))
+                    message.content = _clean_crd_json(content, _cleaning_response_format(data))
             return response
         try:
             message.content = await _convert_to_json(data, response_format, message.content or "")
