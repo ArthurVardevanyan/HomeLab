@@ -35,6 +35,7 @@
     - [12. Chat tool result fails the safety inspection (fixed)](#12-chat-tool-result-fails-the-safety-inspection-fixed)
     - [13. Chat aborts: "Tool results exceeded the remaining token budget" (fixed)](#13-chat-aborts-tool-results-exceeded-the-remaining-token-budget-fixed)
     - [14. Runs fail: "Recursion limit of 40 reached" (fixed)](#14-runs-fail-recursion-limit-of-40-reached-fixed)
+    - [15. Runs hang: silent `AgentTimeout` on the shaping call (fixed)](#15-runs-hang-silent-agenttimeout-on-the-shaping-call-fixed)
   - [Troubleshooting](#troubleshooting)
     - [Console shows "Loading logs..." forever for an AgenticRun](#console-shows-loading-logs-forever-for-an-agenticrun)
     - [`ValueError: Invalid user ID`](#valueerror-invalid-user-id)
@@ -273,6 +274,7 @@ Findings from bringing up agentic runs on OKD 5.0 (tech preview). Each entry say
 | 12  | Chat tool result fails the safety inspection        | Fixed              | xe-serve backend; `base/olsconfig.yaml` (`guardrails.toolResultInspection.enabled: true`)   |
 | 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 262144`)                                         |
 | 14  | Runs fail: LangGraph recursion limit at 40          | Fixed              | `components/agentic/agent.yaml` (`maxTurns: 120`) + hook (issue 5)                          |
+| 15  | Runs hang: silent AgentTimeout on the shaping call  | Fixed              | hook (`SHAPING_REASONING_EFFORT`) + `litellm.yaml` request-timeout cap                      |
 
 ### 1. Missing `lightspeed-agent` RBAC (fixed)
 
@@ -342,7 +344,7 @@ Timeouts: `Agent.spec.timeouts.analysisSeconds` is 900 (it was 180, then 360, th
 
 - **Shell tool name:** the harness's shell tool is `execute` (argument `command`); it was `exec_command` (argument `cmd`) before v2.0.2, see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed). The skill instructions tell the model to run `bash` commands, so the model calls a tool named `bash`, or puts the whole command line in the name (`bash -c "..."`, `oc get pdb -n argocd -o yaml` with stray `</parameter>` markup, or a script name like `get_events.sh`), and the run fails with an unknown-tool error. The post-call hook rewrites those calls (streamed or not) to `execute` with `{"command": ...}`, and logs `rewrote shell tool call '...' to execute`. Calls to `execute` or the harness's other built-ins (`ls`, `grep`, `read_file`, ...) are untouched.
 - **Turn steering:** alert runs investigate by calling many skill scripts and often did not conclude, so they failed with `Agent error: Max turns (N) exceeded` at 10, 20 and 30 turns. Raising `maxTurns` alone only delayed this. The pre-call hook counts earlier tool-calling turns: from 20 it appends a note asking the model to wrap up, and from 25 it removes `tools` and asks for the final analysis, so the normal JSON conversion runs. The thresholds are `NUDGE_AFTER_TURNS` and `FORCE_FINISH_AFTER_TURNS` at the top of the hook. `Agent.spec.maxTurns` is 120 LangGraph super-steps (~60 tool turns; the unit changed in v2.0.2, see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed)), so the hook acts first either way. The hook logs `agentic run at N tool turns` when it steps in.
-- **Generation limits:** every agentic request is capped at 8192 completion tokens (16384 for Qwen4, whose reasoning counts against the budget). For Qwen4 the hook defaults `chat_template_kwargs.reasoning_effort` to `low` — thinking stays on, because Qwen4 rejects `enable_thinking=false` combined with an effort other than `off`; other models get `enable_thinking=false`. LiteLLM passes `chat_template_kwargs` through (`allowed_openai_params` in `litellm.yaml`), and xe-serve parses them natively.
+- **Generation limits:** every agentic request is capped at 8192 completion tokens (16384 for Qwen4, whose reasoning counts against the budget). For Qwen4 the hook defaults `chat_template_kwargs.reasoning_effort` to `low` — thinking stays on, because Qwen4 rejects `enable_thinking=false` combined with an effort other than `off`; other models get `enable_thinking=false`. The tool-free shaping/conversion calls get `reasoning_effort: off` instead (`SHAPING_REASONING_EFFORT`): they only re-serialize an analysis already reasoned out in the tool-calling turns, and under `response_format: json_schema` the default high effort makes them spend the whole completion budget thinking and emit zero content (see [issue 15](#15-runs-hang-silent-agenttimeout-on-the-shaping-call-fixed)). LiteLLM passes `chat_template_kwargs` through (`allowed_openai_params` in `litellm.yaml`), and xe-serve parses them natively.
 
 Alert-triggered test (3 runs: `probefailure-argocd`, `probefailure-blackbox-exporter`, `poddisruptionbudgetlimit-argocd`), with all of the above: 3 of 3 `Succeeded`. Before turn steering the two ProbeFailure runs failed 3 times in a row with `Max turns`. One run sat in a single LLM call at turn 18 for about 14 minutes with vLLM idle (0 running, 0 waiting) and LiteLLM logging nothing, then completed. The cause was not found. The nudge was observed live (turns 15-17); the forced finish (turn 25) is unit-tested only.
 
@@ -437,6 +439,19 @@ Fixes (all in this repo):
   - Tool-free json_schema calls get their schema sanitized in place: originally `maxLength`/`minLength` were dropped from strings that also carried a `pattern`; since the 2026-12-22 xe-serve cutover the hook drops every JSON Schema keyword the engine rejects (the full list and probe results are in the [issue 5](#5-model-never-calls-tools-backend-bugs-workaround) revalidation). The AnalysisResult CRD still enforces the dropped constraints server-side, and its patterns are on operator-written fields only, so nothing is lost.
 
 Upstream mismatch worth reporting: the Agent CRD documents `maxTurns` as "the maximum number of tool-use turns", but the DeepAgents harness uses it as LangGraph's `recursion_limit` in super-steps.
+
+### 15. Runs hang: silent `AgentTimeout` on the shaping call (fixed)
+
+Alert-triggered runs completed the tool-calling phase (hundreds of thousands of input tokens, tool calls logged) but never reached a final answer: the run ended in `AgentTimeout` ("Agent exceeded its configured execution budget") with an empty `AnalysisResult`. The hang was silent — xe-serve emits no per-request logs, and the harness's final tool-free shaping call simply never returned content.
+
+Root cause, verified by replaying the harness's shaping request against the serving xe-serve v0.19.0 build (2026-12-25): the tool-free shaping/conversion calls inherit the model's default `reasoning_effort: high` (the hook only pins `low` for tool-calling turns). Under `response_format: json_schema`, Qwen4 spends the entire completion budget thinking — observed `completion_tokens: 4096` with `reasoning_tokens: 4095` and zero content — so the call never emits JSON and runs until the request times out. With `reasoning_effort: off` the same request returns valid JSON in ~12 s (`finish=stop`, ~1.5k content tokens). `json_object` behaves identically to `json_schema` under high reasoning, so this is a reasoning-budget interaction, not a schema-grammar bug. Two upstream xe-serve constrained-decoding fixes landed on main 2026-12-24 (the open-object deadlock fix and a grammar state-cap raise) and are in no release; they are secondary here — with reasoning off, a ~70-property schema (the AnalysisResult CRD's size) completes fine on v0.19.0.
+
+Fixes (all in this repo):
+
+- `kubernetes/llm/components/litellm/strip_agentic_params.py`: `SHAPING_REASONING_EFFORT = "off"`, applied to the harness's tool-free shaping calls (pre-call hook) and the hook's own `_convert_to_json` conversion call. The schema is left open — closing the CRD's objects with `additionalProperties: false` was probed and produced degenerate output, so it is not used.
+- `kubernetes/llm/components/litellm/litellm.yaml`: per-request timeout capped at 300 s (below the 900 s run budget), `num_retries: 1`, `retry_after: 15` — a safety net that turns any residual hang into a loud, diagnosable failure instead of a silent one.
+
+Watch item: the OLS guardrail classifier also rides a tool-free `json_schema` call, but on the plain model alias, which the hook does not touch; its two-field schema has not starved in practice, so it is deliberately left alone.
 
 ## Troubleshooting
 

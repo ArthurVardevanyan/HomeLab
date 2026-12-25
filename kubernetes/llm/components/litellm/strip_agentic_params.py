@@ -107,6 +107,15 @@ QWEN4_MARKER = "qwen4"
 QWEN4_MAX_COMPLETION_TOKENS = 16384
 QWEN4_DEFAULT_EFFORT = "low"
 
+# The tool-free shaping/conversion calls — which only re-serialize an analysis
+# already reasoned out in the tool-calling turns — get reasoning OFF entirely,
+# not low. Under response_format json_schema the default high effort makes them
+# spend the whole completion budget thinking and emit zero content before any
+# JSON (observed 4095/4096 tokens reasoning, 0 content -> silent AgentTimeout;
+# probed against the serving v0.19.0 build 2026-12-25). With it off they emit
+# valid JSON directly (~1.5k tokens, finish=stop, seconds).
+SHAPING_REASONING_EFFORT = "off"
+
 # Turn steering. The sandbox's own budget just fails the run (in the DeepAgents
 # harness it is LangGraph's recursion_limit, ~2 super-steps per tool-calling
 # turn), and the model tends to keep calling skill scripts instead of
@@ -695,6 +704,22 @@ def _sanitize_response_format(response_format: Any) -> int:
     return _sanitize_schema(schema)
 
 
+def _force_shaping_no_reasoning(data: dict) -> None:
+    """Force reasoning off on a tool-free shaping call, in place.
+
+    The shaping call re-serializes the analysis the tool-calling turns already
+    produced, so it needs no reasoning (see SHAPING_REASONING_EFFORT). Rides
+    extra_body.chat_template_kwargs — the same passthrough the tool-calling
+    turns use — so xe-serve's chat template applies it.
+    """
+    extra_body = data.get("extra_body")
+    if not isinstance(extra_body, dict):
+        extra_body = {}
+        data["extra_body"] = extra_body
+    template_kwargs = extra_body.setdefault("chat_template_kwargs", {})
+    template_kwargs["reasoning_effort"] = SHAPING_REASONING_EFFORT
+
+
 async def _convert_to_json(request_data: dict, response_format: dict, answer: str) -> str:
     """Second call: no tools, sanitized schema, convert the final answer."""
     # There is no public API to access the router; this internal import is the
@@ -717,6 +742,10 @@ async def _convert_to_json(request_data: dict, response_format: dict, answer: st
         messages=messages,
         response_format=response_format,
         stream=False,
+        # Reasoning off for the conversion call: it re-serializes the answer
+        # already produced above; default high reasoning starves the content
+        # budget under json_schema (see SHAPING_REASONING_EFFORT).
+        extra_body={"chat_template_kwargs": {"reasoning_effort": SHAPING_REASONING_EFFORT}},
     )
     raw = response.choices[0].message.content or ""
     cleaned = _clean_crd_json(raw)
@@ -787,6 +816,7 @@ class StripAgenticParams(CustomLogger):
             # _match_crd injects the CRD-only fields; _sanitize_response_format
             # then drops the constraint keywords xe-serve rejects (the CRD
             # still enforces them server-side).
+            _force_shaping_no_reasoning(data)
             response_format = data.get("response_format")
             if isinstance(response_format, dict) and response_format.get("type") == "json_schema":
                 data["response_format"] = _match_crd(response_format)
