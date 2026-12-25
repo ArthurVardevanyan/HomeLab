@@ -688,13 +688,167 @@ def _prune_to_schema(data: Any, schema: Any) -> Any:
     return _canonical_enum(data, schema)
 
 
+def _nonempty(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _first_line(text: Any, limit: int = 200) -> str:
+    """First meaningful line of `text`, with any leading ``#`` comment marker
+    stripped, whitespace collapsed, and the result truncated to `limit`.
+
+    Used to turn a remediation command — or, better, the shell comment the
+    model usually writes above it — into a human-readable description when the
+    model omitted the required one.
+    """
+    if not isinstance(text, str):
+        return ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            line = line.lstrip("#").strip()
+        line = " ".join(line.split())
+        if not line:
+            continue
+        if len(line) > limit:
+            line = line[: limit - 1].rstrip() + "…"
+        return line
+    return ""
+
+
+def _fill_diagnosis(diag: Any) -> bool:
+    """The CRD requires `diagnosis.rootCause` and `diagnosis.summary`."""
+    if not isinstance(diag, dict):
+        return False
+    root_cause, summary = diag.get("rootCause"), diag.get("summary")
+    if not _nonempty(root_cause) and not _nonempty(summary):
+        diag["rootCause"] = "See the analysis for the determined root cause."
+        diag["summary"] = "See the analysis for a summary of the findings."
+        return True
+    changed = False
+    if not _nonempty(root_cause):
+        diag["rootCause"] = _first_line(summary)
+        changed = True
+    if not _nonempty(summary):
+        diag["summary"] = _first_line(root_cause)
+        changed = True
+    return changed
+
+
+def _fill_remediation_plan(plan: Any, option: dict) -> bool:
+    """Backfill the CRD-required remediation-plan fields.
+
+    The CRD requires `remediationPlan.{actions,description}`, every action's
+    `{description,type}`, and `rollbackPlan.description` when a rollback plan
+    is present. xe-serve does not enforce `required`, so the model sometimes
+    emits only an action's `command` and nothing else. Missing text is derived
+    from sibling context — the command (or its leading comment) for an action,
+    the option title for the plan — and `type` falls back to "command"/"manual"
+    depending on whether a command is present (the CRD leaves `type` a free
+    string).
+    """
+    if not isinstance(plan, dict):
+        return False
+    changed = False
+    actions = plan.get("actions")
+    if isinstance(actions, list):
+        for action in actions:
+            if not isinstance(action, dict):
+                continue
+            if not _nonempty(action.get("description")):
+                action["description"] = _first_line(action.get("command")) or "Apply the remediation step."
+                changed = True
+            if not _nonempty(action.get("type")):
+                action["type"] = "command" if _nonempty(action.get("command")) else "manual"
+                changed = True
+    if not _nonempty(plan.get("description")):
+        desc = _first_line(option.get("title"))
+        if not desc and isinstance(actions, list) and actions and isinstance(actions[0], dict):
+            desc = _first_line(actions[0].get("command"))
+        plan["description"] = desc or "Apply the remediation actions to resolve the alert."
+        changed = True
+    rollback = plan.get("rollbackPlan")
+    if isinstance(rollback, dict) and not _nonempty(rollback.get("description")):
+        rollback["description"] = _first_line(rollback.get("command")) or (
+            "Reverse the remediation actions to restore the previous state."
+        )
+        changed = True
+    return changed
+
+
+def _fill_verification(verification: Any) -> bool:
+    """The CRD requires `verification.description` and each step's `{name,type}`
+    whenever a verification object is supplied."""
+    if not isinstance(verification, dict):
+        return False
+    changed = False
+    if not _nonempty(verification.get("description")):
+        verification["description"] = (
+            "Confirm the alert cleared and the affected component returned to a healthy state."
+        )
+        changed = True
+    steps = verification.get("steps")
+    if isinstance(steps, list):
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                continue
+            if not _nonempty(step.get("name")):
+                step["name"] = _first_line(step.get("command")) or f"Verification step {index + 1}"
+                changed = True
+            if not _nonempty(step.get("type")):
+                step["type"] = "command" if _nonempty(step.get("command")) else "manual"
+                changed = True
+    return changed
+
+
+def _fill_required_fields(parsed: Any) -> bool:
+    """Backfill AnalysisResult CRD-required fields the model omitted.
+
+    xe-serve accepts but does not enforce the shaping schema's `required`
+    list, so the final JSON non-deterministically drops fields the CRD needs —
+    observed: `remediationPlan.description` and `actions[].description`/
+    `actions[].type`, which made the harness's `_validate_structured_output`
+    raise "Structured output does not match configured schema" and fail the run
+    (`SandboxFailed`) even though the analysis itself had completed.
+
+    Only objects the model actually produced are completed; optional siblings
+    (rbac, verification, rollbackPlan, confidence, risk, and remediationPlan
+    itself) are never invented, so advisory-only options stay advisory.
+    Mutates `parsed` in place and returns True when anything changed.
+    """
+    if not isinstance(parsed, dict):
+        return False
+    changed = _fill_diagnosis(parsed.get("diagnosis"))
+    options = parsed.get("options")
+    if isinstance(options, list):
+        for index, option in enumerate(options):
+            if not isinstance(option, dict):
+                continue
+            if not _nonempty(option.get("title")):
+                option["title"] = _first_line(option.get("summary")) or f"Remediation option {index + 1}"
+                changed = True
+            if _fill_diagnosis(option.get("diagnosis")):
+                changed = True
+            if _fill_remediation_plan(option.get("remediationPlan"), option):
+                changed = True
+            if _fill_verification(option.get("verification")):
+                changed = True
+    return changed
+
+
 def _clean_crd_json(text: str, response_format: Any = None) -> str:
     """Make converted agentic JSON satisfy the AnalysisResult CRD.
 
     Drops empty/incomplete rbac (`_drop_empty_rbac`), title-cases the
     confidence/risk enums (`_normalize_enum_casing`), and — when the shaping
     `response_format` is passed — drops/renames keys the schema does not
-    declare (`_prune_to_schema`). Best-effort: a non-JSON answer is returned
+    declare (`_prune_to_schema`). Null/empty values the model emitted for
+    declared keys (e.g. `summary: null`, which fails the CRD's `type: string`)
+    are then dropped (`_prune_empty`). Finally it backfills any CRD-required
+    field the model omitted (`_fill_required_fields`), because xe-serve does
+    not enforce `required` and a missing `description`/`type` otherwise fails
+    the harness's schema validation. Best-effort: a non-JSON answer is returned
     unchanged so the harness can still surface it. Applied to every path that
     produces the final JSON — the hook's own conversion call and the harness's
     tool-free shaping calls — because each has 422'd the AnalysisResult write
@@ -713,6 +867,15 @@ def _clean_crd_json(text: str, response_format: Any = None) -> str:
             if pruned != parsed:
                 parsed = pruned
                 changed = True
+    # Drop nulls/empties before backfilling so required fields that came back
+    # null are refilled and optional ones (e.g. `summary: null`) are omitted
+    # rather than rejected by the CRD's `type: string`.
+    before = json.dumps(parsed, sort_keys=True)
+    _prune_empty(parsed)
+    if json.dumps(parsed, sort_keys=True) != before:
+        changed = True
+    if _fill_required_fields(parsed):
+        changed = True
     if changed:
         return json.dumps(parsed)
     return cleaned
