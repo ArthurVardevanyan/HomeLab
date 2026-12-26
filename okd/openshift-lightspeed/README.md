@@ -35,6 +35,9 @@
     - [12. Chat tool result fails the safety inspection (fixed)](#12-chat-tool-result-fails-the-safety-inspection-fixed)
     - [13. Chat aborts: "Tool results exceeded the remaining token budget" (fixed)](#13-chat-aborts-tool-results-exceeded-the-remaining-token-budget-fixed)
     - [14. Runs fail: "Recursion limit of 40 reached" (fixed)](#14-runs-fail-recursion-limit-of-40-reached-fixed)
+    - [15. Runs stopped: "A possible security issue was detected in the tool output" (fixed)](#15-runs-stopped-a-possible-security-issue-was-detected-in-the-tool-output-fixed)
+    - [16. Guided shaping stalls with zero output tokens (fixed)](#16-guided-shaping-stalls-with-zero-output-tokens-fixed)
+    - [17. Final JSON misses harness-required fields (fixed)](#17-final-json-misses-harness-required-fields-fixed)
   - [Troubleshooting](#troubleshooting)
     - [Console shows "Loading logs..." forever for an AgenticRun](#console-shows-loading-logs-forever-for-an-agenticrun)
     - [`ValueError: Invalid user ID`](#valueerror-invalid-user-id)
@@ -274,6 +277,8 @@ Findings from bringing up agentic runs on OKD 5.0 (tech preview). Each entry say
 | 13  | Chat aborts: tool result token budget exceeded      | Fixed              | `base/olsconfig.yaml` (`contextWindowSize: 262144`)                                            |
 | 14  | Runs fail: LangGraph recursion limit at 40          | Fixed              | `components/agentic/agent.yaml` (`maxTurns: 120`) + hook (issue 5)                             |
 | 15  | Runs stopped: "A possible security issue..."        | Fixed              | `base/olsconfig.yaml` (`toolResultInspection.enabled: false`) + `components/agentic/rbac.yaml` |
+| 16  | Guided shaping stalls with zero output tokens       | Fixed              | LiteLLM hook (`json_object` shaping) + request-timeout budget                                  |
+| 17  | Final JSON misses harness-required fields           | Fixed              | LiteLLM hook (required-field backfill + RBAC derivation)                                       |
 
 ### 1. Missing `lightspeed-agent` RBAC (fixed)
 
@@ -343,7 +348,7 @@ Timeouts: `Agent.spec.timeouts.analysisSeconds` is 900 (it was 180, then 360, th
 
 - **Shell tool name:** the harness's shell tool is `execute` (argument `command`); it was `exec_command` (argument `cmd`) before v2.0.2, see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed). The skill instructions tell the model to run `bash` commands, so the model calls a tool named `bash`, or puts the whole command line in the name (`bash -c "..."`, `oc get pdb -n argocd -o yaml` with stray `</parameter>` markup, or a script name like `get_events.sh`), and the run fails with an unknown-tool error. The post-call hook rewrites those calls (streamed or not) to `execute` with `{"command": ...}`, and logs `rewrote shell tool call '...' to execute`. Calls to `execute` or the harness's other built-ins (`ls`, `grep`, `read_file`, ...) are untouched.
 - **Turn steering:** alert runs investigate by calling many skill scripts and often did not conclude, so they failed with `Agent error: Max turns (N) exceeded` at 10, 20 and 30 turns. Raising `maxTurns` alone only delayed this. The pre-call hook counts earlier tool-calling turns: from 20 it appends a note asking the model to wrap up, and from 25 it removes `tools` and asks for the final analysis, so the normal JSON conversion runs. The thresholds are `NUDGE_AFTER_TURNS` and `FORCE_FINISH_AFTER_TURNS` at the top of the hook. `Agent.spec.maxTurns` is 120 LangGraph super-steps (~60 tool turns; the unit changed in v2.0.2, see [issue 14](#14-runs-fail-recursion-limit-of-40-reached-fixed)), so the hook acts first either way. The hook logs `agentic run at N tool turns` when it steps in.
-- **Generation limits:** every agentic request is capped at 8192 completion tokens (16384 for Qwen4, whose reasoning counts against the budget). For Qwen4 the hook defaults `chat_template_kwargs.reasoning_effort` to `low` — thinking stays on, because Qwen4 rejects `enable_thinking=false` combined with an effort other than `off`; other models get `enable_thinking=false`. LiteLLM passes `chat_template_kwargs` through (`allowed_openai_params` in `litellm.yaml`), and xe-serve parses them natively.
+- **Generation limits:** every agentic request is capped at 8192 completion tokens (16384 for Qwen4, whose reasoning counts against the budget). For Qwen4 the hook defaults `chat_template_kwargs.reasoning_effort` to `low` — thinking stays on, because Qwen4 rejects `enable_thinking=false` combined with an effort other than `off`; other models get `enable_thinking=false`. The tool-free shaping/conversion calls get `reasoning_effort: off` instead (`SHAPING_REASONING_EFFORT`): they only re-serialize an analysis already reasoned out in the tool-calling turns, and under `response_format: json_schema` the default high effort makes them spend the whole completion budget thinking and emit zero content (see [issue 16](#16-guided-shaping-stalls-with-zero-output-tokens-fixed)). LiteLLM passes `chat_template_kwargs` through (`allowed_openai_params` in `litellm.yaml`), and xe-serve parses them natively.
 
 Alert-triggered test (3 runs: `probefailure-argocd`, `probefailure-blackbox-exporter`, `poddisruptionbudgetlimit-argocd`), with all of the above: 3 of 3 `Succeeded`. Before turn steering the two ProbeFailure runs failed 3 times in a row with `Max turns`. One run sat in a single LLM call at turn 18 for about 14 minutes with vLLM idle (0 running, 0 waiting) and LiteLLM logging nothing, then completed. The cause was not found. The nudge was observed live (turns 15-17); the forced finish (turn 25) is unit-tested only.
 
@@ -448,6 +453,28 @@ Recurring `ToolResultSafetyInspectionFailed` condition (the run is stopped for "
 3. **The classifier call itself erroring** (`inspection.outcome=classifier_error`) — the harness treats a classifier failure as a detection and stops the run, regardless of whether anything was flagged.
 
 Because of path 3, the guardrail is disabled in `base/olsconfig.yaml` (`spec.ols.guardrails.toolResultInspection.enabled: false`). With the guardrail on, a false positive is indistinguishable from a real detection — the run just stops. With it off, analysis completes; the RBAC fix removed the false-positive trigger that mattered in practice. Re-enable once the classifier produces schema-valid verdicts end-to-end.
+
+### 16. Guided shaping stalls with zero output tokens (fixed)
+
+Alert-triggered runs completed the tool-calling phase but never persisted a result. Replaying the shaping request first exposed a reasoning-budget problem: with the model's default `reasoning_effort: high`, a `json_schema` call used its entire completion budget for reasoning and emitted no content. Setting `SHAPING_REASONING_EFFORT = "off"` made that replay return JSON in about 12 seconds, but did not eliminate the live stalls.
+
+In `verify09`, three identical guided-decoding calls each had `prompt_tokens=4194`, `completion_tokens=0`, and ran for the full 150-second timeout; healthy tool-calling turns on the same backend were decoding at 100-270 tokens/second. Guided `json_schema` decoding also failed to enforce the schema in `verify08`, so it imposed the stall risk without guaranteeing valid output.
+
+The harness's tool-free shaping calls and the hook's own conversion call now use `response_format: {"type": "json_object"}`. The CRD-aligned schema and an explicit required-field checklist move into the prompt, while the hook retains the aligned schema for response cleanup. Generic JSON mode still guarantees parseable JSON; `_clean_crd_json` restores the AnalysisResult contract instead of relying on guided decoding.
+
+The agentic model's LiteLLM timeout is 150 seconds with `num_retries: 0` because the sandbox's OpenAI client already retries. `Agent.spec.timeouts.analysisSeconds` is 1800: successful investigation work approaches the former 900-second budget before adding any stall time.
+
+### 17. Final JSON misses harness-required fields (fixed)
+
+The analysis can finish and return parseable JSON yet still fail with `SandboxFailed: Structured output does not match configured schema`. `verify08` omitted `remediationPlan.description` and action `description`/`type`; `verify10` omitted `options[].rbac`. The harness's current output schema requires top-level `actionRequired` and `options`, plus `title`, `diagnosis`, `remediationPlan`, `rbac`, and `verification` on every option. Plans require `description`, `actions`, and `reversible`; actions require `command`, `type`, and `description`.
+
+RBAC has a second constraint: the CRD requires a non-empty object and at least one rule per declared scope. Advisory options whose actions edit a Git repository, resize hardware externally, or only read cluster state therefore cannot pass with `rbac: null` or `{}`. The harness also requires `namespace` on every `namespaceScoped` rule even though the CRD does not.
+
+Response cleanup is now authoritative for the contract: it prunes unknown and null fields, canonicalizes declared enum values, and backfills missing required scalars and diagnosis/verification objects. `_ensure_rbac` derives complete rules from each option's own `oc`/`kubectl` commands when the model leaves RBAC empty. Read rules are the fallback for read-only or external options because execution remains human-approved. Rules without a concrete namespace become `clusterScoped`, which is valid for namespaced resources through a ClusterRole and satisfies both schemas.
+
+The real `verify08` and `verify10` model outputs, plus a degenerate missing-fields fixture, pass both the harness output schema and the live AnalysisResult CRD status schema after cleanup.
+
+**End-to-end verification:** `verify11` finished with `Analyzed=True`, reason `Succeeded`, and persisted `highoverallcontrolplanecpu-openshift-kube-apiserver-verify11-an`. Its status has `actionRequired: True` and three options, each with `High` confidence, a populated verification plan, concrete actions, and non-empty RBAC. The recommended control-plane taint option derived `nodes/patch` for `server-1`, `server-2`, and `server-3`; the external hardware-scale-up option correctly retained a `nodes/get` verification rule. LiteLLM logged `agentic shaping call rewritten to json_object`, and the shaping call completed without a timeout. Execution remains manual; no remediation was applied.
 
 ## Troubleshooting
 
