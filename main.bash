@@ -1312,9 +1312,10 @@ install_okd_prep() {
 
   export AVP_TYPE=vault
   export AVP_AUTH_TYPE=token
+  VAULT_TOKEN=${VAULT_TOKEN:-}
   if [[ -z "${VAULT_TOKEN}"  ]]; then
     export VAULT_TOKEN
-    VAULT_TOKEN=$(vault login --tls-skip-verify -address="${URL}" -method=userpass -token-only username=arthur) || { echo "Failed to login to vault" >&2; return 1; }
+    VAULT_TOKEN=$(vault login --tls-skip-verify -address="${VAULT_ADDR:-https://vault.arthurvardevanyan.com}" -method=userpass -token-only username=arthur) || { echo "Failed to login to vault" >&2; return 1; }
   fi
 
   if [[ -z "${URL}"  ]]; then
@@ -1779,9 +1780,10 @@ install_addons_okd_virt() {
 
   export AVP_TYPE=vault
   export AVP_AUTH_TYPE=token
+  VAULT_TOKEN=${VAULT_TOKEN:-}
   if [[ -z "${VAULT_TOKEN}"  ]]; then
     export VAULT_TOKEN
-    VAULT_TOKEN=$(vault login --tls-skip-verify -address="${URL}" -method=userpass -token-only username=arthur) || { echo "Failed to login to vault" >&2; return 1; }
+    VAULT_TOKEN=$(vault login --tls-skip-verify -address="${VAULT_ADDR:-https://vault.arthurvardevanyan.com}" -method=userpass -token-only username=arthur) || { echo "Failed to login to vault" >&2; return 1; }
   fi
 
   kubectl config set-cluster okd --insecure-skip-tls-verify=true
@@ -1873,9 +1875,10 @@ install_addons_okd() {
 
   export AVP_TYPE=vault
   export AVP_AUTH_TYPE=token
+  VAULT_TOKEN=${VAULT_TOKEN:-}
   if [[ -z "${VAULT_TOKEN}"  ]]; then
     export VAULT_TOKEN
-    VAULT_TOKEN=$(vault login --tls-skip-verify -address="${URL}" -method=userpass -token-only username=arthur)
+    VAULT_TOKEN=$(vault login --tls-skip-verify -address="${VAULT_ADDR:-https://vault.arthurvardevanyan.com}" -method=userpass -token-only username=arthur)
   fi
 
   sleep 15s
