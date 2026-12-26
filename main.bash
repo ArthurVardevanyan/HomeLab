@@ -1312,6 +1312,7 @@ install_okd_prep() {
 
   export AVP_TYPE=vault
   export AVP_AUTH_TYPE=token
+  VAULT_TOKEN=${VAULT_TOKEN:-}
   if [[ -z "${VAULT_TOKEN}"  ]]; then
     export VAULT_TOKEN
     VAULT_TOKEN=$(vault login --tls-skip-verify -address="${URL}" -method=userpass -token-only username=arthur) || { echo "Failed to login to vault" >&2; return 1; }
@@ -1779,6 +1780,7 @@ install_addons_okd_virt() {
 
   export AVP_TYPE=vault
   export AVP_AUTH_TYPE=token
+  VAULT_TOKEN=${VAULT_TOKEN:-}
   if [[ -z "${VAULT_TOKEN}"  ]]; then
     export VAULT_TOKEN
     VAULT_TOKEN=$(vault login --tls-skip-verify -address="${URL}" -method=userpass -token-only username=arthur) || { echo "Failed to login to vault" >&2; return 1; }
@@ -1873,6 +1875,7 @@ install_addons_okd() {
 
   export AVP_TYPE=vault
   export AVP_AUTH_TYPE=token
+  VAULT_TOKEN=${VAULT_TOKEN:-}
   if [[ -z "${VAULT_TOKEN}"  ]]; then
     export VAULT_TOKEN
     VAULT_TOKEN=$(vault login --tls-skip-verify -address="${URL}" -method=userpass -token-only username=arthur)
