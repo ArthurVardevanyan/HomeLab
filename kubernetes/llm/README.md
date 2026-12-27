@@ -283,9 +283,13 @@ multi-select, default `All`). The former embedding-only `llamacpp:*` panels
 were removed when `embed-spread` moved to vLLM; select `embed-spread` in the
 shared `$model` variable to inspect it with the vLLM panels. xe-serve
 telemetry has its own dashboard
-(`kubernetes/grafana/base/dashboards/xe-serve.json`), scraped both by the
-OpenShift monitoring stack (ServiceMonitor) and the homelab Prometheus +
-Thanos stack (static `llm` scrape job).
+(`kubernetes/grafana/base/dashboards/xe-serve.json`), scraped by both User
+Workload Monitoring (ServiceMonitor → thanos-querier) and the homelab
+Prometheus + Thanos stack (static `llm` scrape job). The same dashboard is
+also available in Perses (Observe → Dashboards) as
+`kubernetes/llm/components/xe-serve/perses-dashboard.yaml`, queried through
+the `thanos-querier` datasource of the `llm` Perses project — see
+[components/xe-serve README](components/xe-serve/README.md#perses-dashboard).
 
 ## Performance: backend history and current state
 

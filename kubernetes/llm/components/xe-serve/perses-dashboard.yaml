@@ -1,0 +1,1006 @@
+---
+# Perses port of kubernetes/grafana/base/dashboards/xe-serve.json (kept in
+# sync panel-for-panel). Queries target the thanos-querier datasource in the
+# llm Perses project (perses-datasource.yaml), which serves the xe_serve_*
+# series scraped by User Workload Monitoring via the xe-serve ServiceMonitor.
+# Note: label sets differ per backend — the UWM/thanos series carry
+# namespace/service labels (so the Engine Online query keeps
+# up{namespace="llm", service="xe-serve-svc"}), while the homelab Prometheus
+# that Grafana queries only carries app/job/instance (its Engine Online
+# panel uses up{app="xe-serve"}).
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: xe-serve
+  namespace: llm
+  annotations:
+    perses.dev/tags: "llm,xe-serve,inference"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: xe-serve
+      description: Native C++20 / Level-Zero inference engine serving the XeBit4 GPTQ-G16 export of Qwen4-35B-A3B (see components/xe-serve README).
+    duration: 1h
+    refreshInterval: 15s
+    panels:
+      activeRequests:
+        kind: Panel
+        spec:
+          display:
+            name: Active Requests
+            description: Requests currently running in the engine
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: xe_serve_num_requests_running
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      waiting:
+        kind: Panel
+        spec:
+          display:
+            name: Waiting
+            description: Requests admitted and waiting for a KV cache slot
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: xe_serve_num_requests_waiting
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      aggregateDecodeTokS:
+        kind: Panel
+        spec:
+          display:
+            name: Aggregate Decode tok/s (1m)
+            description: Aggregate generation token throughput over a 1-minute burst window
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_generation_tokens_total[1m]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      aggregatePrefillTokS:
+        kind: Panel
+        spec:
+          display:
+            name: Aggregate Prefill tok/s (1m)
+            description: Aggregate prefill token throughput over a 1-minute burst window
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_prefill_tokens_total[1m]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      failedRequests:
+        kind: Panel
+        spec:
+          display:
+            name: Failed (1h)
+            description: Failed requests in the last hour
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#F2495C"
+                    value: 0.000001
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(increase(xe_serve_requests_failed_total[1h]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      kvPoolExhausted:
+        kind: Panel
+        spec:
+          display:
+            name: KV Pool Exhausted (1h)
+            description: Times the KV cache pool ran out of memory in the last hour
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#F2495C"
+                    value: 0.000001
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(increase(xe_serve_kv_pool_exhausted_total[1h]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      engineOnline:
+        kind: Panel
+        spec:
+          display:
+            name: Engine Online
+            description: Scrape target health for the xe-serve engine
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#F2495C"
+                    value: 0
+                  - color: "#73BF69"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: up{namespace="llm", service="xe-serve-svc"}
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      slotsQueue:
+        kind: Panel
+        spec:
+          display:
+            name: Slots & Queue
+            description: "Scheduler gauges: running, waiting, pending and free KV slots"
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: xe_serve_num_requests_running
+                    seriesNameFormat: "running"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: xe_serve_num_requests_waiting
+                    seriesNameFormat: "waiting"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: xe_serve_scheduler_pending
+                    seriesNameFormat: "pending"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: xe_serve_scheduler_free_slots
+                    seriesNameFormat: "free_slots"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      admissionBlocked:
+        kind: Panel
+        spec:
+          display:
+            name: Admission Blocked Iterations/s
+            description: Scheduler iterations skipped because admission was blocked
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_scheduler_admission_blocked_iterations_total[5m]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      engineBusy:
+        kind: Panel
+        spec:
+          display:
+            name: Engine Busy Seconds/s
+            description: Seconds per second the engine spends prefilling and decoding
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_prefill_seconds_total[1m]))
+                    seriesNameFormat: "prefill"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_decode_seconds_total[1m]))
+                    seriesNameFormat: "decode"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      promptTokens:
+        kind: Panel
+        spec:
+          display:
+            name: Prompt Tokens/s
+            description: Prompt tokens processed per second and of those already cached
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_prompt_tokens_total[5m]))
+                    seriesNameFormat: "prompt"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_cached_tokens_total[5m]))
+                    seriesNameFormat: "cached"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      generationVsDecode:
+        kind: Panel
+        spec:
+          display:
+            name: Generation vs Decode (1m)
+            description: Aggregate generation, live generation and decode token rates over a 1-minute burst window
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_generation_tokens_total[1m]))
+                    seriesNameFormat: "generation"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_live_generation_tokens_total[1m]))
+                    seriesNameFormat: "live"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_decode_tokens_total[1m]))
+                    seriesNameFormat: "decode"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      prefillThroughput:
+        kind: Panel
+        spec:
+          display:
+            name: Prefill Throughput (1m)
+            description: Aggregate prefill token throughput over a 1-minute burst window
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_prefill_tokens_total[1m]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      activeDecodeRate:
+        kind: Panel
+        spec:
+          display:
+            name: Active Request Decode Rate (1m)
+            description: Decode tokens divided by cumulative backend decode seconds. Excludes idle wall-clock time; this is per-request decode speed, not aggregate fleet throughput.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_decode_tokens_total[1m])) / clamp_min(sum(rate(xe_serve_decode_seconds_total[1m])), 0.001)
+                    seriesNameFormat: "active decode"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      draftedVsAccepted:
+        kind: Panel
+        spec:
+          display:
+            name: Drafted vs Accepted Tokens/s
+            description: Speculative draft tokens proposed vs accepted by verification
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_spec_drafted_tokens_total[5m]))
+                    seriesNameFormat: "drafted"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_spec_accepted_tokens_total[5m]))
+                    seriesNameFormat: "accepted"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      acceptanceRate:
+        kind: Panel
+        spec:
+          display:
+            name: Acceptance Rate
+            description: Fraction of drafted speculative tokens accepted (0-1)
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: percent-decimal
+                decimalPlaces: 1
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_spec_accepted_tokens_total[5m])) / sum(rate(xe_serve_spec_drafted_tokens_total[5m]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      acceptedPerDrafted:
+        kind: Panel
+        spec:
+          display:
+            name: Tokens accepted per token drafted
+            description: Running acceptance ratio over drafted speculative tokens
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_spec_accepted_tokens_total[5m])) / clamp_min(sum(rate(xe_serve_spec_drafted_tokens_total[5m])), 0.001)
+                    seriesNameFormat: "accepted/drafted"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      queueWaitQuantiles:
+        kind: Panel
+        spec:
+          display:
+            name: Queue Wait p50/p95/p99 (s)
+            description: Time requests spend waiting in the scheduler queue
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.5, sum by (le) (rate(xe_serve_scheduler_queue_seconds_bucket[5m])))
+                    seriesNameFormat: "p50"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(xe_serve_scheduler_queue_seconds_bucket[5m])))
+                    seriesNameFormat: "p95"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.99, sum by (le) (rate(xe_serve_scheduler_queue_seconds_bucket[5m])))
+                    seriesNameFormat: "p99"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      queueWaitMean:
+        kind: Panel
+        spec:
+          display:
+            name: Queue Wait Mean (s)
+            description: Mean scheduler queue wait time
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_scheduler_queue_seconds_sum[5m])) / sum(rate(xe_serve_scheduler_queue_seconds_count[5m]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      prefixCacheHitRatio:
+        kind: Panel
+        spec:
+          display:
+            name: Prefix Cache Hit Ratio
+            description: Share of prefix cache lookups that hit
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent-decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_prefix_cache_hits_total[5m])) / (sum(rate(xe_serve_prefix_cache_hits_total[5m])) + sum(rate(xe_serve_prefix_cache_misses_total[5m])))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      prefixHitsMisses:
+        kind: Panel
+        spec:
+          display:
+            name: Prefix Hits vs Misses/s
+            description: Prefix cache hit and miss rates
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_prefix_cache_hits_total[5m]))
+                    seriesNameFormat: "hits"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(xe_serve_prefix_cache_misses_total[5m]))
+                    seriesNameFormat: "misses"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      prefixCacheSavedTokens:
+        kind: Panel
+        spec:
+          display:
+            name: GPU-seconds saved by prefix cache (24h)
+            description: Tokens of prefill work skipped thanks to the prefix cache in the last 24h
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(increase(xe_serve_prefix_cache_saved_tokens_total[24h]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      captureRefused:
+        kind: Panel
+        spec:
+          display:
+            name: Capture Refused (1h)
+            description: Prefix cache captures refused in the last hour
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#F2495C"
+                    value: 0.000001
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(increase(xe_serve_prefix_cache_capture_refused_total[1h]))
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+      cacheBytes:
+        kind: Panel
+        spec:
+          display:
+            name: Cache Bytes
+            description: Memory held by the prefix cache and response history store
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: xe_serve_prefix_cache_bytes
+                    seriesNameFormat: "prefix-cache"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: xe_serve_response_history_bytes
+                    seriesNameFormat: "history-store"
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: thanos-querier
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/activeRequests"
+              height: 4
+              width: 4
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/waiting"
+              height: 4
+              width: 4
+              x: 4
+              y: 0
+            - content:
+                $ref: "#/spec/panels/aggregateDecodeTokS"
+              height: 4
+              width: 4
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/aggregatePrefillTokS"
+              height: 4
+              width: 4
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/failedRequests"
+              height: 4
+              width: 4
+              x: 16
+              y: 0
+            - content:
+                $ref: "#/spec/panels/kvPoolExhausted"
+              height: 4
+              width: 4
+              x: 20
+              y: 0
+            - content:
+                $ref: "#/spec/panels/engineOnline"
+              height: 4
+              width: 4
+              x: 0
+              y: 4
+      - kind: Grid
+        spec:
+          display:
+            title: Scheduler
+          items:
+            - content:
+                $ref: "#/spec/panels/slotsQueue"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/admissionBlocked"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/engineBusy"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Throughput
+          items:
+            - content:
+                $ref: "#/spec/panels/promptTokens"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/generationVsDecode"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/prefillThroughput"
+              height: 8
+              width: 12
+              x: 0
+              y: 8
+            - content:
+                $ref: "#/spec/panels/activeDecodeRate"
+              height: 8
+              width: 12
+              x: 12
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: Speculative Decoding (MTP)
+          items:
+            - content:
+                $ref: "#/spec/panels/draftedVsAccepted"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/acceptanceRate"
+              height: 4
+              width: 4
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/acceptedPerDrafted"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Queue Latency
+          items:
+            - content:
+                $ref: "#/spec/panels/queueWaitQuantiles"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/queueWaitMean"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Caches
+          items:
+            - content:
+                $ref: "#/spec/panels/prefixCacheHitRatio"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/prefixHitsMisses"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/prefixCacheSavedTokens"
+              height: 4
+              width: 4
+              x: 16
+              y: 0
+            - content:
+                $ref: "#/spec/panels/captureRefused"
+              height: 4
+              width: 4
+              x: 20
+              y: 0
+            - content:
+                $ref: "#/spec/panels/cacheBytes"
+              height: 8
+              width: 8
+              x: 16
+              y: 4
