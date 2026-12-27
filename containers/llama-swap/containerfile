@@ -1,23 +1,25 @@
 # llama-swap orchestrator for Intel Arc Pro B70 (Battlemage / Xe2) with SYCL
 #
-# Base: vLLM XPU nightly (0.36.0rc1 generation, vllm bbeefbde 2026-12-18,
-#       Python 3.14; includes the Qwen4 XPU enablement vllm#71866 and the
-#       Arc B-series QSA launch config + NVFP4 KV support vllm#71939)
+# Base: vLLM XPU v0.36.0 (released 2026-12-25, Python 3.14; includes the
+#       Qwen4 XPU enablement vllm#71866 and the Arc B-series QSA launch
+#       config + NVFP4 KV support vllm#71939)
 #       + llama-swap v285 SYCL binaries + cookbook MTP + APC + GDN +
 #       backward-copy patches
 #
 # Qwen4-35B-A3B needs a base with the vllm/models/qwen4_exp/xpu/ tree:
 # tagged releases before v0.36.0 gate qwen4_exp off (NotImplementedError) —
-# v0.35.0 (2026-12-08) shipped without the tree. v0.36.0rc1 (2026-12-18)
-# includes vllm commit f3698f2c, but Intel has not published a v0.36 XPU
-# image yet — switch from nightly to the tagged image once it ships.
+# v0.35.0 (2026-12-08) shipped without the tree. v0.36.0 (2026-12-25) is
+# the first release with it. Track the release tag, not the rolling
+# nightly: the cookbook patches anchor to exact vllm source, so nightly
+# churn breaks them (the 2026-12-25 digest bump failed the image build).
+# On each release bump, re-verify the patch anchors against the new base.
 #
 # Note: The full Intel oneAPI toolkit (~9.5 GB) from llama-swap-bin is
 # intentionally NOT present in the final image. llama.cpp uses the vendored
 # /app/rt runtime; vLLM uses its own Intel runtime wheels from /opt/venv/lib.
 #
-# renovate: datasource=docker depName=vllm/vllm-openai-xpu versioning=loose
-FROM docker.io/vllm/vllm-openai-xpu:nightly@sha256:3d7f505cbe158356eaea15bbd9511d7e55f94602c57ff7a18f063b960c4edb54 AS vllm-base
+# renovate: datasource=docker depName=vllm/vllm-openai-xpu
+FROM docker.io/vllm/vllm-openai-xpu:v0.36.0@sha256:97ffae4b9423223033d3672d4d54716d323dabd9cf17ddf7ba72a2e11cdcff82 AS vllm-base
 FROM ghcr.io/mostlygeek/llama-swap:v285-intel-b13559@sha256:9cb335050a8c6752ed073436737fd50e7785d1d8fafe4c3a20fa292c6687878c AS llama-swap-bin
 
 # Vendored Intel runtime for llama.cpp — built from llama-swap-bin which has

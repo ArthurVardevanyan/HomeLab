@@ -3,7 +3,7 @@
 FROM quay.io/projectquay/clair-action:v0.0.16@sha256:a4f36fc822dd6ae9ea4031fb5cfe642c39f37ddf46043b70433c95d27e5959eb AS clair
 
 # renovate: datasource=docker depName=node
-FROM node:26.15.1-trixie@sha256:f7efbd697621b9f37c18767f5e02f116b2301818fb967b56ee7c049fa5d64be4 AS node-tools
+FROM node:26.15.1-trixie@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS node-tools
 # renovate: datasource=npm depName=markdownlint-cli
 ENV MARKDOWNLINT_CLI_VERSION=0.50.1
 # renovate: datasource=npm depName=prettier
@@ -32,7 +32,7 @@ COPY --from=node-tools /usr/local/lib/node_modules/ /usr/local/lib/node_modules/
 
 # OS packages
 # renovate: datasource=github-releases depName=opentofu/opentofu
-ENV OPENTOFU_VERSION=1.13.12
+ENV OPENTOFU_VERSION=1.13.13
 RUN echo 10 > /etc/dnf/vars/releasever_major && \
   echo 0 > /etc/dnf/vars/releasever_minor && \
   rpm --import https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-10 && \
@@ -83,7 +83,7 @@ RUN curl -sSL https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${G
 
 # Google Cloud SDK
 # renovate: datasource=docker depName=google/cloud-sdk
-ENV GCLOUD_VERSION=596.0.1
+ENV GCLOUD_VERSION=596.0.2
 RUN curl -L -o /tmp/google-cloud-cli.tar.gz \
   "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-${GCLOUD_VERSION}-linux-x86_64.tar.gz" && \
   tar -xzf /tmp/google-cloud-cli.tar.gz -C /usr/local && rm -f /tmp/google-cloud-cli.tar.gz && \
@@ -135,7 +135,7 @@ ENV \
   # renovate: custom-github-release depName=ko-build/ko
   KO_VERSION=0.19.2 \
   # renovate: datasource=github-releases depName=hashicorp/vault
-  VAULT_VERSION=2.2.2
+  VAULT_VERSION=2.2.3
 RUN curl -L -o openshift-client-linux.tar.gz https://github.com/okd-project/okd/releases/download/${OKD_VERSION}/openshift-client-linux-${OKD_VERSION}.tar.gz && \
   tar -xzf openshift-client-linux.tar.gz && mv oc /usr/local/bin/oc && rm -f oc kubectl openshift-client-linux.tar.gz && ln -svf /usr/local/bin/oc /usr/local/bin/kubectl && \
   curl -L -o ko_Linux_x86_64.tar.gz https://github.com/ko-build/ko/releases/download/v${KO_VERSION}/ko_${KO_VERSION}_Linux_x86_64.tar.gz && \
@@ -172,13 +172,13 @@ RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "syft_${SYFT_VERSIO
 
 # goreleaser, git-cliff, task, k8s-gitops-ci
 # renovate: datasource=github-releases depName=goreleaser/goreleaser
-ENV GORELEASER_VERSION=2.20.6
+ENV GORELEASER_VERSION=2.20.7
 # renovate: datasource=github-releases depName=orhun/git-cliff
 ENV GIT_CLIFF_VERSION=2.14.2
 # renovate: datasource=github-releases depName=go-task/task
 ENV TASK_VERSION=3.55.0
 # renovate: datasource=github-releases depName=ArthurVardevanyan/k8s-gitops-ci
-ENV K8S_GITOPS_CI_VERSION=0.66.3
+ENV K8S_GITOPS_CI_VERSION=0.66.5
 RUN curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o "goreleaser_Linux_x86_64.tar.gz" \
   "https://github.com/goreleaser/goreleaser/releases/download/v${GORELEASER_VERSION}/goreleaser_Linux_x86_64.tar.gz" && \
   curl -fL --retry 5 --retry-all-errors --retry-delay 2 -o goreleaser-checksums.txt \
