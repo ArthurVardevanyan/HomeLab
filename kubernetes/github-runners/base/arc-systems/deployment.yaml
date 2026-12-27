@@ -9,11 +9,11 @@ metadata:
     checkov.io/skip2: CKV_K8S_38=Operators Require Use of Service Account Tokens
   namespace: github-arc-systems
   labels:
-    helm.sh/chart: gha-rs-controller-0.13.0
+    helm.sh/chart: gha-rs-controller-0.15.1
     app.kubernetes.io/name: gha-rs-controller
     app.kubernetes.io/namespace: github-arc-systems
     app.kubernetes.io/instance: arc
-    app.kubernetes.io/version: "0.13.0"
+    app.kubernetes.io/version: "0.15.1"
     app.kubernetes.io/part-of: gha-rs-controller
     app.kubernetes.io/managed-by: Helm
     actions.github.com/controller-service-account-namespace: github-arc-systems
@@ -32,7 +32,7 @@ spec:
       labels:
         app.kubernetes.io/part-of: gha-rs-controller
         app.kubernetes.io/component: controller-manager
-        app.kubernetes.io/version: 0.13.0
+        app.kubernetes.io/version: 0.15.1
         app.kubernetes.io/name: gha-rs-controller
         app.kubernetes.io/namespace: github-arc-systems
         app.kubernetes.io/instance: arc
@@ -54,7 +54,7 @@ spec:
             capabilities:
               drop:
                 - ALL
-          image: "ghcr.io/actions/gha-runner-scale-set-controller@sha256:4b98af135cd2768098fd8723ba3af4d1d7c9b4b1c3951b3649aa7a33fd4f4964"
+          image: "ghcr.io/actions/gha-runner-scale-set-controller@sha256:4b51a20db717b194e2f3fa96cfe2ddcb21602811f79053c75fd1a383517b9f90"
           resources:
             limits:
               cpu: 10m
@@ -72,8 +72,10 @@ spec:
             - "--auto-scaling-runner-set-only"
             - "--log-level=debug"
             - "--log-format=text"
-            - "--runner-max-concurrent-reconciles=2"
-            - "--update-strategy=immediate"
+            - "--autoscaling-runner-set-max-concurrent-reconciles=2"
+            - "--autoscaling-listener-max-concurrent-reconciles=2"
+            - "--ephemeral-runner-set-max-concurrent-reconciles=2"
+            - "--ephemeral-runner-max-concurrent-reconciles=4"
             - "--listener-metrics-addr=0"
             - "--listener-metrics-endpoint="
             - "--metrics-addr=0"
@@ -81,7 +83,7 @@ spec:
             - "/manager"
           env:
             - name: CONTROLLER_MANAGER_CONTAINER_IMAGE
-              value: "ghcr.io/actions/gha-runner-scale-set-controller@sha256:4b98af135cd2768098fd8723ba3af4d1d7c9b4b1c3951b3649aa7a33fd4f4964"
+              value: "ghcr.io/actions/gha-runner-scale-set-controller@sha256:4b51a20db717b194e2f3fa96cfe2ddcb21602811f79053c75fd1a383517b9f90"
             - name: CONTROLLER_MANAGER_POD_NAMESPACE
               valueFrom:
                 fieldRef:
@@ -89,7 +91,7 @@ spec:
           volumeMounts:
             - mountPath: /tmp
               name: tmp
-      terminationGracePeriodSeconds: 10
+      terminationGracePeriodSeconds: 35
       volumes:
         - name: tmp
           emptyDir: {}
