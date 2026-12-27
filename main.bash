@@ -1114,7 +1114,7 @@ delete_okd_virt() {
   local vms vm left
   vms=$(kubectl get vm -n okd-virt -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
   for vm in ${vms}; do
-    kubectl virt stop --namespace okd-virt "${vm}" --timeout 120s || true
+    kubectl virt stop --namespace okd-virt "${vm}" || true
   done
 
   # Bounded wait for the VMIs to be gone: once they are, the RBD volumes have
