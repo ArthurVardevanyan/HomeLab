@@ -27,6 +27,7 @@ inference path, so embeddings remain in llama-swap.
     - [Resource requests \& VPA](#resource-requests--vpa)
   - [Rollout / rollback](#rollout--rollback)
   - [Metrics](#metrics)
+    - [Perses dashboard](#perses-dashboard)
 
 ## Why a separate engine
 
@@ -388,9 +389,13 @@ free for llama-swap's request.
 ## Metrics
 
 Two Prometheus stacks scrape `/metrics` every **15s** (port `metrics`, path
-`/metrics`): the OpenShift monitoring stack (ServiceMonitor) and the homelab
-Prometheus + Thanos stack (static target `xe-serve-svc.llm.svc.cluster.local.:8080`
-in `kubernetes/prometheus/components/prometheus{,-nas}/config-map.yaml`). The
+`/metrics`): User Workload Monitoring (the `xe-serve` ServiceMonitor is
+selected by `prometheus-user-workload` — its namespace selector takes
+namespaces without `openshift.io/cluster-monitoring=true`, which `llm` is,
+so openshift-monitoring's cluster Prometheus skips it — and its results ship
+to the cluster thanos-querier) and the homelab Prometheus + Thanos stack
+(static target `xe-serve-svc.llm.svc.cluster.local.:8080` in
+`kubernetes/prometheus/components/prometheus{,-nas}/config-map.yaml`). The
 Grafana dashboard refreshes every 15s. Its 1-minute generation/prefill panels
 show aggregate wall-clock burst throughput; 5-minute panels are trends, not
 per-request speedometers. **Active Request Decode Rate (1m)** divides
@@ -410,3 +415,41 @@ Grafana llama-swap dashboard's `vllm:*` panels do **not** cover this engine
 has its own dashboard (`kubernetes/grafana/base/dashboards/xe-serve.json`),
 and per-model token accounting still flows through the LiteLLM
 ServiceMonitor.
+
+### Perses dashboard
+
+The same dashboard also exists as a Perses `PersesDashboard`
+([`perses-dashboard.yaml`](perses-dashboard.yaml), namespace `llm` → Perses
+project `llm`), rendered in the console under **Observe → Dashboards (Perses)**
+by the Cluster Observability Operator's Perses server. It is a panel-for-panel
+port of the Grafana JSON (rows → Grid sections, stat panels → `StatChart`,
+timeseries → `TimeSeriesChart`, 15s refresh); all PromQL is identical because
+the UWM/thanos series carry the same `namespace`/`service` labels.
+
+Queries resolve through [`perses-datasource.yaml`](perses-datasource.yaml) —
+a `PersesDatasource` named `thanos-querier` pointing at
+`https://thanos-querier.openshift-monitoring.svc.cluster.local:9091` (TLS via
+the service-ca bundle), the default Prometheus datasource of the `llm`
+project. It is namespace-scoped rather than a `PersesGlobalDatasource` (the
+RH-docs pattern for platform-wide reuse): llm is its only consumer, and the
+scope limits who can _select_ it in Perses — it does not change what data a
+caller may read.
+
+Access is per-user, not via a shared service-account credential: the Perses
+server runs with Kubernetes auth+authz (delegated), so each caller's own
+bearer token is forwarded to thanos-querier, where kube-rbac-proxy-web
+authorizes it via a SubjectAccessReview for
+`monitoring.coreos.com/prometheuses/api`. Viewers therefore need (a) Perses
+RBAC in the `llm` project (e.g. `persesdashboard-viewer-role` +
+`persesdatasource-viewer-role` via RoleBinding) to open the dashboard and run
+queries, and (b) monitoring RBAC (`cluster-monitoring-view`) for the query to
+return data. Egress from the Perses server to thanos-querier:9091 is already
+allowed by `allow-to-openshift-monitoring` in the observability-operator
+namespace; no NetworkPolicy is needed.
+
+**Backend difference vs Grafana**: Grafana's `prometheus` datasource is the
+homelab Prometheus, whose static-target labels are `app`/`job`/`instance` —
+so its Engine Online panel queries `up{app="xe-serve"}`. Perses queries
+thanos-querier (UWM labels `namespace`/`service`), so the same panel keeps
+`up{namespace="llm", service="xe-serve-svc"}`. The two dashboards intentionally
+use different label sets for that one panel; everything else is shared.

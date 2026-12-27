@@ -1,0 +1,53 @@
+---
+# Perses datasource for the llm project (namespace-to-project mapping): the
+# xe-serve PersesDashboard resolves this datasource for its queries. It points
+# at the cluster thanos-querier, which serves the xe_serve_* series scraped by
+# User Workload Monitoring via the xe-serve ServiceMonitor (the llm namespace
+# lacks openshift.io/cluster-monitoring, so openshift-monitoring's cluster
+# Prometheus does not select it; the user-workload Prometheus does).
+#
+# Not default-influencing elsewhere: each Perses project allows one default
+# per plugin kind; this is the only PrometheusDatasource in the llm project.
+# Namespace-scoped (llm project) rather than a PersesGlobalDatasource: llm is
+# the only consumer, and the scope limits who can select the datasource in
+# Perses. Authentication is per-user — the Perses server runs with Kubernetes
+# auth+authz (delegated), so each caller's own bearer token is forwarded to
+# thanos-querier, where kube-rbac-proxy-web authorizes it via a
+# SubjectAccessReview for monitoring.coreos.com/prometheuses/api. No shared
+# service-account credential is embedded, so data access stays per-user
+# regardless of the datasource scope.
+#
+# TLS: the perses-operator turns client.tls below into a Perses Secret named
+# <datasource>-secret (here: thanos-querier-secret) carrying tlsConfig.caFile,
+# and the datasource must reference it via proxy.spec.secret — without that
+# link the stored datasource carries no TLS config, Perses falls back to the
+# system root pool, and thanos-querier (service-ca signed) fails verification
+# with "x509: certificate signed by unknown authority". Same shape as the
+# COO-shipped datasources and the RH docs example.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDatasource
+metadata:
+  name: thanos-querier
+  namespace: llm
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  client:
+    tls:
+      caCert:
+        certPath: /ca/service-ca.crt
+        type: file
+      enable: true
+  config:
+    default: true
+    display:
+      name: OpenShift Monitoring (Thanos Querier)
+    plugin:
+      kind: PrometheusDatasource
+      spec:
+        proxy:
+          kind: HTTPProxy
+          spec:
+            secret: thanos-querier-secret
+            url: https://thanos-querier.openshift-monitoring.svc.cluster.local:9091
