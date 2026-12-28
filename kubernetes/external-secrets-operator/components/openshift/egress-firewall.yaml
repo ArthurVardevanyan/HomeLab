@@ -26,6 +26,22 @@ spec:
     - type: Allow
       to:
         cidrSelector: 10.101.10.7/32 # APP WildCard
+    # Google APIs: STS (Workload Identity Federation token exchange) and
+    # Secret Manager (ESO read path for the jw store). Ranges from
+    # https://www.gstatic.com/ipranges/goog.json for the currently resolved
+    # endpoints; the dnsName rules are the primary match.
+    - type: Allow
+      to:
+        dnsName: sts.googleapis.com
+    - type: Allow
+      to:
+        dnsName: secretmanager.googleapis.com
+    - type: Allow
+      to:
+        cidrSelector: 172.217.0.0/16 # STS
+    - type: Allow
+      to:
+        cidrSelector: 142.250.0.0/15 # Secret Manager
     - type: Deny
       to:
         cidrSelector: 0.0.0.0/0
