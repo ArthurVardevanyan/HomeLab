@@ -71,21 +71,21 @@ resource "google_secret_manager_secret_iam_member" "jw_github_app_pr_agent" {
   project   = "homelab-${local.project_id}"
   secret_id = google_secret_manager_secret.jw_github_app.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = locals.pr_agent_wif_principal
+  member    = local.pr_agent_wif_principal
 }
 
 resource "google_secret_manager_secret_iam_member" "jw_github_pk_pr_agent" {
   project   = "homelab-${local.project_id}"
   secret_id = google_secret_manager_secret.jw_github_pk.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = locals.pr_agent_wif_principal
+  member    = local.pr_agent_wif_principal
 }
 
 resource "google_secret_manager_secret_iam_member" "jw_webhook_pr_agent" {
   project   = "homelab-${local.project_id}"
   secret_id = google_secret_manager_secret.jw_webhook.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = locals.pr_agent_wif_principal
+  member    = local.pr_agent_wif_principal
 }
 
 # jw may add new secret versions (import the values) and view secret metadata;
