@@ -1,15 +1,12 @@
 ---
-# Second pr-agent instance for jw, deployed alongside the user's instance in
-# the same pr-agent namespace. Only the workload-specific resources are
-# duplicated (Deployment, Service, ExternalSecret, VPA, HTTPRoute, Certificate,
-# Probe, ListenerSet) with -jw names; the Namespace, ServiceAccount, and
-# NetworkPolicies are shared with the main instance (base netpol pod selectors
-# cover both app labels). GitHub App credentials come from GCP Secret Manager
-# via a namespace-scoped gcpsm SecretStore (local gcp-secret-store.yaml) and
-# the local ExternalSecret. The litellm openai_api_key is shared: env index 4
-# is left pointing at the main instance's pr-agent-secret (Vault), which the
-# pr-agent ArgoCD app creates in this namespace. Hostname is one level deep
-# (pr-agent-jw) so Cloudflare's Universal SSL wildcard covers it when proxied.
+# Second pr-agent instance for jw, in the same pr-agent namespace as the user's
+# instance. Workload-specific resources are duplicated with -jw names, plus a
+# dedicated pr-agent-jw ServiceAccount isolating jw's GCP access. Namespace and
+# NetworkPolicies are shared (base netpol selectors cover both app labels).
+# GitHub App credentials come from GCP Secret Manager via the gcpsm SecretStore
+# + local ExternalSecret; the litellm openai_api_key is shared (env index 4 ->
+# the main instance's pr-agent-secret). Hostname is one level deep
+# (pr-agent-jw) for Cloudflare Universal SSL coverage.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pr-agent
@@ -17,12 +14,15 @@ resources:
   - ../../instance
   - gcp-secret-store.yaml
   - external-secret.yaml
+  - service-account.yaml
     # Deployment: dedicated name and pod label/selector (must not overlap the
     # main instance's selector), and the env secret refs for the three GitHub
     # credentials point at pr-agent-jw-secret (env indices 1-3). Env index 4
     # (OPENAI_API_KEY) stays on the main instance's pr-agent-secret.
     # Listener name must be unique on the shared https-gateway-external Gateway
     # (the main instance's ListenerSet already claims "https").
+    # HTTPRoute parentRefs target the per-instance ListenerSet (which attaches
+    # to the shared https-gateway-external Gateway), so the -jw rename is correct.
 patches:
   - patch: |-
       - op: replace
@@ -33,6 +33,9 @@ patches:
         value: pr-agent-jw
       - op: replace
         path: /spec/template/metadata/labels/app
+        value: pr-agent-jw
+      - op: replace
+        path: /spec/template/spec/serviceAccountName
         value: pr-agent-jw
       - op: replace
         path: /spec/template/spec/containers/0/env/1/valueFrom/secretKeyRef/name
