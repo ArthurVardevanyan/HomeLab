@@ -5,16 +5,17 @@
 # Probe, ListenerSet) with -jw names; the Namespace, ServiceAccount, and
 # NetworkPolicies are shared with the main instance (base netpol pod selectors
 # cover both app labels). GitHub App credentials come from GCP Secret Manager
-# (jw_-prefixed secrets via the gcpsm store; local external-secret.yaml). The
-# litellm openai_api_key is shared: env index 4 is left pointing at the main
-# instance's pr-agent-secret (Vault), which the pr-agent ArgoCD app creates in
-# this namespace. Hostname is one level deep (pr-agent-jw) so Cloudflare's
-# Universal SSL wildcard covers it when proxied.
+# via a namespace-scoped gcpsm SecretStore (local gcp-secret-store.yaml) and
+# the local ExternalSecret. The litellm openai_api_key is shared: env index 4
+# is left pointing at the main instance's pr-agent-secret (Vault), which the
+# pr-agent ArgoCD app creates in this namespace. Hostname is one level deep
+# (pr-agent-jw) so Cloudflare's Universal SSL wildcard covers it when proxied.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pr-agent
 resources:
   - ../../instance
+  - gcp-secret-store.yaml
   - external-secret.yaml
     # Deployment: dedicated name and pod label/selector (must not overlap the
     # main instance's selector), and the env secret refs for the three GitHub
