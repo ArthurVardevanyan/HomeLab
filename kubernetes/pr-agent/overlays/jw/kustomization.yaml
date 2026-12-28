@@ -1,6 +1,6 @@
 ---
 # Duplicate pr-agent instance for jw: separate namespace (pr-agent-jw),
-# dedicated hostname (jw.pr-agent.arthurvardevanyan.com), and GitHub App
+# dedicated hostname (pr-agent-jw.arthurvardevanyan.com), and GitHub App
 # credentials from the jw_-prefixed Vault properties at the same Vault path
 # (homelab/llm/pr-agent). Target secret key names are unchanged, so the
 # Deployment's secretKeyRefs stay valid; the shared litellm openai_api_key
@@ -14,7 +14,7 @@ patches:
   - patch: |-
       - op: replace
         path: /spec/hostnames/0
-        value: "jw.pr-agent.arthurvardevanyan.com"
+        value: "pr-agent-jw.arthurvardevanyan.com"
       - op: replace
         path: /spec/parentRefs/0/namespace
         value: pr-agent-jw
@@ -27,14 +27,14 @@ patches:
   - patch: |-
       - op: replace
         path: /spec/listeners/0/hostname
-        value: "jw.pr-agent.arthurvardevanyan.com"
+        value: "pr-agent-jw.arthurvardevanyan.com"
     target:
       kind: ListenerSet
       name: pr-agent
   - patch: |-
       - op: replace
         path: /spec/dnsNames/0
-        value: "jw.pr-agent.arthurvardevanyan.com"
+        value: "pr-agent-jw.arthurvardevanyan.com"
     target:
       kind: Certificate
       name: pr-agent-cert
@@ -54,7 +54,7 @@ patches:
   - patch: |-
       - op: replace
         path: /spec/targets/staticConfig/static/0
-        value: "https://jw.pr-agent.arthurvardevanyan.com"
+        value: "https://pr-agent-jw.arthurvardevanyan.com"
     target:
       kind: Probe
       name: pr-agent
