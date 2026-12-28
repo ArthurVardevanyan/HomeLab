@@ -1,44 +1,70 @@
 ---
-# Duplicate pr-agent instance for jw: separate namespace (pr-agent-jw),
-# dedicated hostname (pr-agent-jw.arthurvardevanyan.com), and GitHub App
-# credentials from the jw_-prefixed Vault properties at the same Vault path
-# (homelab/llm/pr-agent). Target secret key names are unchanged, so the
-# Deployment's secretKeyRefs stay valid; the shared litellm openai_api_key
-# (ExternalSecret data index 3) is deliberately untouched.
+# Second pr-agent instance for jw, deployed alongside the user's instance in
+# the same pr-agent namespace. Only the workload-specific resources are
+# duplicated (Deployment, Service, ExternalSecret, VPA, HTTPRoute, Certificate,
+# Probe, ListenerSet) with -jw names; the Namespace, ServiceAccount, and
+# NetworkPolicies are shared with the main instance (base netpol pod selectors
+# cover both app labels). GitHub App credentials come from the jw_-prefixed
+# Vault properties at homelab/llm/pr-agent; the litellm openai_api_key is
+# shared (ExternalSecret data index 3 untouched). Hostname is one level deep
+# (pr-agent-jw) so Cloudflare's Universal SSL wildcard covers it when proxied.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: pr-agent-jw
+namespace: pr-agent
 resources:
-  - ../../base
+  - ../../instance
+    # Deployment: dedicated name and pod label/selector (must not overlap the
+    # main instance's selector), and env secret refs point at pr-agent-jw-secret
+    # (env indices 1-4 are the four secretKeyRef entries).
+    # jw_-prefixed Vault properties; target secret key names are unchanged.
+    # Listener name must be unique on the shared https-gateway-external Gateway
+    # (the main instance's ListenerSet already claims "https").
 patches:
   - patch: |-
       - op: replace
-        path: /spec/hostnames/0
-        value: "pr-agent-jw.arthurvardevanyan.com"
-      - op: replace
-        path: /spec/parentRefs/0/namespace
+        path: /metadata/name
         value: pr-agent-jw
       - op: replace
-        path: /spec/rules/0/backendRefs/0/namespace
+        path: /spec/selector/matchLabels/app
         value: pr-agent-jw
+      - op: replace
+        path: /spec/template/metadata/labels/app
+        value: pr-agent-jw
+      - op: replace
+        path: /spec/template/spec/containers/0/env/1/valueFrom/secretKeyRef/name
+        value: pr-agent-jw-secret
+      - op: replace
+        path: /spec/template/spec/containers/0/env/2/valueFrom/secretKeyRef/name
+        value: pr-agent-jw-secret
+      - op: replace
+        path: /spec/template/spec/containers/0/env/3/valueFrom/secretKeyRef/name
+        value: pr-agent-jw-secret
+      - op: replace
+        path: /spec/template/spec/containers/0/env/4/valueFrom/secretKeyRef/name
+        value: pr-agent-jw-secret
     target:
-      kind: HTTPRoute
+      kind: Deployment
       name: pr-agent
   - patch: |-
       - op: replace
-        path: /spec/listeners/0/hostname
-        value: "pr-agent-jw.arthurvardevanyan.com"
+        path: /metadata/name
+        value: pr-agent-jw
+      - op: replace
+        path: /metadata/labels/app
+        value: pr-agent-jw
+      - op: replace
+        path: /spec/selector/app
+        value: pr-agent-jw
     target:
-      kind: ListenerSet
+      kind: Service
       name: pr-agent
   - patch: |-
       - op: replace
-        path: /spec/dnsNames/0
-        value: "pr-agent-jw.arthurvardevanyan.com"
-    target:
-      kind: Certificate
-      name: pr-agent-cert
-  - patch: |-
+        path: /metadata/name
+        value: pr-agent-jw-secret
+      - op: replace
+        path: /spec/target/name
+        value: pr-agent-jw-secret
       - op: replace
         path: /spec/data/0/remoteRef/property
         value: jw_github_app
@@ -53,8 +79,75 @@ patches:
       name: pr-agent-secret
   - patch: |-
       - op: replace
+        path: /metadata/name
+        value: pr-agent-jw
+      - op: replace
+        path: /metadata/labels/app
+        value: pr-agent-jw
+      - op: replace
+        path: /spec/targetRef/name
+        value: pr-agent-jw
+    target:
+      kind: VerticalPodAutoscaler
+      name: pr-agent
+  - patch: |-
+      - op: replace
+        path: /metadata/name
+        value: pr-agent-jw
+      - op: replace
+        path: /spec/parentRefs/0/name
+        value: pr-agent-jw
+      - op: replace
+        path: /spec/hostnames/0
+        value: "pr-agent-jw.arthurvardevanyan.com"
+      - op: replace
+        path: /spec/rules/0/backendRefs/0/name
+        value: pr-agent-jw
+    target:
+      kind: HTTPRoute
+      name: pr-agent
+  - patch: |-
+      - op: replace
+        path: /metadata/name
+        value: pr-agent-jw-cert
+      - op: replace
+        path: /metadata/labels/app
+        value: pr-agent-jw
+      - op: replace
+        path: /spec/secretName
+        value: pr-agent-jw-cert
+      - op: replace
+        path: /spec/dnsNames/0
+        value: "pr-agent-jw.arthurvardevanyan.com"
+    target:
+      kind: Certificate
+      name: pr-agent-cert
+  - patch: |-
+      - op: replace
+        path: /metadata/name
+        value: pr-agent-jw
+      - op: replace
+        path: /metadata/labels/app
+        value: pr-agent-jw
+      - op: replace
         path: /spec/targets/staticConfig/static/0
         value: "https://pr-agent-jw.arthurvardevanyan.com"
     target:
       kind: Probe
+      name: pr-agent
+  - patch: |-
+      - op: replace
+        path: /metadata/name
+        value: pr-agent-jw
+      - op: replace
+        path: /spec/listeners/0/name
+        value: https-jw
+      - op: replace
+        path: /spec/listeners/0/hostname
+        value: "pr-agent-jw.arthurvardevanyan.com"
+      - op: replace
+        path: /spec/listeners/0/tls/certificateRefs/0/name
+        value: pr-agent-jw-cert
+    target:
+      kind: ListenerSet
       name: pr-agent

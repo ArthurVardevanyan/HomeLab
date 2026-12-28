@@ -238,14 +238,12 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: pr-agent
           podSelector:
-            matchLabels:
-              app: pr-agent
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: pr-agent-jw
-          podSelector:
-            matchLabels:
-              app: pr-agent
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - pr-agent
+                  - pr-agent-jw
       ports:
         - protocol: TCP
           port: 3000
