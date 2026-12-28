@@ -3,13 +3,22 @@
 # The pr-agent Deployment reads its GitHub App credentials from GCP Secret
 # Manager (jw instance) via External Secrets Operator. ESO authenticates with
 # Workload Identity Federation: it mints a token for the pr-agent Kubernetes
-# ServiceAccount, exchanges it at STS through the okd-homelab-wif pool, and
-# lands on the pr-agent GSA below. No long-lived keys are stored in-cluster.
+# ServiceAccount and exchanges it at STS through the okd-homelab-wif pool.
+# ESO v1.2.0 uses the resulting federated token directly as the WIF principal
+# (GSA impersonation would need the gcpServiceAccountEmail field added in
+# ESO 2.5.0), so the secretAccessor grants below target the principal itself.
+# No long-lived keys are stored in-cluster.
 #
 # The three jw_-prefixed secrets are created EMPTY here; jw imports the actual
 # values out-of-band (gcloud / console) so the secret material never lands in
 # terraform state. If a secret already exists in the project, `terraform import`
 # it before apply.
+
+# WIF principal for the pr-agent Kubernetes ServiceAccount, formed by the
+# okd-homelab-wif provider's attribute mapping (google.subject = assertion.sub).
+locals {
+  pr_agent_wif_principal = "principal://iam.googleapis.com/projects/${local.homelab_project_num}/locations/global/workloadIdentityPools/${google_iam_workload_identity_pool.okd_homelab_wif.workload_identity_pool_id}/subject/system:serviceaccount:pr-agent:pr-agent"
+}
 
 # jw's email address, read from Vault so the IAM grants below stay in sync with
 # the source of truth. The secret/ mount is a versioned (v2) KV engine, which
@@ -22,20 +31,6 @@
 data "vault_kv_secret_v2" "jw" {
   mount = "secret"
   name  = "jw"
-}
-
-resource "google_service_account" "pr_agent" {
-  project      = "homelab-${local.project_id}"
-  account_id   = "pr-agent"
-  display_name = "pr-agent"
-}
-
-# Let the pr-agent Kubernetes ServiceAccount impersonate this GSA via the
-# okd-homelab-wif pool. Subject format: system:serviceaccount:<ns>:<sa>.
-resource "google_service_account_iam_member" "pr_agent_wif" {
-  service_account_id = google_service_account.pr_agent.id
-  role               = "roles/iam.workloadIdentityUser"
-  member             = "principal://iam.googleapis.com/projects/${local.homelab_project_num}/locations/global/workloadIdentityPools/${google_iam_workload_identity_pool.okd_homelab_wif.workload_identity_pool_id}/subject/system:serviceaccount:pr-agent:pr-agent"
 }
 
 # --- jw's GitHub App credentials (empty containers; values imported separately) ---
@@ -70,31 +65,32 @@ resource "google_secret_manager_secret" "jw_webhook" {
   }
 }
 
-# ESO's read path: the pr-agent GSA may read (but not write) the secrets.
+# ESO's read path: the WIF principal (the pr-agent Kubernetes ServiceAccount
+# via the okd-homelab-wif pool) may read (but not write) the secrets.
 resource "google_secret_manager_secret_iam_member" "jw_github_app_pr_agent" {
   project   = "homelab-${local.project_id}"
   secret_id = google_secret_manager_secret.jw_github_app.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.pr_agent.email}"
+  member    = locals.pr_agent_wif_principal
 }
 
 resource "google_secret_manager_secret_iam_member" "jw_github_pk_pr_agent" {
   project   = "homelab-${local.project_id}"
   secret_id = google_secret_manager_secret.jw_github_pk.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.pr_agent.email}"
+  member    = locals.pr_agent_wif_principal
 }
 
 resource "google_secret_manager_secret_iam_member" "jw_webhook_pr_agent" {
   project   = "homelab-${local.project_id}"
   secret_id = google_secret_manager_secret.jw_webhook.secret_id
   role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.pr_agent.email}"
+  member    = locals.pr_agent_wif_principal
 }
 
 # jw may add new secret versions (import the values) and view secret metadata;
-# reading the payload itself requires secretAccessor, which only the pr-agent
-# GSA holds (see the ESO read-path grants above).
+# reading the payload itself requires secretAccessor, which only the WIF
+# principal holds (see the ESO read-path grants above).
 resource "google_secret_manager_secret_iam_member" "jw_github_app_adder" {
   project   = "homelab-${local.project_id}"
   secret_id = google_secret_manager_secret.jw_github_app.secret_id
