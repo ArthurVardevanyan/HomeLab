@@ -24,6 +24,6 @@ spec:
     # (e.g. 933150 matched "printF" in printFailedSectionDetail(); 930120
     # matched ".config/" in a modified file path). Endpoint is authenticated
     # via HMAC-SHA256 (GITHUB__WEBHOOK_SECRET), so body inspection is
-    # redundant here.
-    SecRule REQUEST_HEADERS:Host "@rx ^pr-agent\.arthurvardevanyan\.com(:|$)" "id:1115,phase:1,pass,nolog,chain"
+    # redundant here. Covers both the user's instance and the jw_ instance.
+    SecRule REQUEST_HEADERS:Host "@rx ^pr-agent(-jw)?\.arthurvardevanyan\.com(:|$)" "id:1115,phase:1,pass,nolog,chain"
       SecRule REQUEST_URI "@rx ^/api/v1/github_webhooks$" "t:none,ctl:requestBodyAccess=Off"

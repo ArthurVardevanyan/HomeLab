@@ -156,6 +156,15 @@ spec:
             cidr: 10.101.10.5/32 # OKD WildCard
         - ipBlock:
             cidr: 10.101.10.7/32 # OKD APP WildCard
+    # Cloud provider APIs over HTTPS (STS for Workload Identity Federation,
+    # GCP Secret Manager). The namespace EgressFirewall (egress-firewall.yaml)
+    # stays the effective allow-list.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
 ---
 kind: NetworkPolicy
 apiVersion: networking.k8s.io/v1
