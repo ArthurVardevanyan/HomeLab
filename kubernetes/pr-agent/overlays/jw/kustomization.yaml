@@ -1,0 +1,60 @@
+---
+# Duplicate pr-agent instance for jw: separate namespace (pr-agent-jw),
+# dedicated hostname (jw.pr-agent.arthurvardevanyan.com), and GitHub App
+# credentials from the jw_-prefixed Vault properties at the same Vault path
+# (homelab/llm/pr-agent). Target secret key names are unchanged, so the
+# Deployment's secretKeyRefs stay valid; the shared litellm openai_api_key
+# (ExternalSecret data index 3) is deliberately untouched.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pr-agent-jw
+resources:
+  - ../../base
+patches:
+  - patch: |-
+      - op: replace
+        path: /spec/hostnames/0
+        value: "jw.pr-agent.arthurvardevanyan.com"
+      - op: replace
+        path: /spec/parentRefs/0/namespace
+        value: pr-agent-jw
+      - op: replace
+        path: /spec/rules/0/backendRefs/0/namespace
+        value: pr-agent-jw
+    target:
+      kind: HTTPRoute
+      name: pr-agent
+  - patch: |-
+      - op: replace
+        path: /spec/listeners/0/hostname
+        value: "jw.pr-agent.arthurvardevanyan.com"
+    target:
+      kind: ListenerSet
+      name: pr-agent
+  - patch: |-
+      - op: replace
+        path: /spec/dnsNames/0
+        value: "jw.pr-agent.arthurvardevanyan.com"
+    target:
+      kind: Certificate
+      name: pr-agent-cert
+  - patch: |-
+      - op: replace
+        path: /spec/data/0/remoteRef/property
+        value: jw_github_app
+      - op: replace
+        path: /spec/data/1/remoteRef/property
+        value: jw_github_pk
+      - op: replace
+        path: /spec/data/2/remoteRef/property
+        value: jw_webhook
+    target:
+      kind: ExternalSecret
+      name: pr-agent-secret
+  - patch: |-
+      - op: replace
+        path: /spec/targets/staticConfig/static/0
+        value: "https://jw.pr-agent.arthurvardevanyan.com"
+    target:
+      kind: Probe
+      name: pr-agent
