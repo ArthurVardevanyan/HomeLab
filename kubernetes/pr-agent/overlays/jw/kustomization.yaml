@@ -4,19 +4,22 @@
 # duplicated (Deployment, Service, ExternalSecret, VPA, HTTPRoute, Certificate,
 # Probe, ListenerSet) with -jw names; the Namespace, ServiceAccount, and
 # NetworkPolicies are shared with the main instance (base netpol pod selectors
-# cover both app labels). GitHub App credentials come from the jw_-prefixed
-# Vault properties at homelab/llm/pr-agent; the litellm openai_api_key is
-# shared (ExternalSecret data index 3 untouched). Hostname is one level deep
-# (pr-agent-jw) so Cloudflare's Universal SSL wildcard covers it when proxied.
+# cover both app labels). GitHub App credentials come from GCP Secret Manager
+# (jw_-prefixed secrets via the gcpsm store; local external-secret.yaml). The
+# litellm openai_api_key is shared: env index 4 is left pointing at the main
+# instance's pr-agent-secret (Vault), which the pr-agent ArgoCD app creates in
+# this namespace. Hostname is one level deep (pr-agent-jw) so Cloudflare's
+# Universal SSL wildcard covers it when proxied.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pr-agent
 resources:
   - ../../instance
+  - external-secret.yaml
     # Deployment: dedicated name and pod label/selector (must not overlap the
-    # main instance's selector), and env secret refs point at pr-agent-jw-secret
-    # (env indices 1-4 are the four secretKeyRef entries).
-    # jw_-prefixed Vault properties; target secret key names are unchanged.
+    # main instance's selector), and the env secret refs for the three GitHub
+    # credentials point at pr-agent-jw-secret (env indices 1-3). Env index 4
+    # (OPENAI_API_KEY) stays on the main instance's pr-agent-secret.
     # Listener name must be unique on the shared https-gateway-external Gateway
     # (the main instance's ListenerSet already claims "https").
 patches:
@@ -39,9 +42,6 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/env/3/valueFrom/secretKeyRef/name
         value: pr-agent-jw-secret
-      - op: replace
-        path: /spec/template/spec/containers/0/env/4/valueFrom/secretKeyRef/name
-        value: pr-agent-jw-secret
     target:
       kind: Deployment
       name: pr-agent
@@ -58,25 +58,6 @@ patches:
     target:
       kind: Service
       name: pr-agent
-  - patch: |-
-      - op: replace
-        path: /metadata/name
-        value: pr-agent-jw-secret
-      - op: replace
-        path: /spec/target/name
-        value: pr-agent-jw-secret
-      - op: replace
-        path: /spec/data/0/remoteRef/property
-        value: jw_github_app
-      - op: replace
-        path: /spec/data/1/remoteRef/property
-        value: jw_github_pk
-      - op: replace
-        path: /spec/data/2/remoteRef/property
-        value: jw_webhook
-    target:
-      kind: ExternalSecret
-      name: pr-agent-secret
   - patch: |-
       - op: replace
         path: /metadata/name
