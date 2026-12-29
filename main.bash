@@ -869,13 +869,6 @@ install_addons() {
   rm -rf /tmp/kubernetes
   cp -R kubernetes /tmp/
 
-  echo -e "\n${BLUE}Traefik:${NC}"
-  kubectl apply -f /tmp/kubernetes/traefik/traefik-namespace.yaml
-  sed -i "s/<URL>/${URL}/g" /tmp/kubernetes/traefik/traefik-dashboard-traefik.yaml
-  rm -f /tmp/kubernetes/traefik/cluster-wildcard-certificate.yaml
-  kubectl apply -f /tmp/kubernetes/traefik/traefik-crd.yaml
-  kubectl apply -f /tmp/kubernetes/traefik
-
   echo -e "\n${BLUE}Kube Eagle:${NC}"
   kubectl apply -f /tmp/kubernetes/kube-eagle
 
