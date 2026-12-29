@@ -144,7 +144,6 @@ stateful_workload_stop() {
   kubectl scale --replicas=0 -n grafana deployment/grafana
   kubectl scale --replicas=0 -n heimdall statefulset/heimdall
   kubectl scale --replicas=0 -n homeassistant statefulset/homeassistant
-  # kubectl scale --replicas=0 -n loki statefulset/loki
   kubectl scale --replicas=0 -n nextcloud-fpm deployment/nextcloud
   kubectl scale --replicas=0 -n nextcloud-fpm deployment/nginx
   kubectl scale --replicas=0 -n immich deployment/immich-machine-learning
@@ -878,12 +877,6 @@ install_addons() {
   sed -i "s/<URL>/${URL}/g" /tmp/kubernetes/grafana/grafana-traefik.yaml
   kubectl apply -f /tmp/kubernetes/grafana
   kubectl patch deployment -n grafana grafana --type=json -p='[{"op": "remove", "path": "/spec/template/spec/containers/0/env"}]'
-
-  echo -e "\n${BLUE}Grafana Loki:${NC}"
-  kubectl apply -f /tmp/kubernetes/grafana-loki
-
-  echo -e "\n${BLUE}Grafana Promtail:${NC}"
-  kubectl apply -f /tmp/kubernetes/grafana-promtail
 
   echo -e "\n\n${BLUE}Addons Installed!${NC}"
 }
