@@ -98,8 +98,8 @@ is fully GitOps-managed (see
 [kubernetes/argocd/README.md](../argocd/README.md#dc2-cluster)): the
 `argocd/dc2-ca` ExternalSecret reads the CA below, the `argocd/dc2` cluster
 secret is rotated hourly by the `dc2-credential-rotation` CronJob via KFCA,
-and the `argocd` ServiceAccount on DC2 is managed by the `argocd-sa-dc2`
-ArgoCD app (see [kubernetes/argocd-sa](../argocd-sa/)).
+and the `argocd` ServiceAccount on DC2 is managed by the
+`okd-configuration-microshift-dc2` ArgoCD app.
 
 Two one-time manual steps remain:
 
@@ -115,7 +115,7 @@ Two one-time manual steps remain:
 
 2. Create the `microshift-dc2` auth method **after** the `argocd`
    ServiceAccount exists on DC2 (i.e. after the `dc2` cluster secret is
-   registered and the `argocd-sa-dc2` app has synced):
+   registered and the `okd-configuration-microshift-dc2` app has synced):
 
    ```bash
    export VAULT_ADDR=https://vault.arthurvardevanyan.com
