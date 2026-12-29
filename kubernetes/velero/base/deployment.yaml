@@ -11,7 +11,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    app.kubernetes.io/version: 1.17.1
+    app.kubernetes.io/version: 1.19.0
     helm.sh/chart: velero-11.2.0
     component: velero
 spec:
@@ -29,7 +29,7 @@ spec:
         app.kubernetes.io/name: velero
         app.kubernetes.io/instance: velero
         app.kubernetes.io/managed-by: Helm
-        app.kubernetes.io/version: 1.17.1
+        app.kubernetes.io/version: 1.19.0
         helm.sh/chart: velero-11.2.0
       annotations:
         prometheus.io/path: /metrics
@@ -43,7 +43,7 @@ spec:
       terminationGracePeriodSeconds: 3600
       containers:
         - name: velero
-          image: "docker.io/velero/velero:v1.17.1@sha256:58f551f0d89a9ef1919771bdc7475c08bc1795a50a51a57b5f14316d68fc3baa"
+          image: "docker.io/velero/velero:v1.19.0@sha256:da94e0de154f837db0ada37ea0c168428943dab2c872efc10481189925de395f"
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -128,7 +128,8 @@ spec:
               value: /credentials/cloud
       dnsPolicy: ClusterFirst
       initContainers:
-        - image: docker.io/velero/velero-plugin-for-aws:v1.13.1@sha256:472d0e486d5d5c23c782b1b123530c7df8645784523ec36ca661a326d47885ff
+        # renovate: datasource=docker depName=docker.io/velero/velero-plugin-for-aws
+        - image: docker.io/velero/velero-plugin-for-aws:v1.15.0@sha256:cb8fdbefc54e2d99b124f6611bc8cad31a1e546689dfb2a32c9307339c492750
           name: velero-plugin-for-aws
           securityContext:
             allowPrivilegeEscalation: false
@@ -150,7 +151,8 @@ spec:
           volumeMounts:
             - mountPath: /target
               name: plugins
-        - image: quay.io/kubevirt/kubevirt-velero-plugin:v0.8.0@sha256:9169abc2e70ec53f5762ad8df27a1a8c4adedf8be45808e4d126c8d496f2046f
+        # renovate: datasource=docker depName=quay.io/kubevirt/kubevirt-velero-plugin
+        - image: quay.io/kubevirt/kubevirt-velero-plugin:v0.10.0@sha256:e048169326d85598f637336389016b36f876c1d3b2c400a3bd8d279914c7aaeb
           name: velero-plugin-for-kubevirt
           securityContext:
             runAsNonRoot: false
