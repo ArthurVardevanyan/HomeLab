@@ -198,7 +198,6 @@ stateful_workload_stop() {
   kubectl scale --replicas=0 -n nextcloud-fpm statefulset/nextcloud-dragonfly
   kubectl scale --replicas=0 -n gitea statefulset/gitea-dragonfly
   kubectl scale --replicas=0 -n quay statefulset/quay-dragonfly
-  # kubectl scale --replicas=0 -n netbox statefulset/netbox-dragonfly
 
   # Reference sub-functions for stackrox, logging/observability scaling and
   # Prometheus CR storage switching.  Each handles its own `|| true` guards
@@ -211,9 +210,6 @@ stateful_workload_stop() {
   # kubectl scale --replicas=0 -n awx deployment/awx-operator-controller-manager
   # kubectl scale --replicas=0 -n awx deployment/awx-task
   # kubectl scale --replicas=0 -n awx deployment/awx-web
-
-  # kubectl scale --replicas=0 -n netbox deployment/netbox
-  # kubectl scale --replicas=0 -n netbox deployment/netbox-worker
 
   kubectl delete jobs -A --all
   kubectl delete pipelineruns -A --all
