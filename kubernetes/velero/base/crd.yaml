@@ -14,6 +14,8 @@ spec:
     kind: BackupRepository
     listKind: BackupRepositoryList
     plural: backuprepositories
+    shortNames:
+      - repo
     singular: backuprepository
   scope: Namespaced
   versions:
@@ -74,9 +76,7 @@ spec:
                     - ""
                   type: string
                 resticIdentifier:
-                  description: |-
-                    ResticIdentifier is the full restic-compatible string for identifying
-                    this repository. This field is only used when RepositoryType is "restic".
+                  description: Deprecated
                   type: string
                 volumeNamespace:
                   description: |-
@@ -123,8 +123,8 @@ spec:
                         type: string
                       message:
                         description:
-                          Message is a message about the current status
-                          of the repo maintenance.
+                          Message is a message about the current status of
+                          the repo maintenance.
                         type: string
                       result:
                         description: Result is the result of the repo maintenance.
@@ -133,9 +133,7 @@ spec:
                           - Failed
                         type: string
                       startTimestamp:
-                        description:
-                          StartTimestamp is the start time of the repo
-                          maintenance.
+                        description: StartTimestamp is the start time of the repo maintenance.
                         format: date-time
                         nullable: true
                         type: string
@@ -164,10 +162,32 @@ spec:
     kind: Backup
     listKind: BackupList
     plural: backups
+    shortNames:
+      - bak
     singular: backup
   scope: Namespaced
   versions:
-    - name: v1
+    - additionalPrinterColumns:
+        - description: Backup status such as New/InProgress
+          jsonPath: .status.phase
+          name: Status
+          type: string
+        - description: Total number of errors logged during the backup
+          jsonPath: .status.errors
+          name: Errors
+          type: integer
+        - description: Total number of warnings logged during the backup
+          jsonPath: .status.warnings
+          name: Warnings
+          type: integer
+        - description: The time the backup was started
+          jsonPath: .status.startTimestamp
+          name: Started
+          type: date
+        - jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
+      name: v1
       schema:
         openAPIV3Schema:
           description: |-
@@ -194,6 +214,14 @@ spec:
             spec:
               description: BackupSpec defines the specification for a Velero backup.
               properties:
+                backupType:
+                  description:
+                    BackupType specifies how volume data is backed up, with
+                    possible values including Full and Incremental.
+                  enum:
+                    - Full
+                    - Incremental
+                  type: string
                 csiSnapshotTimeout:
                   description: |-
                     CSISnapshotTimeout specifies the time used to wait for CSI VolumeSnapshot status turns to
@@ -203,7 +231,7 @@ spec:
                 datamover:
                   description: |-
                     DataMover specifies the data mover to be used by the backup.
-                    If DataMover is "" or "velero", the built-in data mover will be used.
+                    If DataMover is "" or "velero", the default built-in data mover will be used.
                   type: string
                 defaultVolumesToFsBackup:
                   description: |-
@@ -279,8 +307,8 @@ spec:
                             type: array
                           excludedResources:
                             description:
-                              ExcludedResources specifies the resources
-                              to which this hook spec does not apply.
+                              ExcludedResources specifies the resources to
+                              which this hook spec does not apply.
                             items:
                               type: string
                             nullable: true
@@ -303,8 +331,8 @@ spec:
                             type: array
                           labelSelector:
                             description:
-                              LabelSelector, if specified, filters the
-                              resources to which this hook spec applies.
+                              LabelSelector, if specified, filters the resources
+                              to which this hook spec applies.
                             nullable: true
                             properties:
                               matchExpressions:
@@ -360,9 +388,7 @@ spec:
                               PostHooks is a list of BackupResourceHooks to execute after storing the item in the backup.
                               These are executed after all "additional items" from item actions are processed.
                             items:
-                              description:
-                                BackupResourceHook defines a hook for a
-                                resource.
+                              description: BackupResourceHook defines a hook for a resource.
                               properties:
                                 exec:
                                   description: Exec defines an exec hook.
@@ -383,8 +409,8 @@ spec:
                                     onError:
                                       description:
                                         OnError specifies how Velero should
-                                        behave if it encounters an error executing
-                                        this hook.
+                                        behave if it encounters an error executing this
+                                        hook.
                                       enum:
                                         - Continue
                                         - Fail
@@ -406,9 +432,7 @@ spec:
                               PreHooks is a list of BackupResourceHooks to execute prior to storing the item in the backup.
                               These are executed before any "additional items" from item actions are processed.
                             items:
-                              description:
-                                BackupResourceHook defines a hook for a
-                                resource.
+                              description: BackupResourceHook defines a hook for a resource.
                               properties:
                                 exec:
                                   description: Exec defines an exec hook.
@@ -429,8 +453,8 @@ spec:
                                     onError:
                                       description:
                                         OnError specifies how Velero should
-                                        behave if it encounters an error executing
-                                        this hook.
+                                        behave if it encounters an error executing this
+                                        hook.
                                       enum:
                                         - Continue
                                         - Fail
@@ -554,6 +578,11 @@ spec:
                   x-kubernetes-map-type: atomic
                 metadata:
                   properties:
+                    annotations:
+                      additionalProperties:
+                        type: string
+                      nullable: true
+                      type: object
                     labels:
                       additionalProperties:
                         type: string
@@ -574,8 +603,8 @@ spec:
                     properties:
                       matchExpressions:
                         description:
-                          matchExpressions is a list of label selector
-                          requirements. The requirements are ANDed.
+                          matchExpressions is a list of label selector requirements.
+                          The requirements are ANDed.
                         items:
                           description: |-
                             A label selector requirement is a selector that contains values, a key, and an operator that
@@ -583,8 +612,8 @@ spec:
                           properties:
                             key:
                               description:
-                                key is the label key that the selector
-                                applies to.
+                                key is the label key that the selector applies
+                                to.
                               type: string
                             operator:
                               description: |-
@@ -665,8 +694,8 @@ spec:
                   type: boolean
                 storageLocation:
                   description:
-                    StorageLocation is a string containing the name of
-                    a BackupStorageLocation where the backup should be stored.
+                    StorageLocation is a string containing the name of a
+                    BackupStorageLocation where the backup should be stored.
                   type: string
                 ttl:
                   description: |-
@@ -674,26 +703,29 @@ spec:
                     the Backup should be retained for.
                   type: string
                 uploaderConfig:
-                  description:
-                    UploaderConfig specifies the configuration for the
-                    uploader.
+                  description: UploaderConfig specifies the configuration for the uploader.
                   nullable: true
                   properties:
+                    parallelBlocksUpload:
+                      description:
+                        ParallelBlocksUpload is the number of blocks parallel
+                        uploads to perform when using Velero block uploader.
+                      type: integer
                     parallelFilesUpload:
                       description:
                         ParallelFilesUpload is the number of files parallel
-                        uploads to perform when using the uploader.
+                        uploads to perform when using the Velero fs uploader.
                       type: integer
                   type: object
                 volumeGroupSnapshotLabelKey:
                   description:
-                    VolumeGroupSnapshotLabelKey specifies the label key
-                    to group PVCs under a VGS.
+                    VolumeGroupSnapshotLabelKey specifies the label key to
+                    group PVCs under a VGS.
                   type: string
                 volumeSnapshotLocations:
                   description:
-                    VolumeSnapshotLocations is a list containing names
-                    of VolumeSnapshotLocations associated with this backup.
+                    VolumeSnapshotLocations is a list containing names of
+                    VolumeSnapshotLocations associated with this backup.
                   items:
                     type: string
                   type: array
@@ -758,8 +790,8 @@ spec:
                   type: string
                 hookStatus:
                   description:
-                    HookStatus contains information about the status of
-                    the hooks.
+                    HookStatus contains information about the status of the
+                    hooks.
                   nullable: true
                   properties:
                     hooksAttempted:
@@ -770,14 +802,16 @@ spec:
                       type: integer
                     hooksFailed:
                       description:
-                        HooksFailed is the total number of hooks which
-                        ended with an error
+                        HooksFailed is the total number of hooks which ended
+                        with an error
                       type: integer
                   type: object
                 phase:
                   description: Phase is the current state of the Backup.
                   enum:
                     - New
+                    - Queued
+                    - ReadyToStart
                     - FailedValidation
                     - InProgress
                     - WaitingForPluginOperations
@@ -809,6 +843,11 @@ spec:
                         filters that happen as items are processed.
                       type: integer
                   type: object
+                queuePosition:
+                  description: |-
+                    QueuePosition is the position of the backup in the queue.
+                    Only relevant when Phase is "Queued"
+                  type: integer
                 startTimestamp:
                   description: |-
                     StartTimestamp records the time a backup was started.
@@ -851,6 +890,7 @@ spec:
           type: object
       served: true
       storage: true
+      subresources: {}
 
 ---
 # Source: velero/crds/backupstoragelocations.yaml
@@ -875,16 +915,24 @@ spec:
   scope: Namespaced
   versions:
     - additionalPrinterColumns:
+        - description: Provider is the provider of the backup storage
+          jsonPath: .spec.provider
+          name: Provider
+          type: string
         - description: Backup Storage Location status such as Available/Unavailable
           jsonPath: .status.phase
           name: Phase
           type: string
         - description:
-            LastValidationTime is the last time the backup store location
-            was validated
+            LastValidationTime is the last time the backup store location was
+            validated
           jsonPath: .status.lastValidationTime
           name: Last Validated
           type: date
+        - description: AccessMode defines the permissions for the backup storage location
+          jsonPath: .spec.accessMode
+          name: Access Mode
+          type: string
         - jsonPath: .metadata.creationTimestamp
           name: Age
           type: date
@@ -918,8 +966,8 @@ spec:
               type: object
             spec:
               description:
-                BackupStorageLocationSpec defines the desired state of
-                a Velero BackupStorageLocation
+                BackupStorageLocationSpec defines the desired state of a
+                Velero BackupStorageLocation
               properties:
                 accessMode:
                   description:
@@ -947,8 +995,8 @@ spec:
                   properties:
                     key:
                       description:
-                        The key of the secret to select from.  Must be
-                        a valid secret key.
+                        The key of the secret to select from.  Must be a
+                        valid secret key.
                       type: string
                     name:
                       default: ""
@@ -980,11 +1028,40 @@ spec:
                       description: Bucket is the bucket to use for object storage.
                       type: string
                     caCert:
-                      description:
-                        CACert defines a CA bundle to use when verifying
-                        TLS connections to the provider.
+                      description: |-
+                        CACert defines a CA bundle to use when verifying TLS connections to the provider.
+                        Deprecated: Use CACertRef instead.
                       format: byte
                       type: string
+                    caCertRef:
+                      description: |-
+                        CACertRef is a reference to a Secret containing the CA certificate bundle to use
+                        when verifying TLS connections to the provider. The Secret must be in the same
+                        namespace as the BackupStorageLocation.
+                      properties:
+                        key:
+                          description:
+                            The key of the secret to select from.  Must be
+                            a valid secret key.
+                          type: string
+                        name:
+                          default: ""
+                          description: |-
+                            Name of the referent.
+                            This field is effectively required, but due to backwards compatibility is
+                            allowed to be empty. Instances of this type with an empty value here are
+                            almost certainly wrong.
+                            More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                          type: string
+                        optional:
+                          description:
+                            Specify whether the Secret or its key must be
+                            defined
+                          type: boolean
+                      required:
+                        - key
+                      type: object
+                      x-kubernetes-map-type: atomic
                     prefix:
                       description:
                         Prefix is the path inside a bucket to use for Velero
@@ -1008,8 +1085,8 @@ spec:
               type: object
             status:
               description:
-                BackupStorageLocationStatus defines the observed state
-                of BackupStorageLocation
+                BackupStorageLocationStatus defines the observed state of
+                BackupStorageLocation
               properties:
                 accessMode:
                   description: |-
@@ -1077,6 +1154,8 @@ spec:
     kind: DataDownload
     listKind: DataDownloadList
     plural: datadownloads
+    shortNames:
+      - dd
     singular: datadownload
   scope: Namespaced
   versions:
@@ -1085,6 +1164,16 @@ spec:
           jsonPath: .status.phase
           name: Status
           type: string
+        - description: Requested restore type such as Full/Incremental
+          jsonPath: .spec.restoreType
+          name: Requested Restore Type
+          priority: 10
+          type: string
+        - description: Whether the incremental restore has fallen back to full restore
+          jsonPath: .status.fallbackFull
+          name: Fallback Full
+          priority: 10
+          type: boolean
         - description: Time duration since this DataDownload was started
           jsonPath: .status.startTimestamp
           name: Started
@@ -1099,9 +1188,13 @@ spec:
           jsonPath: .status.progress.totalBytes
           name: Total Bytes
           type: integer
-        - description:
-            Name of the Backup Storage Location where the backup data is
-            stored
+        - description: Incremental bytes
+          format: int64
+          jsonPath: .status.incrementalBytes
+          name: Incremental Bytes
+          priority: 10
+          type: integer
+        - description: Name of the Backup Storage Location where the backup data is stored
           jsonPath: .spec.backupStorageLocation
           name: Storage Location
           type: string
@@ -1150,6 +1243,44 @@ spec:
                     Cancel indicates request to cancel the ongoing DataDownload. It can be set
                     when the DataDownload is in InProgress phase
                   type: boolean
+                csiSnapshot:
+                  description:
+                    CSISnapshot provides the information of the CSI snapshot
+                    used to do the incremental restore.
+                  nullable: true
+                  properties:
+                    cleanUp:
+                      description:
+                        CleanUp indicates request to clean up the volume
+                        snapshot after the backup/restore is completed.
+                      type: boolean
+                    driver:
+                      description: Driver is the driver used by the VolumeSnapshotContent
+                      type: string
+                    snapshotClass:
+                      description:
+                        SnapshotClass is the name of the snapshot class that
+                        the volume snapshot is created with
+                      type: string
+                    storageClass:
+                      description:
+                        StorageClass is the name of the storage class of
+                        the PVC that the volume snapshot is created from
+                      type: string
+                    volumeSnapshot:
+                      description:
+                        VolumeSnapshot is the name of the volume snapshot
+                        to be backed up
+                      type: string
+                    volumeSnapshotNamespace:
+                      description:
+                        VolumeSnapshotNamespace is the namespece of the volume
+                        snapshot to be backed up
+                      type: string
+                  required:
+                    - storageClass
+                    - volumeSnapshot
+                  type: object
                 dataMoverConfig:
                   additionalProperties:
                     type: string
@@ -1160,12 +1291,10 @@ spec:
                 datamover:
                   description: |-
                     DataMover specifies the data mover to be used by the backup.
-                    If DataMover is "" or "velero", the built-in data mover will be used.
+                    If DataMover is "" or "velero", the built-in fs data mover will be used.
                   type: string
                 nodeOS:
-                  description:
-                    NodeOS is OS of the node where the DataDownload is
-                    processed.
+                  description: NodeOS is OS of the node where the DataDownload is processed.
                   enum:
                     - auto
                     - linux
@@ -1176,11 +1305,18 @@ spec:
                     OperationTimeout specifies the time used to wait internal operations,
                     before returning error as timeout.
                   type: string
+                restoreType:
+                  description: RestoreType indicates the type of the restore.
+                  type: string
                 snapshotID:
                   description:
-                    SnapshotID is the ID of the Velero backup snapshot
-                    to be restored from.
+                    SnapshotID is the ID of the Velero backup snapshot to
+                    be restored from.
                   type: string
+                snapshotSize:
+                  description: SnapshotSize is the logical size in Bytes of the snapshot.
+                  format: int64
+                  type: integer
                 sourceNamespace:
                   description: |-
                     SourceNamespace is the original namespace where the volume is backed up from.
@@ -1191,13 +1327,16 @@ spec:
                     TargetVolume is the information of the target PVC and
                     PV.
                   properties:
+                    fsType:
+                      description: FSType is the file system type of the target volume.
+                      type: string
                     namespace:
                       description: Namespace is the target namespace
                       type: string
                     pv:
                       description:
-                        PV is the name of the target PV that is created
-                        by Velero restore
+                        PV is the name of the target PV that is created by
+                        Velero restore
                       type: string
                     pvc:
                       description:
@@ -1212,6 +1351,7 @@ spec:
               required:
                 - backupStorageLocation
                 - operationTimeout
+                - restoreType
                 - snapshotID
                 - sourceNamespace
                 - targetVolume
@@ -1229,6 +1369,14 @@ spec:
                   format: date-time
                   nullable: true
                   type: string
+                activities:
+                  description:
+                    Activities contains one or more messages about what have
+                    been done for this DataDownload.
+                  items:
+                    type: string
+                  nullable: true
+                  type: array
                 completionTimestamp:
                   description: |-
                     CompletionTimestamp records the time a restore was completed.
@@ -1237,13 +1385,24 @@ spec:
                   format: date-time
                   nullable: true
                   type: string
+                fallbackFull:
+                  description:
+                    FallbackFull indicates whether the incremental restore
+                    has fallen back to full restore
+                  type: boolean
+                incrementalBytes:
+                  description:
+                    IncrementalBytes holds the number of bytes restored incrementally
+                    since the last snapshot
+                  format: int64
+                  type: integer
                 message:
-                  description: Message is a message about the DataDownload's status.
+                  description:
+                    Message is a message describing the DataDownload when
+                    it reaches to a terminal status.
                   type: string
                 node:
-                  description:
-                    Node is name of the node where the DataDownload is
-                    processed.
+                  description: Node is name of the node where the DataDownload is processed.
                   type: string
                 phase:
                   description: Phase is the current state of the DataDownload.
@@ -1300,6 +1459,8 @@ spec:
     kind: DataUpload
     listKind: DataUploadList
     plural: datauploads
+    shortNames:
+      - du
     singular: dataupload
   scope: Namespaced
   versions:
@@ -1322,9 +1483,15 @@ spec:
           jsonPath: .status.progress.totalBytes
           name: Total Bytes
           type: integer
+        - description: Incremental bytes
+          format: int64
+          jsonPath: .status.incrementalBytes
+          name: Incremental Bytes
+          priority: 10
+          type: integer
         - description:
-            Name of the Backup Storage Location where this backup should
-            be stored
+            Name of the Backup Storage Location where this backup should be
+            stored
           jsonPath: .spec.backupStorageLocation
           name: Storage Location
           type: string
@@ -1340,8 +1507,8 @@ spec:
       schema:
         openAPIV3Schema:
           description:
-            DataUpload acts as the protocol between data mover plugins
-            and data mover controller for the datamover backup operation
+            DataUpload acts as the protocol between data mover plugins and
+            data mover controller for the datamover backup operation
           properties:
             apiVersion:
               description: |-
@@ -1379,13 +1546,18 @@ spec:
                     of the CSI snapshot.
                   nullable: true
                   properties:
+                    cleanUp:
+                      description:
+                        CleanUp indicates request to clean up the volume
+                        snapshot after the backup/restore is completed.
+                      type: boolean
                     driver:
                       description: Driver is the driver used by the VolumeSnapshotContent
                       type: string
                     snapshotClass:
                       description:
-                        SnapshotClass is the name of the snapshot class
-                        that the volume snapshot is created with
+                        SnapshotClass is the name of the snapshot class that
+                        the volume snapshot is created with
                       type: string
                     storageClass:
                       description:
@@ -1396,6 +1568,11 @@ spec:
                       description:
                         VolumeSnapshot is the name of the volume snapshot
                         to be backed up
+                      type: string
+                    volumeSnapshotNamespace:
+                      description:
+                        VolumeSnapshotNamespace is the namespece of the volume
+                        snapshot to be backed up
                       type: string
                   required:
                     - storageClass
@@ -1412,17 +1589,27 @@ spec:
                 datamover:
                   description: |-
                     DataMover specifies the data mover to be used by the backup.
-                    If DataMover is "" or "velero", the built-in data mover will be used.
+                    If DataMover is "" or "velero", the built-in fs data mover will be used.
                   type: string
                 operationTimeout:
                   description: |-
                     OperationTimeout specifies the time used to wait internal operations,
                     before returning error as timeout.
                   type: string
+                parentSnapshot:
+                  description: |-
+                    ParentSnapshot specifies the parent snapshot that current backup is based on.
+                    If its value is "" or "auto", the data mover finds the recent backup of the same volume as parent.
+                    If its value is "none", the data mover will do a full backup
+                    If its value is a specific snapshotID, the data mover finds the specific snapshot as parent.
+                  type: string
                 snapshotType:
                   description:
                     SnapshotType is the type of the snapshot to be backed
                     up.
+                  type: string
+                sourceFSType:
+                  description: SourceFSType is the file system type of the source volume.
                   type: string
                 sourceNamespace:
                   description: |-
@@ -1431,8 +1618,8 @@ spec:
                   type: string
                 sourcePVC:
                   description:
-                    SourcePVC is the name of the PVC which the snapshot
-                    is taken for.
+                    SourcePVC is the name of the PVC which the snapshot is
+                    taken for.
                   type: string
               required:
                 - backupStorageLocation
@@ -1456,6 +1643,14 @@ spec:
                   format: date-time
                   nullable: true
                   type: string
+                activities:
+                  description:
+                    Activities contains one or more messages about what have
+                    been done for this DataUpload.
+                  items:
+                    type: string
+                  nullable: true
+                  type: array
                 completionTimestamp:
                   description: |-
                     CompletionTimestamp records the time a backup was completed.
@@ -1473,8 +1668,24 @@ spec:
                     as a result of the DataUpload.
                   nullable: true
                   type: object
+                fallbackFull:
+                  description:
+                    FallbackFull indicates whether the incremental backup
+                    has fallen back to full backup
+                  type: boolean
+                incrementalBytes:
+                  description: |-
+                    IncrementalBytes holds the number of bytes new or changed since the last backup.
+                    A nil value means the uploader did not report a figure; a pointer to 0 means it
+                    reported zero, i.e. nothing changed and nothing was transferred. The two are
+                    distinct: erasing a measured zero makes a perfect incremental indistinguishable
+                    from a full transfer in every downstream report.
+                  format: int64
+                  type: integer
                 message:
-                  description: Message is a message about the DataUpload's status.
+                  description:
+                    Message is a message describing the DataUpload when it
+                    reaches to a terminal status.
                   type: string
                 node:
                   description: Node is name of the node where the DataUpload is processed.
@@ -1488,8 +1699,8 @@ spec:
                   type: string
                 path:
                   description:
-                    Path is the full path of the snapshot volume being
-                    backed up.
+                    Path is the full path of the snapshot volume being backed
+                    up.
                   type: string
                 phase:
                   description: Phase is the current state of the DataUpload.
@@ -1521,6 +1732,10 @@ spec:
                     SnapshotID is the identifier for the snapshot in the
                     backup repository.
                   type: string
+                sourceSize:
+                  description: SourceSize holds the total size of the source volume.
+                  format: int64
+                  type: integer
                 startTimestamp:
                   description: |-
                     StartTimestamp records the time a backup was started.
@@ -1553,6 +1768,8 @@ spec:
     kind: DeleteBackupRequest
     listKind: DeleteBackupRequestList
     plural: deletebackuprequests
+    shortNames:
+      - dbr
     singular: deletebackuprequest
   scope: Namespaced
   versions:
@@ -1589,8 +1806,8 @@ spec:
               type: object
             spec:
               description:
-                DeleteBackupRequestSpec is the specification for which
-                backups to delete.
+                DeleteBackupRequestSpec is the specification for which backups
+                to delete.
               properties:
                 backupName:
                   type: string
@@ -1638,10 +1855,28 @@ spec:
     kind: DownloadRequest
     listKind: DownloadRequestList
     plural: downloadrequests
+    shortNames:
+      - dreq
     singular: downloadrequest
   scope: Namespaced
   versions:
-    - name: v1
+    - additionalPrinterColumns:
+        - description: The type of file to download
+          jsonPath: .spec.target.kind
+          name: Target Kind
+          type: string
+        - description: The name of the resource the file is associated with
+          jsonPath: .spec.target.name
+          name: Target Name
+          type: string
+        - description: The status of the download request
+          jsonPath: .status.phase
+          name: Status
+          type: string
+        - jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
+      name: v1
       schema:
         openAPIV3Schema:
           description: |-
@@ -1666,9 +1901,7 @@ spec:
             metadata:
               type: object
             spec:
-              description:
-                DownloadRequestSpec is the specification for a download
-                request.
+              description: DownloadRequestSpec is the specification for a download request.
               properties:
                 target:
                   description: Target is what to download (e.g. logs for a backup).
@@ -1707,27 +1940,39 @@ spec:
               description: DownloadRequestStatus is the current status of a DownloadRequest.
               properties:
                 downloadURL:
-                  description:
-                    DownloadURL contains the pre-signed URL for the target
-                    file.
+                  description: |-
+                    DownloadURL contains the pre-signed URL for the target file. It is signed for a fixed
+                    lifetime and expires at Expiration, so it should be used promptly and not cached.
                   type: string
                 expiration:
                   description:
-                    Expiration is when this DownloadRequest expires and
-                    can be deleted by the system.
+                    Expiration is when this DownloadRequest expires and can
+                    be deleted by the system.
                   format: date-time
                   nullable: true
                   type: string
+                message:
+                  description:
+                    Message explains a Failed phase. It is empty in every
+                    other phase.
+                  type: string
                 phase:
-                  description: Phase is the current state of the DownloadRequest.
+                  description: |-
+                    Phase is the current state of the DownloadRequest. Processed means a URL has been
+                    signed into DownloadURL. It does not mean the target object exists in object storage,
+                    so a request whose target never produced a file still reaches Processed and the URL
+                    returns 404. Callers should check that the backup or restore is in a phase that
+                    produces the target before relying on the download.
                   enum:
                     - New
                     - Processed
+                    - Failed
                   type: string
               type: object
           type: object
       served: true
       storage: true
+      subresources: {}
 
 ---
 # Source: velero/crds/podvolumebackups.yaml
@@ -1746,6 +1991,8 @@ spec:
     kind: PodVolumeBackup
     listKind: PodVolumeBackupList
     plural: podvolumebackups
+    shortNames:
+      - pvb
     singular: podvolumebackup
   scope: Namespaced
   versions:
@@ -1768,9 +2015,15 @@ spec:
           jsonPath: .status.progress.totalBytes
           name: Total Bytes
           type: integer
+        - description: Incremental bytes
+          format: int64
+          jsonPath: .status.incrementalBytes
+          name: Incremental Bytes
+          priority: 10
+          type: integer
         - description:
-            Name of the Backup Storage Location where this backup should
-            be stored
+            Name of the Backup Storage Location where this backup should be
+            stored
           jsonPath: .spec.backupStorageLocation
           name: Storage Location
           type: string
@@ -1779,7 +2032,7 @@ spec:
           name: Age
           type: date
         - description: Name of the node where the PodVolumeBackup is processed
-          jsonPath: .status.node
+          jsonPath: .spec.node
           name: Node
           type: string
         - description: The type of the uploader to handle data transfer
@@ -1825,10 +2078,17 @@ spec:
                     Node is the name of the node that the Pod is running
                     on.
                   type: string
+                parentSnapshot:
+                  description: |-
+                    ParentSnapshot specifies the parent snapshot that current backup is based on.
+                    If its value is "" or "auto", the data mover finds the recent backup of the same volume as parent.
+                    If its value is "none", the data mover will do a full backup
+                    If its value is a specific snapshotID, the data mover finds the specific snapshot as parent.
+                  type: string
                 pod:
                   description:
-                    Pod is a reference to the pod containing the volume
-                    to be backed up.
+                    Pod is a reference to the pod containing the volume to
+                    be backed up.
                   properties:
                     apiVersion:
                       description: API version of the referent.
@@ -1890,8 +2150,8 @@ spec:
                   type: object
                 uploaderType:
                   description:
-                    UploaderType is the type of the uploader to handle
-                    the data transfer.
+                    UploaderType is the type of the uploader to handle the
+                    data transfer.
                   enum:
                     - kopia
                     - restic
@@ -1919,6 +2179,14 @@ spec:
                   format: date-time
                   nullable: true
                   type: string
+                activities:
+                  description:
+                    Activities contains one or more messages about what have
+                    been done for this pod volume backup.
+                  items:
+                    type: string
+                  nullable: true
+                  type: array
                 completionTimestamp:
                   description: |-
                     CompletionTimestamp records the time a backup was completed.
@@ -1928,10 +2196,24 @@ spec:
                   format: date-time
                   nullable: true
                   type: string
+                fallbackFull:
+                  description:
+                    FallbackFull indicates whether the incremental backup
+                    has fallen back to full backup
+                  type: boolean
+                incrementalBytes:
+                  description: |-
+                    IncrementalBytes holds the number of bytes new or changed since the last backup.
+                    A nil value means the uploader did not report a figure; a pointer to 0 means it
+                    reported zero, i.e. nothing changed and nothing was transferred. The two are
+                    distinct: erasing a measured zero makes a perfect incremental indistinguishable
+                    from a full transfer in every downstream report.
+                  format: int64
+                  type: integer
                 message:
                   description:
-                    Message is a message about the pod volume backup's
-                    status.
+                    Message is a message describing the pod volume backup
+                    when it reaches to a terminal status.
                   type: string
                 path:
                   description:
@@ -1968,6 +2250,10 @@ spec:
                     SnapshotID is the identifier for the snapshot of the
                     pod volume.
                   type: string
+                sourceSize:
+                  description: SourceSize holds the total size of the source volume.
+                  format: int64
+                  type: integer
                 startTimestamp:
                   description: |-
                     StartTimestamp records the time a backup was started.
@@ -2000,6 +2286,8 @@ spec:
     kind: PodVolumeRestore
     listKind: PodVolumeRestoreList
     plural: podvolumerestores
+    shortNames:
+      - pvr
     singular: podvolumerestore
   scope: Namespaced
   versions:
@@ -2007,6 +2295,11 @@ spec:
         - description: PodVolumeRestore status such as New/InProgress
           jsonPath: .status.phase
           name: Status
+          type: string
+        - description: Restore type such as Full/Incremental
+          jsonPath: .spec.restoreType
+          name: Restore Type
+          priority: 10
           type: string
         - description: Time duration since this PodVolumeRestore was started
           jsonPath: .status.startTimestamp
@@ -2022,9 +2315,13 @@ spec:
           jsonPath: .status.progress.totalBytes
           name: Total Bytes
           type: integer
-        - description:
-            Name of the Backup Storage Location where the backup data is
-            stored
+        - description: Incremental bytes
+          format: int64
+          jsonPath: .status.incrementalBytes
+          name: Incremental Bytes
+          priority: 10
+          type: integer
+        - description: Name of the Backup Storage Location where the backup data is stored
           jsonPath: .spec.backupStorageLocation
           name: Storage Location
           type: string
@@ -2076,8 +2373,8 @@ spec:
                   type: boolean
                 pod:
                   description:
-                    Pod is a reference to the pod containing the volume
-                    to be restored.
+                    Pod is a reference to the pod containing the volume to
+                    be restored.
                   properties:
                     apiVersion:
                       description: API version of the referent.
@@ -2122,9 +2419,16 @@ spec:
                 repoIdentifier:
                   description: RepoIdentifier is the backup repository identifier.
                   type: string
+                restoreType:
+                  description: RestoreType indicates the type of the restore.
+                  type: string
                 snapshotID:
                   description: SnapshotID is the ID of the volume snapshot to be restored.
                   type: string
+                snapshotSize:
+                  description: SnapshotSize is the logical size in Bytes of the snapshot.
+                  format: int64
+                  type: integer
                 sourceNamespace:
                   description:
                     SourceNamespace is the original namespace for namaspace
@@ -2140,8 +2444,8 @@ spec:
                   type: object
                 uploaderType:
                   description:
-                    UploaderType is the type of the uploader to handle
-                    the data transfer.
+                    UploaderType is the type of the uploader to handle the
+                    data transfer.
                   enum:
                     - kopia
                     - restic
@@ -2149,13 +2453,14 @@ spec:
                   type: string
                 volume:
                   description:
-                    Volume is the name of the volume within the Pod to
-                    be restored.
+                    Volume is the name of the volume within the Pod to be
+                    restored.
                   type: string
               required:
                 - backupStorageLocation
                 - pod
                 - repoIdentifier
+                - restoreType
                 - snapshotID
                 - sourceNamespace
                 - volume
@@ -2170,6 +2475,14 @@ spec:
                   format: date-time
                   nullable: true
                   type: string
+                activities:
+                  description:
+                    Activities contains one or more messages about what have
+                    been done for this pod volume restore.
+                  items:
+                    type: string
+                  nullable: true
+                  type: array
                 completionTimestamp:
                   description: |-
                     CompletionTimestamp records the time a restore was completed.
@@ -2178,10 +2491,19 @@ spec:
                   format: date-time
                   nullable: true
                   type: string
+                fallbackFull:
+                  description:
+                    FallbackFull indicates whether the incremental restore
+                    has fallen back to full restore
+                  type: boolean
+                incrementalBytes:
+                  description: IncrementalBytes holds the number of bytes restored incrementally
+                  format: int64
+                  type: integer
                 message:
                   description:
-                    Message is a message about the pod volume restore's
-                    status.
+                    Message is a message describing the pod volume restore
+                    when it reaches to a terminal status.
                   type: string
                 node:
                   description:
@@ -2243,10 +2565,32 @@ spec:
     kind: Restore
     listKind: RestoreList
     plural: restores
+    shortNames:
+      - rst
     singular: restore
   scope: Namespaced
   versions:
-    - name: v1
+    - additionalPrinterColumns:
+        - description: The name of the backup this restore is from
+          jsonPath: .spec.backupName
+          name: Backup
+          type: string
+        - description: Restore status such as New/InProgress
+          jsonPath: .status.phase
+          name: Status
+          type: string
+        - description: Total number of errors logged during the restore
+          jsonPath: .status.errors
+          name: Errors
+          type: integer
+        - description: Total number of warnings logged during the restore
+          jsonPath: .status.warnings
+          name: Warnings
+          type: integer
+        - jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
+      name: v1
       schema:
         openAPIV3Schema:
           description: |-
@@ -2273,10 +2617,22 @@ spec:
             spec:
               description: RestoreSpec defines the specification for a Velero restore.
               properties:
+                allowExistingVolumeMismatch:
+                  description: |-
+                    AllowExistingVolumeMismatch specifies whether to bypass the in-place restore pre-flight check
+                    that verifies the existing PVC is bound to the original volume handle from the backup.
+                    When true, in-place restore is permitted even if the existing volume handle does not match.
+                  nullable: true
+                  type: boolean
                 backupName:
                   description: |-
                     BackupName is the unique name of the Velero backup to restore
                     from.
+                  type: string
+                csiSnapshotTimeout:
+                  description: |-
+                    CSISnapshotTimeout specifies the time used to wait for CSI VolumeSnapshot ready to use during creation, before returning error as timeout.
+                    The default value is 30 minute.
                   type: string
                 excludedNamespaces:
                   description: |-
@@ -2300,6 +2656,12 @@ spec:
                     for the Kubernetes resource to be restored
                   nullable: true
                   type: string
+                existingVolumeDataPolicy:
+                  description:
+                    ExistingVolumeDataPolicy specifies the restore behavior
+                    for the volume data to be restored
+                  nullable: true
+                  type: string
                 hooks:
                   description:
                     Hooks represent custom behaviors that should be executed
@@ -2321,8 +2683,8 @@ spec:
                             type: array
                           excludedResources:
                             description:
-                              ExcludedResources specifies the resources
-                              to which this hook spec does not apply.
+                              ExcludedResources specifies the resources to
+                              which this hook spec does not apply.
                             items:
                               type: string
                             nullable: true
@@ -2345,8 +2707,8 @@ spec:
                             type: array
                           labelSelector:
                             description:
-                              LabelSelector, if specified, filters the
-                              resources to which this hook spec applies.
+                              LabelSelector, if specified, filters the resources
+                              to which this hook spec applies.
                             nullable: true
                             properties:
                               matchExpressions:
@@ -2412,8 +2774,8 @@ spec:
                                     command:
                                       description:
                                         Command is the command and arguments
-                                        to execute from within a container after a
-                                        pod has been restored.
+                                        to execute from within a container after a pod
+                                        has been restored.
                                       items:
                                         type: string
                                       minItems: 1
@@ -2431,8 +2793,8 @@ spec:
                                     onError:
                                       description:
                                         OnError specifies how Velero should
-                                        behave if it encounters an error executing
-                                        this hook.
+                                        behave if it encounters an error executing this
+                                        hook.
                                       enum:
                                         - Continue
                                         - Fail
@@ -2457,9 +2819,8 @@ spec:
                                   properties:
                                     initContainers:
                                       description:
-                                        InitContainers is list of init
-                                        containers to be added to a pod during its
-                                        restore.
+                                        InitContainers is list of init containers
+                                        to be added to a pod during its restore.
                                       items:
                                         type: object
                                         x-kubernetes-preserve-unknown-fields: true
@@ -2583,8 +2944,8 @@ spec:
                     properties:
                       matchExpressions:
                         description:
-                          matchExpressions is a list of label selector
-                          requirements. The requirements are ANDed.
+                          matchExpressions is a list of label selector requirements.
+                          The requirements are ANDed.
                         items:
                           description: |-
                             A label selector requirement is a selector that contains values, a key, and an operator that
@@ -2592,8 +2953,8 @@ spec:
                           properties:
                             key:
                               description:
-                                key is the label key that the selector
-                                applies to.
+                                key is the label key that the selector applies
+                                to.
                               type: string
                             operator:
                               description: |-
@@ -2630,14 +2991,41 @@ spec:
                   type: array
                 preserveNodePorts:
                   description:
-                    PreserveNodePorts specifies whether to restore old
-                    nodePorts from backup.
+                    PreserveNodePorts specifies whether to restore old nodePorts
+                    from backup.
                   nullable: true
                   type: boolean
                 resourceModifier:
                   description:
                     ResourceModifier specifies the reference to JSON resource
                     patches that should be applied to resources before restoration.
+                  nullable: true
+                  properties:
+                    apiGroup:
+                      description: |-
+                        APIGroup is the group for the resource being referenced.
+                        If APIGroup is not specified, the specified Kind must be in the core API group.
+                        For any other third-party types, APIGroup is required.
+                      type: string
+                    kind:
+                      description: Kind is the type of resource being referenced
+                      type: string
+                    name:
+                      description: Name is the name of resource being referenced
+                      type: string
+                  required:
+                    - kind
+                    - name
+                  type: object
+                  x-kubernetes-map-type: atomic
+                resourcePolicy:
+                  description: |-
+                    ResourcePolicy specifies the reference to a ConfigMap containing resource
+                    filter policies for this restore. The ConfigMap can contain a
+                    namespacedFilterPolicies section that specifies per-namespace resource type
+                    filters, label selectors, and resource name patterns, and a
+                    clusterScopedFilterPolicy section for per-kind filtering of cluster-scoped
+                    resources. The ConfigMap format is the same as for BackupSpec.ResourcePolicy.
                   nullable: true
                   properties:
                     apiGroup:
@@ -2692,21 +3080,33 @@ spec:
                     from. If specified, and BackupName is empty, Velero will restore
                     from the most recent successful backup created from this schedule.
                   type: string
+                skipDefaultResourceModifier:
+                  description: |-
+                    SkipDefaultResourceModifier controls whether the server-configured default
+                    resource modifier is applied to this restore.
+                    When true, the default modifier is skipped even if configured on the server.
+                    Has no effect when a per-restore ResourceModifier is specified.
+                  nullable: true
+                  type: boolean
                 uploaderConfig:
-                  description:
-                    UploaderConfig specifies the configuration for the
-                    restore.
+                  description: UploaderConfig specifies the configuration for the restore.
                   nullable: true
                   properties:
+                    deleteExtraFiles:
+                      description: |-
+                        DeleteExtraFiles specifies whether to delete the extra files in the target volume that do not exist in the backup.
+                        This setting is only applicable to File System restores (PodVolumeBackup or CSI File System Data Move) and has no effect on Block Data Move restores.
+                      nullable: true
+                      type: boolean
                     parallelFilesDownload:
                       description:
-                        ParallelFilesDownload is the concurrency number
-                        setting for restore.
+                        ParallelFilesDownload is the concurrency number setting
+                        for restore.
                       type: integer
                     writeSparseFiles:
                       description:
-                        WriteSparseFiles is a flag to indicate whether
-                        write files sparsely or not.
+                        WriteSparseFiles is a flag to indicate whether write
+                        files sparsely or not.
                       nullable: true
                       type: boolean
                   type: object
@@ -2734,8 +3134,8 @@ spec:
                   type: string
                 hookStatus:
                   description:
-                    HookStatus contains information about the status of
-                    the hooks.
+                    HookStatus contains information about the status of the
+                    hooks.
                   nullable: true
                   properties:
                     hooksAttempted:
@@ -2746,8 +3146,8 @@ spec:
                       type: integer
                     hooksFailed:
                       description:
-                        HooksFailed is the total number of hooks which
-                        ended with an error
+                        HooksFailed is the total number of hooks which ended
+                        with an error
                       type: integer
                   type: object
                 phase:
@@ -2773,8 +3173,8 @@ spec:
                   properties:
                     itemsRestored:
                       description:
-                        ItemsRestored is the number of items that have
-                        actually been restored so far
+                        ItemsRestored is the number of items that have actually
+                        been restored so far
                       type: integer
                     totalItems:
                       description: |-
@@ -2822,6 +3222,7 @@ spec:
           type: object
       served: true
       storage: true
+      subresources: {}
 
 ---
 # Source: velero/crds/schedules.yaml
@@ -2840,6 +3241,8 @@ spec:
     kind: Schedule
     listKind: ScheduleList
     plural: schedules
+    shortNames:
+      - sched
     singular: schedule
   scope: Namespaced
   versions:
@@ -2890,9 +3293,7 @@ spec:
               description: ScheduleSpec defines the specification for a Velero schedule
               properties:
                 paused:
-                  description:
-                    Paused specifies whether the schedule is paused or
-                    not
+                  description: Paused specifies whether the schedule is paused or not
                   type: boolean
                 schedule:
                   description: |-
@@ -2911,6 +3312,14 @@ spec:
                     Template is the definition of the Backup to be run
                     on the provided schedule
                   properties:
+                    backupType:
+                      description:
+                        BackupType specifies how volume data is backed up,
+                        with possible values including Full and Incremental.
+                      enum:
+                        - Full
+                        - Incremental
+                      type: string
                     csiSnapshotTimeout:
                       description: |-
                         CSISnapshotTimeout specifies the time used to wait for CSI VolumeSnapshot status turns to
@@ -2920,7 +3329,7 @@ spec:
                     datamover:
                       description: |-
                         DataMover specifies the data mover to be used by the backup.
-                        If DataMover is "" or "velero", the built-in data mover will be used.
+                        If DataMover is "" or "velero", the default built-in data mover will be used.
                       type: string
                     defaultVolumesToFsBackup:
                       description: |-
@@ -2974,13 +3383,13 @@ spec:
                       type: array
                     hooks:
                       description:
-                        Hooks represent custom behaviors that should be
-                        executed at different phases of the backup.
+                        Hooks represent custom behaviors that should be executed
+                        at different phases of the backup.
                       properties:
                         resources:
                           description:
-                            Resources are hooks that should be executed
-                            when backing up individual instances of a resource.
+                            Resources are hooks that should be executed when
+                            backing up individual instances of a resource.
                           items:
                             description: |-
                               BackupResourceHookSpec defines one or more BackupResourceHooks that should be executed based on
@@ -3020,15 +3429,14 @@ spec:
                                 type: array
                               labelSelector:
                                 description:
-                                  LabelSelector, if specified, filters
-                                  the resources to which this hook spec applies.
+                                  LabelSelector, if specified, filters the
+                                  resources to which this hook spec applies.
                                 nullable: true
                                 properties:
                                   matchExpressions:
                                     description:
                                       matchExpressions is a list of label
-                                      selector requirements. The requirements are
-                                      ANDed.
+                                      selector requirements. The requirements are ANDed.
                                     items:
                                       description: |-
                                         A label selector requirement is a selector that contains values, a key, and an operator that
@@ -3087,8 +3495,8 @@ spec:
                                       properties:
                                         command:
                                           description:
-                                            Command is the command and
-                                            arguments to execute.
+                                            Command is the command and arguments
+                                            to execute.
                                           items:
                                             type: string
                                           minItems: 1
@@ -3133,8 +3541,8 @@ spec:
                                       properties:
                                         command:
                                           description:
-                                            Command is the command and
-                                            arguments to execute.
+                                            Command is the command and arguments
+                                            to execute.
                                           items:
                                             type: string
                                           minItems: 1
@@ -3272,6 +3680,11 @@ spec:
                       x-kubernetes-map-type: atomic
                     metadata:
                       properties:
+                        annotations:
+                          additionalProperties:
+                            type: string
+                          nullable: true
+                          type: object
                         labels:
                           additionalProperties:
                             type: string
@@ -3383,8 +3796,8 @@ spec:
                       type: boolean
                     storageLocation:
                       description:
-                        StorageLocation is a string containing the name
-                        of a BackupStorageLocation where the backup should be stored.
+                        StorageLocation is a string containing the name of
+                        a BackupStorageLocation where the backup should be stored.
                       type: string
                     ttl:
                       description: |-
@@ -3393,20 +3806,25 @@ spec:
                       type: string
                     uploaderConfig:
                       description:
-                        UploaderConfig specifies the configuration for
-                        the uploader.
+                        UploaderConfig specifies the configuration for the
+                        uploader.
                       nullable: true
                       properties:
+                        parallelBlocksUpload:
+                          description:
+                            ParallelBlocksUpload is the number of blocks parallel
+                            uploads to perform when using Velero block uploader.
+                          type: integer
                         parallelFilesUpload:
                           description:
-                            ParallelFilesUpload is the number of files
-                            parallel uploads to perform when using the uploader.
+                            ParallelFilesUpload is the number of files parallel
+                            uploads to perform when using the Velero fs uploader.
                           type: integer
                       type: object
                     volumeGroupSnapshotLabelKey:
                       description:
-                        VolumeGroupSnapshotLabelKey specifies the label
-                        key to group PVCs under a VGS.
+                        VolumeGroupSnapshotLabelKey specifies the label key
+                        to group PVCs under a VGS.
                       type: string
                     volumeSnapshotLocations:
                       description:
@@ -3483,7 +3901,23 @@ spec:
     singular: serverstatusrequest
   scope: Namespaced
   versions:
-    - name: v1
+    - additionalPrinterColumns:
+        - description: The status of the server status request
+          jsonPath: .status.phase
+          name: Status
+          type: string
+        - description: The Velero server version
+          jsonPath: .status.serverVersion
+          name: Server Version
+          type: string
+        - description: The time the request was processed by the controller
+          jsonPath: .status.processedTimestamp
+          name: Processed
+          type: date
+        - jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
+      name: v1
       schema:
         openAPIV3Schema:
           description: |-
@@ -3521,8 +3955,8 @@ spec:
                   type: string
                 plugins:
                   description:
-                    Plugins list information about the plugins running
-                    on the Velero server
+                    Plugins list information about the plugins running on
+                    the Velero server
                   items:
                     description: PluginInfo contains attributes of a Velero plugin
                     properties:
@@ -3550,6 +3984,7 @@ spec:
           type: object
       served: true
       storage: true
+      subresources: {}
 
 ---
 # Source: velero/crds/volumesnapshotlocations.yaml
@@ -3573,7 +4008,19 @@ spec:
     singular: volumesnapshotlocation
   scope: Namespaced
   versions:
-    - name: v1
+    - additionalPrinterColumns:
+        - description: Provider is the provider of the volume storage
+          jsonPath: .spec.provider
+          name: Provider
+          type: string
+        - description: Volume Snapshot Location status such as Available/Unavailable
+          jsonPath: .status.phase
+          name: Phase
+          type: string
+        - jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
+      name: v1
       schema:
         openAPIV3Schema:
           description:
@@ -3614,8 +4061,8 @@ spec:
                   properties:
                     key:
                       description:
-                        The key of the secret to select from.  Must be
-                        a valid secret key.
+                        The key of the secret to select from.  Must be a
+                        valid secret key.
                       type: string
                     name:
                       default: ""
@@ -3646,8 +4093,8 @@ spec:
               properties:
                 phase:
                   description:
-                    VolumeSnapshotLocationPhase is the lifecycle phase
-                    of a Velero VolumeSnapshotLocation.
+                    VolumeSnapshotLocationPhase is the lifecycle phase of
+                    a Velero VolumeSnapshotLocation.
                   enum:
                     - Available
                     - Unavailable
@@ -3656,3 +4103,4 @@ spec:
           type: object
       served: true
       storage: true
+      subresources: {}
