@@ -19,7 +19,7 @@ mirrors the HomeLab skill at [SKILL.md](SKILL.md). Read both before acting.
 
 | Path                                                               | Purpose                                                              |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| [ansible/](ansible/)                                               | Playbooks for servers, MicroShift, desktops, and VS Code hosts       |
+| [ansible/](ansible/)                                               | Playbooks for servers, MicroShift, and VS Code hosts                 |
 | [containers/](containers/)                                         | Custom container images (`toolbox`, `gpu-toolbox`)                   |
 | [kubernetes/](kubernetes/)                                         | All cluster apps; GitOps source for ArgoCD                           |
 | [kubernetes/argocd/applications/](kubernetes/argocd/applications/) | ArgoCD `Application` registrations (one YAML per app)                |
@@ -124,8 +124,8 @@ load the `openshift-patterns` CRR reference when touching them.
 - Inventory: [ansible/inventory](ansible/inventory). Config:
   [ansible/server.cfg](ansible/server.cfg). Galaxy deps:
   [ansible/requirements.yml](ansible/requirements.yml).
-- Entry points: `servers.yaml`, `microshift.yaml`, `desktop.yaml`,
-  `laptop.yaml`, `vscode-server.yaml`.
+- Entry points: `servers.yaml`, `microshift.yaml`, `laptop.yaml`,
+  `vscode-server.yaml`.
 - Standard invocation:
   `ansible-playbook -i ansible/inventory --ask-become-pass --ask-pass ansible/<playbook>.yaml`
   (or `./main.bash ansible` for the default servers run).
