@@ -144,7 +144,6 @@ stateful_workload_stop() {
   kubectl scale --replicas=0 -n grafana deployment/grafana
   kubectl scale --replicas=0 -n heimdall statefulset/heimdall
   kubectl scale --replicas=0 -n homeassistant statefulset/homeassistant
-  # kubectl scale --replicas=0 -n loki statefulset/loki
   kubectl scale --replicas=0 -n nextcloud-fpm deployment/nextcloud
   kubectl scale --replicas=0 -n nextcloud-fpm deployment/nginx
   kubectl scale --replicas=0 -n immich deployment/immich-machine-learning
@@ -206,10 +205,6 @@ stateful_workload_stop() {
   logging_stop
   prometheus_stop
   llm_stop
-
-  # kubectl scale --replicas=0 -n awx deployment/awx-operator-controller-manager
-  # kubectl scale --replicas=0 -n awx deployment/awx-task
-  # kubectl scale --replicas=0 -n awx deployment/awx-web
 
   kubectl delete jobs -A --all
   kubectl delete pipelineruns -A --all
@@ -870,20 +865,12 @@ install_addons() {
 
   echo -e "\n${BLUE}Prometheus:${NC}"
   kubectl apply -f /tmp/kubernetes/prometheus/prometheus-namespace.yaml
-  sed -i "s/<URL>/${URL}/g" /tmp/kubernetes/prometheus/prometheus-traefik.yaml
   kubectl apply -f /tmp/kubernetes/prometheus
 
   echo -e "\n${BLUE}Grafana:${NC}"
   kubectl apply -f /tmp/kubernetes/grafana/grafana-namespace.yaml
-  sed -i "s/<URL>/${URL}/g" /tmp/kubernetes/grafana/grafana-traefik.yaml
   kubectl apply -f /tmp/kubernetes/grafana
   kubectl patch deployment -n grafana grafana --type=json -p='[{"op": "remove", "path": "/spec/template/spec/containers/0/env"}]'
-
-  echo -e "\n${BLUE}Grafana Loki:${NC}"
-  kubectl apply -f /tmp/kubernetes/grafana-loki
-
-  echo -e "\n${BLUE}Grafana Promtail:${NC}"
-  kubectl apply -f /tmp/kubernetes/grafana-promtail
 
   echo -e "\n\n${BLUE}Addons Installed!${NC}"
 }
@@ -893,7 +880,6 @@ install_addons_optional() {
 
   echo -e "\n${BLUE}Heimdall:${NC}"
   kubectl apply -f /tmp/kubernetes/heimdall/heimdall-namespace.yaml
-  sed -i "s/<URL>/${URL}/g" /tmp/kubernetes/heimdall/heimdall-traefik.yaml
   sed -i "s/replicas: 1/replicas: 0/g" /tmp/kubernetes/heimdall/heimdall-statefulSet.yaml
   kubectl apply -f /tmp/kubernetes/heimdall
   kubectl patch statefulset -n heimdall heimdall --type=json -p='[{"op": "remove", "path": "/spec/template/spec/affinity"}]'
