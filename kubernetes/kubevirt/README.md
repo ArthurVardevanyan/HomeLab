@@ -15,7 +15,6 @@ kubectl kustomize kubernetes/kubevirt/overlays/okd | argocd-vault-plugin generat
   - [Live Migration Network](#live-migration-network)
     - [Whereabouts Reconciler](#whereabouts-reconciler)
     - [IP Exhaustion Runbook](#ip-exhaustion-runbook)
-    - [Issue Ownership](#issue-ownership)
   - [VM Example](#vm-example)
 
 ## CPU Models
@@ -66,61 +65,40 @@ migration between any hosts in the cluster.
 
 The `live-migrate` NetworkAttachmentDefinition (NAD) in
 [overlays/okd/nad.yaml](overlays/okd/nad.yaml) uses macvlan on `bond4` and
-Whereabouts IPAM. Its shared allocation range is `10.101.14.128` through
-`10.101.14.254` (127 addresses) on VLAN 14.
-
-The 2026-12-29 stale-lease incident and its follow-up work are tracked in
-[HomeLab issue #1066](https://github.com/ArthurVardevanyan/HomeLab/issues/1066).
+Whereabouts IPAM. Its allocation range is `10.101.14.128` through
+`10.101.14.254` on VLAN 14.
 
 ### Whereabouts Reconciler
 
-The Whereabouts reconciler removes allocations whose pods no longer exist. The
-Cluster Network Operator (CNO) does **not** deploy it automatically for a NAD
-created directly from YAML, including this ArgoCD-managed `live-migrate` NAD.
-Without the reconciler, repeated `virt-handler` recreation eventually exhausts
-the pool with stale leases.
+The Whereabouts reconciler removes leases whose pods no longer exist. The
+Cluster Network Operator (CNO) does **not** deploy it automatically for NADs
+created directly from YAML, including this ArgoCD-managed NAD. Without it,
+stale leases can exhaust the pool.
 
-The documented `whereabouts-shim` additional network in
+The `whereabouts-shim` additional network in
 [okd/ovn.yaml](../../okd/ovn.yaml) makes CNO deploy and maintain the
-reconciler. This shim is only a deployment trigger; do not attach workloads to
-it. The KubeVirt ArgoCD application does not manage the cluster-scoped CNO
-`Network` resource, so the shim must also remain present in the live cluster
-configuration.
+reconciler. The shim is only a deployment trigger; do not attach workloads to
+it.
 
 To enable or restore the reconciler:
 
 1. Preserve the `whereabouts-shim` block in
    [okd/ovn.yaml](../../okd/ovn.yaml) for future cluster installations.
-2. Merge the same `additionalNetworks` entry into the live CNO resource with
-   `kubectl edit network.operator.openshift.io cluster`. Do not apply the whole
-   bootstrap `okd/ovn.yaml` file to an existing cluster.
-
-   ```yaml
-   spec:
-     additionalNetworks:
-       - name: whereabouts-shim
-         namespace: default
-         type: Raw
-         rawCNIConfig: |-
-           {
-             "name": "whereabouts-shim",
-             "cniVersion": "0.3.1",
-             "type": "bridge",
-             "ipam": {
-               "type": "whereabouts"
-             }
-           }
-   ```
-
-3. Wait for CNO to roll out the reconciler, then verify the shim and DaemonSet:
+2. On an existing cluster, merge that file's `spec.additionalNetworks` entry
+   into the live CNO resource. Do not apply the whole bootstrap file:
 
    ```bash
    export KUBECONFIG=$HOME/.kube/okd
+   kubectl edit network.operator.openshift.io cluster
+   ```
+
+3. Verify the rollout:
+
+   ```bash
    kubectl rollout status daemonset/whereabouts-reconciler \
      -n openshift-multus --timeout=180s
    kubectl get network.operator.openshift.io cluster \
      -o jsonpath='{.spec.additionalNetworks}'
-   kubectl get daemonset whereabouts-reconciler -n openshift-multus
    ```
 
 Reference:
@@ -136,9 +114,7 @@ error adding container to network "live-migrate": error at storage engine:
 Could not allocate IP in range: ip: 10.101.14.128 - 10.101.14.254 / range: 10.101.14.0/24
 ```
 
-Check both Whereabouts data stores. On 2026-12-29, each contained 127 entries,
-but only eight referenced live pods; the other 119 entries in each store were
-stale `virt-handler` leases.
+Check both Whereabouts data stores:
 
 ```bash
 export KUBECONFIG=$HOME/.kube/okd
@@ -155,59 +131,29 @@ For recovery:
    current pod list:
 
    ```bash
-   mkdir -p /tmp/opencode/whereabouts-recovery
+   recovery=/tmp/whereabouts-recovery
+   mkdir -p "$recovery"
    kubectl get ippool 10.101.14.0-24 -n openshift-multus -o yaml \
-     > /tmp/opencode/whereabouts-recovery/ippool.yaml
+     > "$recovery/ippool.yaml"
    kubectl get overlappingrangeipreservations.whereabouts.cni.cncf.io \
-     -A -o yaml > /tmp/opencode/whereabouts-recovery/reservations.yaml
-   kubectl get pods -A -o json \
-     > /tmp/opencode/whereabouts-recovery/pods.json
+     -A -o yaml > "$recovery/reservations.yaml"
+   kubectl get pods -A -o json > "$recovery/pods.json"
    ```
 
-2. Compare every allocation's and reservation's `spec.podref` with the current
-   `namespace/name` pod list. Remove only entries whose referenced pod no
-   longer exists. **Clean both data stores**; cleaning only the IPPool leaves
-   the overlapping reservations blocking new allocations. Guard an IPPool edit
-   with its `metadata.resourceVersion` so a concurrent CNI allocation is not
+2. Compare each entry's `spec.podref` with the current `namespace/name` pod
+   list. Remove only entries whose referenced pod no longer exists, from
+   **both** data stores. Guard an IPPool edit with its
+   `metadata.resourceVersion` so a concurrent CNI allocation is not
    overwritten.
 3. Do **not** delete the entire IPPool or reservations belonging to live pods.
-   Existing interfaces can lose their IPAM ownership, and subsequent
-   allocations can conflict with addresses still in use.
-4. Delete the stuck workload pod to request a fresh sandbox after the stale
-   entries are removed.
-5. Confirm that the `whereabouts-reconciler` DaemonSet is ready so the problem
-   does not recur.
+   Delete the stuck workload pod after cleanup to request a fresh sandbox.
+4. Verify recovery and that the reconciler remains ready:
 
-Verification for the incident workload:
-
-```bash
-kubectl rollout status deployment/virt-synchronization-controller \
-  -n kubevirt-hyperconverged --timeout=180s
-kubectl get events -n kubevirt-hyperconverged --sort-by=.lastTimestamp \
-  | grep 'Add migration0' | tail
-```
-
-The incident was resolved after pruning the 119 stale entries from each store
-and enabling the CNO-managed reconciler. The synchronization controller returned
-to **2/2 ready**, and its new pod received `10.101.14.144/24` on `migration0`.
-
-### Issue Ownership
-
-Use [HomeLab issue #1066](https://github.com/ArthurVardevanyan/HomeLab/issues/1066)
-for local configuration, monitoring, and runbook follow-up. If automatic
-reconciler deployment for directly applied NADs should be improved upstream,
-open an enhancement issue with the component that owns that behavior:
-
-- OKD Cluster Network Operator:
-  [openshift/cluster-network-operator](https://github.com/openshift/cluster-network-operator/issues/new)
-- Whereabouts IPAM engine:
-  [k8snetworkplumbingwg/whereabouts](https://github.com/k8snetworkplumbingwg/whereabouts/issues/new)
-- OKD's downstream Whereabouts fork:
-  [openshift/whereabouts-cni](https://github.com/openshift/whereabouts-cni/issues/new)
-
-Do not file the reconciler-deployment request against KubeVirt: Multus,
-Whereabouts, and CNO own secondary-network IPAM. For supported Red Hat
-OpenShift, use Red Hat Jira (`OCPBUGS`) or a support case instead of GitHub.
+   ```bash
+   kubectl rollout status deployment/virt-synchronization-controller \
+     -n kubevirt-hyperconverged --timeout=180s
+   kubectl get daemonset whereabouts-reconciler -n openshift-multus
+   ```
 
 ## VM Example
 
