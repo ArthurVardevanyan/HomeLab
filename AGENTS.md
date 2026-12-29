@@ -20,7 +20,7 @@ mirrors the HomeLab skill at [SKILL.md](SKILL.md). Read both before acting.
 | Path                                                               | Purpose                                                              |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------- |
 | [ansible/](ansible/)                                               | Playbooks for servers, MicroShift, desktops, and VS Code hosts       |
-| [containers/](containers/)                                         | Custom container images (`toolbox`, `gpu-toolbox`, `udi`)            |
+| [containers/](containers/)                                         | Custom container images (`toolbox`, `gpu-toolbox`)                   |
 | [kubernetes/](kubernetes/)                                         | All cluster apps; GitOps source for ArgoCD                           |
 | [kubernetes/argocd/applications/](kubernetes/argocd/applications/) | ArgoCD `Application` registrations (one YAML per app)                |
 | [machineConfigs/](machineConfigs/)                                 | Ignition / preseed configs for OS provisioning                       |
