@@ -117,6 +117,17 @@ model_list:
       # 900s analysis budget (AgentTimeout).
       num_retries: 0
       retry_after: 15
+      # Lowest-priority traffic: cap concurrent agentic calls so alert storms
+      # cannot saturate the shared xe-serve engine (--max-concurrent 6; decode
+      # collapse observed at 7-8 deep sessions, 2026-12-29). Counted per proxy
+      # process, so with 2 replicas the effective cap is 2 — leaving >=4 of the
+      # engine's 6 slots for priority traffic (Open WebUI, pr-agent, OLS chat).
+      # Over-cap requests get an immediate 429 (no queue); the sandbox's
+      # OpenAI client retries those with backoff, so short bursts are absorbed
+      # and only sustained contention fails runs — acceptable for the
+      # lowest-priority consumer. Measured 2026-12-29 (LiteLLM spend logs,
+      # 30 days): avg concurrency 0.04, peak burst 43 req/min.
+      max_parallel_requests: 1
       # Client chat_template_kwargs pass-through. strip_agentic_params defaults
       # Qwen4 to reasoning_effort=low (thinking on) unless the client sets
       # enable_thinking or reasoning_effort itself.

@@ -135,9 +135,13 @@ SHAPING_REASONING_EFFORT = "off"
 # concluding. Count the tool-calling turns so far, ask the model to wrap up,
 # and past a point remove the tools so it has to answer (the JSON conversion
 # then runs as usual). With Agent.spec.maxTurns at 120 (~60 tool turns of
-# headroom) these fire well before the recursion limit.
-NUDGE_AFTER_TURNS = 20
-FORCE_FINISH_AFTER_TURNS = 25
+# headroom) these fire well before the recursion limit. Tightened 2026-12-29
+# (20/25 -> 12/15): agentic runs are the lowest-priority traffic on the
+# shared xe-serve engine, so shorter runs mean fewer LLM calls and less
+# GPU occupancy per run; alert runs investigated with many skill scripts
+# and rarely needed more than a dozen turns to conclude.
+NUDGE_AFTER_TURNS = 12
+FORCE_FINISH_AFTER_TURNS = 15
 NUDGE_NOTE = (
     "[Investigation budget: you have used {turns} tool-calling steps. Wrap up "
     "soon. Only run another command if it is essential to the diagnosis, then "
