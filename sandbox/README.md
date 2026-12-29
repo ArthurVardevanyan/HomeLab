@@ -27,9 +27,6 @@ mkdir -p notes time bash kvm_k3s.bash install_cluster > notes/install.log
 
 # KubeConfig
 export KUBECONFIG=${HOME}/vm/sk3s/sk3s.yaml
-
-# Dashboard Secret
-bash main.bash get_dashboard_secret
 ```
 
 ## KVM Sandbox Terraform

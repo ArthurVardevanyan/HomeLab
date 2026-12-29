@@ -879,12 +879,6 @@ install_addons() {
   echo -e "\n${BLUE}Kube Eagle:${NC}"
   kubectl apply -f /tmp/kubernetes/kube-eagle
 
-  echo -e "\n${BLUE}Kubernetes Dashboard:${NC}"
-  kubectl apply -f /tmp/kubernetes/kubernetes-dashboard/kubernetes-dashboard-namespace.yaml
-  sed -i "s/<URL>/${URL}/g" /tmp/kubernetes/kubernetes-dashboard/kubernetes-dashboard-traefik.yaml
-  kubectl apply -f /tmp/kubernetes/kubernetes-dashboard
-
-
   echo -e "\n${BLUE}Prometheus:${NC}"
   kubectl apply -f /tmp/kubernetes/prometheus/prometheus-namespace.yaml
   sed -i "s/<URL>/${URL}/g" /tmp/kubernetes/prometheus/prometheus-traefik.yaml
@@ -918,17 +912,6 @@ install_addons_optional() {
   kubectl scale --replicas=1 statefulSet/heimdall -n heimdall
 
   echo -e "\n${BLUE}Uptime Kuma:${NC}"
-}
-
-get_dashboard_secret() {
-  load_kubeconfig
-  echo -e "\n${BLUE}Kubernetes Dashboard Secret:${NC}"
-  # shellcheck disable=SC2046
-  local sa_name=""
-  sa_name=$(kubectl get serviceaccount admin-user -n kubernetes-dashboard -o jsonpath="{.secrets[0].name}") || { echo "Failed to get service account secret name" >&2; return 1; }
-  kubectl get secret -n kubernetes-dashboard \
-    "${sa_name}" \
-    -o jsonpath="{.data.token}" | base64 --decode
 }
 
 preseed_server() {
@@ -1065,8 +1048,6 @@ install_k3s_cluster() {
   # Install Addons
   install_addons
   install_addons_optional
-
-  get_dashboard_secret
 
   echo " "
   echo "export KUBECONFIG=/mnt/storage/vm/${PREFIX}/${PREFIX}.yaml"
