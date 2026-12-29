@@ -4,8 +4,8 @@ metadata:
   name: openshift-pipelines-operator
   namespace: openshift-pipelines-operator
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -13,8 +13,8 @@ metadata:
   name: openshift-pipelines-operator-read
   namespace: openshift-pipelines-operator
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 rules:
   - apiGroups:
       - ""
@@ -32,8 +32,8 @@ kind: Role
 metadata:
   labels:
     app.kubernetes.io/instance: tekton
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
   name: tekton-operator-info
   namespace: openshift-pipelines-operator
 rules:
@@ -52,8 +52,8 @@ kind: ClusterRole
 metadata:
   name: tekton-config-read-role
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 rules:
   - apiGroups:
       - operator.tekton.dev
@@ -63,6 +63,55 @@ rules:
       - get
       - watch
       - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tekton-kueue-role
+  labels:
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
+rules:
+  - apiGroups:
+      - kueue.x-k8s.io
+    resources:
+      - resourceflavors
+      - workloads
+      - workloads/finalizers
+      - workloads/status
+      - workloadpriorityclasses
+      - multikueueclusters
+    verbs:
+      - get
+      - list
+      - create
+      - update
+      - delete
+      - patch
+      - watch
+  - apiGroups:
+      - scheduling.k8s.io
+    resources:
+      - priorityclasses
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - certificates
+      - issuers
+    verbs:
+      - get
+      - create
+      - update
+      - delete
+      - list
+  - nonResourceURLs:
+      - /metrics
+    verbs:
+      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -83,9 +132,17 @@ metadata:
     # this annotation alone is honored.
     gitops-ci.k8s.io/exempt-rbac-wildcards: "resources"
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 rules:
+  - apiGroups:
+      - operator.openshift.io
+    resourceNames:
+      - cluster
+    resources:
+      - openshiftbuilds
+    verbs:
+      - get
   - apiGroups:
       - ""
     resources:
@@ -483,14 +540,39 @@ rules:
       - get
       - list
       - watch
+  - apiGroups:
+      - shipwright.io
+    resources:
+      - clusterbuildstrategies
+      - buildstrategies
+    verbs:
+      - delete
+      - deletecollection
+      - create
+      - patch
+      - get
+      - list
+      - update
+  - apiGroups:
+      - storage.k8s.io
+    resources:
+      - csidrivers
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: tekton-result-read-role
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 rules:
   - apiGroups:
       - operator.tekton.dev
@@ -502,61 +584,13 @@ rules:
       - list
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: tekton-scheduler-role
-  labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
-rules:
-  - apiGroups:
-      - kueue.x-k8s.io
-    resources:
-      - resourceflavors
-      - workloads
-      - workloads/finalizers
-      - workloads/status
-      - workloadpriorityclasses
-      - multikueueclusters
-    verbs:
-      - get
-      - list
-      - create
-      - update
-      - delete
-      - patch
-      - watch
-  - apiGroups:
-      - scheduling.k8s.io
-    resources:
-      - priorityclasses
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - cert-manager.io
-    resources:
-      - certificates
-      - issuers
-    verbs:
-      - get
-      - create
-      - update
-      - list
-  - nonResourceURLs:
-      - /metrics
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: openshift-pipelines-operator-prometheus-k8s-read-binding
   namespace: openshift-pipelines-operator
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -571,8 +605,8 @@ kind: RoleBinding
 metadata:
   labels:
     app.kubernetes.io/instance: tekton
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
   name: tekton-operator-info
   namespace: openshift-pipelines-operator
 roleRef:
@@ -589,8 +623,8 @@ kind: ClusterRoleBinding
 metadata:
   name: tekton-config-read-rolebinding
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -603,10 +637,26 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
+  name: tekton-kueue-rolebinding
+  labels:
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tekton-kueue-role
+subjects:
+  - kind: ServiceAccount
+    name: openshift-pipelines-operator
+    namespace: openshift-pipelines-operator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
   name: tekton-operator
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -621,8 +671,8 @@ kind: ClusterRoleBinding
 metadata:
   name: tekton-result-read-rolebinding
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -631,22 +681,6 @@ subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
     name: system:authenticated
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: tekton-scheduler-rolebinding
-  labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: tekton-scheduler-role
-subjects:
-  - kind: ServiceAccount
-    name: openshift-pipelines-operator
-    namespace: openshift-pipelines-operator
 ---
 apiVersion: v1
 data:
@@ -719,8 +753,8 @@ data:
 kind: ConfigMap
 metadata:
   labels:
-    operator.tekton.dev/release: "v0.81.0"
-    version: v0.81.0
+    operator.tekton.dev/release: "v0.82.2"
+    version: v0.82.2
   name: config-logging
   namespace: openshift-pipelines-operator
 ---
@@ -731,8 +765,8 @@ data:
 kind: ConfigMap
 metadata:
   labels:
-    operator.tekton.dev/release: "v0.81.0"
-    version: v0.81.0
+    operator.tekton.dev/release: "v0.82.2"
+    version: v0.82.2
   name: tekton-config-defaults
   namespace: openshift-pipelines-operator
 ---
@@ -797,8 +831,8 @@ kind: ConfigMap
 metadata:
   labels:
     app.kubernetes.io/instance: tekton
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
   name: tekton-config-observability
   namespace: openshift-pipelines-operator
 ---
@@ -837,20 +871,20 @@ kind: ConfigMap
 metadata:
   labels:
     app.kubernetes.io/instance: tekton
-    operator.tekton.dev/release: "v0.81.0"
-    version: v0.81.0
+    operator.tekton.dev/release: "v0.82.2"
+    version: v0.82.2
   name: tekton-operator-controller-config-leader-election
   namespace: openshift-pipelines-operator
 ---
 apiVersion: v1
 data:
-  version: "v0.81.0"
+  version: "v0.82.2"
 kind: ConfigMap
 metadata:
   labels:
     app.kubernetes.io/instance: tekton
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
   name: tekton-operator-info
   namespace: openshift-pipelines-operator
 ---
@@ -889,8 +923,8 @@ kind: ConfigMap
 metadata:
   labels:
     app.kubernetes.io/instance: tekton
-    operator.tekton.dev/release: "v0.81.0"
-    version: v0.81.0
+    operator.tekton.dev/release: "v0.82.2"
+    version: v0.82.2
   name: tekton-operator-webhook-config-leader-election
   namespace: openshift-pipelines-operator
 ---
@@ -900,8 +934,8 @@ metadata:
   labels:
     app: tekton-operator
     name: tekton-operator-webhook
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
   name: tekton-operator-webhook-certs
   namespace: openshift-pipelines-operator
 ---
@@ -910,8 +944,8 @@ kind: Service
 metadata:
   labels:
     name: openshift-pipelines-operator
-    version: "v0.81.0"
-    operator.tekton.dev/release: v0.81.0
+    version: "v0.82.2"
+    operator.tekton.dev/release: v0.82.2
   name: tekton-operator
   namespace: openshift-pipelines-operator
 spec:
@@ -930,8 +964,8 @@ metadata:
   labels:
     app: tekton-operator
     name: tekton-operator-webhook
-    operator.tekton.dev/release: "v0.81.0"
-    version: "v0.81.0"
+    operator.tekton.dev/release: "v0.82.2"
+    version: "v0.82.2"
   name: tekton-operator-webhook
   namespace: openshift-pipelines-operator
 spec:
@@ -947,8 +981,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    operator.tekton.dev/release: "v0.81.0"
-    version: "v0.81.0"
+    operator.tekton.dev/release: "v0.82.2"
+    version: "v0.82.2"
   name: openshift-pipelines-operator
   namespace: openshift-pipelines-operator
   annotations:
@@ -965,16 +999,16 @@ spec:
       name: openshift-pipelines-operator
   template:
     metadata:
+      annotations:
+        openshift.io/required-scc: "restricted-v2"
       labels:
         app: openshift-pipelines-operator
         name: openshift-pipelines-operator
-      annotations:
-        openshift.io/required-scc: "restricted-v2"
     spec:
       containers:
         - args:
             - -controllers
-            - tektonconfig,tektonpipeline,tektontrigger,tektonchain,tektonaddon,tektonresult,openshiftpipelinesascode,manualapprovalgate,tektonpruner,tektonscheduler,tektonmulticlusterproxyaae,syncerservice
+            - tektonconfig,tektonpipeline,tektontrigger,tektonchain,tektonaddon,tektonresult,openshiftpipelinesascode,manualapprovalgate,tektonpruner,tektonkueue,tektonmulticlusterproxyaae,syncerservice,namespacesync,shipwrightbuild,sharedresource
             - -unique-process-name
             - tekton-operator-lifecycle
           env:
@@ -993,13 +1027,15 @@ spec:
             - name: OPERATOR_NAME
               value: redhat-openshift-pipelines-operator
             - name: IMAGE_PIPELINES_PROXY
-              value: ghcr.io/tektoncd/operator/proxy-webhook-f8f95c9cea9508fe8915ae3d012d15fb:v0.81.0@sha256:d89344485ada5f64255619946d8bd78a5ba587d8791b077b9fb9ba9f7f9377f9
+              value: ghcr.io/tektoncd/operator/proxy-webhook-f8f95c9cea9508fe8915ae3d012d15fb:v0.82.2@sha256:7196d2c35a20afea2f41b876453f311ccfa15ec702772f2c6fbbe73181c9b56a
             - name: IMAGE_JOB_PRUNER_TKN
-              value: ghcr.io/tektoncd/plumbing/tkn@sha256:233de6c8b8583a34c2379fa98d42dba739146c9336e8d41b66030484357481ed
+              value: ghcr.io/tektoncd/plumbing/tkn:v20250709-7c1b62c275@sha256:e685c9a2285f4f5c25a909ca9f6336b5aa333bab5ea54c3adc2ee510cdff7b27
             - name: METRICS_DOMAIN
               value: tekton.dev/operator
             - name: VERSION
-              value: v0.81.0
+              value: v0.82.2
+            - name: PIPELINES_OPERATOR_CHANNEL
+              value: ""
             - name: AUTOINSTALL_COMPONENTS
               valueFrom:
                 configMapKeyRef:
@@ -1015,25 +1051,24 @@ spec:
             - name: CONFIG_LEADERELECTION_NAME
               value: tekton-operator-controller-config-leader-election
             - name: IMAGE_ADDONS_PARAM_BUILDER_IMAGE
-              value: registry.redhat.io/rhel9/buildah@sha256:f2efb1ff452b152d2e614de1aa590314bfe3fa1332a3bbb80263b6a02fa9af21
+              value: registry.redhat.io/rhel9/buildah@sha256:145738f702164cf0c0eeab58fc12b34782ac43c3ec9a025dcce08e74f147eda3
             - name: IMAGE_ADDONS_PARAM_KN_IMAGE
-              value: registry.redhat.io/openshift-serverless-1/kn-client-kn-rhel9@sha256:aee19896d17a431ba980564fdb73ef08ad1512f586fbdf954cecef6258f7a8df
+              value: registry.redhat.io/openshift-serverless-1/kn-client-kn-rhel9@sha256:4cff5deb06372ee82a4bac9ce52ac89c3c23c59a312b17567932f250882893ea
             - name: IMAGE_ADDONS_MVN_SETTINGS
-              value: registry.redhat.io/ubi9/ubi-minimal@sha256:48fa5d8cda7fc00d270d8747c3eaa54ae196f0820d8540074a9c8c61d5e3056f
+              value: registry.redhat.io/ubi9/ubi-minimal@sha256:d529488be6796da23a6957df54c1ba7319372de0b1e35f941626998ccdbcfa2b
             - name: IMAGE_ADDONS_SKOPEO_COPY
-              value: registry.redhat.io/rhel9/skopeo@sha256:1c7cd711aa8d3949fff9265058497991fc886bbaba1ca6130f90b552c0950b35
+              value: registry.redhat.io/rhel9/skopeo@sha256:006d6008ab09bbd430b40f1227df5bc5b387f390c8e64ef257c74b972f45b0d7
             - name: IMAGE_ADDONS_GENERATE
-              value: registry.redhat.io/source-to-image/source-to-image-rhel9@sha256:718e59d9aacacbaa16be3ae247bdb8582dc4fd9cbe0c5314dfdfc8f22e4f3578
+              value: registry.redhat.io/source-to-image/source-to-image-rhel9@sha256:798e0e860df8e3ca1ff5f8aa796940d6dbd4b739ccfc35c6f4c9bc046d5f0c12
             - name: IMAGE_ADDONS_GEN_ENV_FILE
-              value: registry.redhat.io/source-to-image/source-to-image-rhel9@sha256:718e59d9aacacbaa16be3ae247bdb8582dc4fd9cbe0c5314dfdfc8f22e4f3578
+              value: registry.redhat.io/source-to-image/source-to-image-rhel9@sha256:798e0e860df8e3ca1ff5f8aa796940d6dbd4b739ccfc35c6f4c9bc046d5f0c12
             - name: IMAGE_ADDONS_PARAM_MAVEN_IMAGE
-              value: registry.redhat.io/ubi9/openjdk-17@sha256:bda04343db9f920886f81a214d539673b954ab1fe71b6917d8e7b5107231ef6a
+              value: registry.redhat.io/ubi9/openjdk-17@sha256:7e3b5fc8b042dbb13f06370460ba88320fb0965e149cbf06197d1625316e9d74
             - name: IMAGE_PIPELINES_CONSOLE_PLUGIN
               value: registry.redhat.io/openshift-pipelines/pipelines-console-plugin-rhel9@sha256:b087e18744c18135e4a0fc2f1c1c6e3114db02419c9933d632e67b455301cccb
-
             # - name: IMAGE_ADDONS_OC
             # value: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
-          image: ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1:v0.81.0@sha256:8817ebccf9a39e9f500a800a35efe0f51dd2d8fb4764a83cebd75af2403b23ff
+          image: ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1:v0.82.2@sha256:cf3dbfbea94f1d34b52cefce4f5d001672f4784719befc39e28c01468cbbf205
           imagePullPolicy: IfNotPresent
           name: openshift-pipelines-operator-lifecycle
           securityContext:
@@ -1082,12 +1117,12 @@ spec:
             - name: PROFILING_PORT
               value: "9009"
             - name: VERSION
-              value: v0.81.0
+              value: v0.82.2
             - name: METRICS_DOMAIN
               value: tekton.dev/operator
             - name: CONFIG_LEADERELECTION_NAME
               value: tekton-operator-controller-config-leader-election
-          image: ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1:v0.81.0@sha256:8817ebccf9a39e9f500a800a35efe0f51dd2d8fb4764a83cebd75af2403b23ff
+          image: ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1:v0.82.2@sha256:cf3dbfbea94f1d34b52cefce4f5d001672f4784719befc39e28c01468cbbf205
           imagePullPolicy: IfNotPresent
           name: openshift-pipelines-operator-cluster-operations
           securityContext:
@@ -1127,8 +1162,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    operator.tekton.dev/release: "v0.81.0"
-    version: "v0.81.0"
+    operator.tekton.dev/release: "v0.82.2"
+    version: "v0.82.2"
   name: tekton-operator-webhook
   namespace: openshift-pipelines-operator
   annotations:
@@ -1144,11 +1179,11 @@ spec:
       name: tekton-operator-webhook
   template:
     metadata:
+      annotations:
+        openshift.io/required-scc: "restricted-v2"
       labels:
         app: tekton-operator
         name: tekton-operator-webhook
-      annotations:
-        openshift.io/required-scc: "restricted-v2"
     spec:
       containers:
         - env:
@@ -1174,7 +1209,7 @@ spec:
               value: tekton.dev/operator
             - name: PLATFORM
               value: openshift
-          image: ghcr.io/tektoncd/operator/webhook-340ad78e88ca5477447aa144fedfe1a1:v0.81.0@sha256:cd377882f5c73893dddec7249ae55a6802e512db5bf2ab990b48431a98f4a8e8
+          image: ghcr.io/tektoncd/operator/webhook-340ad78e88ca5477447aa144fedfe1a1:v0.82.2@sha256:a14436af79d8587a75501dc0c0df54e90d15a0f3fe58a9a00bd40c46e504a539
           name: tekton-operator-webhook
           ports:
             - containerPort: 8443
@@ -1219,8 +1254,8 @@ metadata:
     networkoperator.openshift.io/ignore-errors: ""
   labels:
     name: openshift-pipelines-operator
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
   name: openshift-pipelines-operator-monitor
   namespace: openshift-pipelines-operator
 spec:

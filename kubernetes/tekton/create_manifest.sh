@@ -237,8 +237,9 @@ for f in "${SPLIT_DIR}/upstream"/doc_*.yaml; do
   name="$(yq -r '.metadata.name' "${f}")"
   RID="${kind}|${name}"
 
-  # Check skip list
-  if echo "${SKIP}" | grep -qx "${RID}"; then
+  # Check skip list (here-string, not echo pipe: SC2337 — grep -q races with
+  # pipefail when the writer exits before grep consumes the full pipe)
+  if grep -qx "${RID}" <<< "${SKIP}"; then
     SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
     ACTUALLY_SKIPPED+=("${RID}")
     continue
@@ -617,6 +618,21 @@ perl -0pi -e 's/((- [ \t]*name: IMAGE_PIPELINES_CONSOLE_PLUGIN\n[ \t]*value: .*?
 export IMAGE_PIPELINES_CONSOLE_PLUGIN="${IMAGE_VALUE}"
 perl -0pi -e 's~(IMAGE_ADDONS_PARAM_MAVEN_IMAGE\n([ \t]+value: .*?\n))~$1            - name: IMAGE_PIPELINES_CONSOLE_PLUGIN\n              value: $ENV{IMAGE_PIPELINES_CONSOLE_PLUGIN}\n~m' "${OPERATOR_YAML}"
 unset IMAGE_PIPELINES_CONSOLE_PLUGIN
+
+# Local policy: pin the tekton-pruner tkn image (IMAGE_JOB_PRUNER_TKN) to the
+# newest date-hash release tag. Upstream still ships a stale digest-only ref
+# (ghcr.io/tektoncd/plumbing/tkn@sha256:233de6c8…, image built 2024-09-13, no
+# version tag). Date-hash tags are structurally manual — Renovate cannot order
+# them — like the observatorium pins in kubernetes/loki-operator. Pin by tag
+# AND digest so the version is auditable from the manifest. Idempotent: matches
+# only the exact stale digest-only form, so a future upstream update to the pin
+# flows through untouched and surfaces in --report for review. NOTE: the `@`
+# in the pattern is escaped — perl interpolates bare `@sha256` as an (empty)
+# array in s~~~ patterns, which would silently never match.
+TKN_VALUE="ghcr.io/tektoncd/plumbing/tkn:v20250709-7c1b62c275@sha256:e685c9a2285f4f5c25a909ca9f6336b5aa333bab5ea54c3adc2ee510cdff7b27"
+export TKN_VALUE
+perl -0pi -e 's~value: ghcr\.io/tektoncd/plumbing/tkn\@sha256:233de6c8b8583a34c2379fa98d42dba739146c9336e8d41b66030484357481ed~value: $ENV{TKN_VALUE}~' "${OPERATOR_YAML}"
+unset TKN_VALUE
 
 # Local policy: restore the rationale comment above the rbac-wildcards exemption
 # on the tekton-operator ClusterRole. yq sets the annotation value but cannot
