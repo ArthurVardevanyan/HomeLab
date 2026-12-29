@@ -158,29 +158,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-to-loki
-  namespace: openshift-ingress
-spec:
-  podSelector:
-    matchLabels:
-      gateway.networking.k8s.io/gateway-name: https-gateway-external
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: loki
-          podSelector:
-            matchLabels:
-              app: loki
-      ports:
-        - protocol: TCP
-          port: 3100
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: allow-to-victoria-logs
   namespace: openshift-ingress
 spec:

@@ -155,10 +155,6 @@ spec:
       source: docker.io/library/nextcloud
       mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
     - mirrors:
-        - registry.arthurvardevanyan.com/mariadb/mariadb
-      source: docker.io/library/mariadb
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-    - mirrors:
         - registry.arthurvardevanyan.com/redis/redis
       source: docker.io/library/redis
       mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
@@ -182,14 +178,6 @@ spec:
         - registry.arthurvardevanyan.com/grafana
       source: docker.io/grafana
       mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-    - mirrors:
-        - registry.arthurvardevanyan.com/sustainable_computing_io
-      source: quay.io/sustainable_computing_io
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-    - mirrors:
-        - registry.arthurvardevanyan.com/eclipse/che-plugin-registry
-      source: quay.io/eclipse/che-plugin-registry
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource  # TEMP
 ---
 apiVersion: config.openshift.io/v1
 kind: ImageTagMirrorSet
@@ -252,10 +240,6 @@ spec:
       source: ghcr.io/openshift-pipelines
       mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
     - mirrors:
-        - registry.arthurvardevanyan.com/knative/operator
-      source: gcr.io/knative-releases/knative.dev/operator
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-    - mirrors:
         - registry.arthurvardevanyan.com/kubebuilder
       source: gcr.io/kubebuilder
       mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
@@ -266,14 +250,6 @@ spec:
     - mirrors:
         - registry.arthurvardevanyan.com/mongodb/mongo
       source: docker.io/library/mongo
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-    - mirrors:
-        - registry.arthurvardevanyan.com/mariadb/mariadb
-      source: docker.io/library/mariadb
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-    - mirrors:
-        - registry.arthurvardevanyan.com/sustainable_computing_io
-      source: quay.io/sustainable_computing_io
       mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
     - mirrors:
         - registry.arthurvardevanyan.com/redis/redis
@@ -340,58 +316,15 @@ spec:
     #   source: gcr.io/tekton-releases/github.com/tektoncd/pipeline/cmd/git-init
     #   mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
 ---
-apiVersion: config.openshift.io/v1
-kind: ImageTagMirrorSet
-metadata:
-  name: image-policy-knative
-spec:
-  imageTagMirrors:
-    - mirrors:
-        - registry.arthurvardevanyan.com/knative-releases/knative.dev/operator/cmd/operator
-      source: gcr.io/knative-releases/knative.dev/operator/cmd/operator
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-    - mirrors:
-        - registry.arthurvardevanyan.com/knative-releases/knative.dev/operator/cmd/webhook
-      source: gcr.io/knative-releases/knative.dev/operator/cmd/webhook
-    - mirrors:
-        - registry.arthurvardevanyan.com/envoyproxy/envoy
-      source: docker.io/envoyproxy/envoy
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-# ---
-# apiVersion: config.openshift.io/v1
-# kind: ImageDigestMirrorSet
-# metadata:
-#   name: image-policy-knative
-#   labels:
-#     app.kubernetes.io/instance: okd-configuration
-# spec:
-#   imageDigestMirrors:
-#     - mirrors:
-#         - registry.arthurvardevanyan.com/knative-releases
-#       source: gcr.io/knative-releases/knative.dev
-#       mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-#     - mirrors:
-#         - registry.arthurvardevanyan.com/knative/storageversion/migrate
-#       source: gcr.io/knative-releases/knative.dev/pkg/apiextensions/storageversion/cmd/migrate
-#       mirrorSourcePolicy: AllowContactingSource # NeverContactSource
----
+# Historical name: this set originally mirrored Che/devfiles workspace images,
+# which have been removed; it now serves the kubernetes-image-puller app and
+# the kube-rbac-proxy sidecar.
 apiVersion: config.openshift.io/v1
 kind: ImageTagMirrorSet
 metadata:
   name: image-policy-che
 spec:
   imageTagMirrors:
-    - mirrors:
-        - registry.arthurvardevanyan.com/devfile/devworkspace-operator-index
-      source: quay.io/devfile/devworkspace-operator-index
-    - mirrors:
-        - registry.arthurvardevanyan.com/devfile/devworkspace-controller
-      source: quay.io/devfile/devworkspace-controller
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
-    - mirrors:
-        - registry.arthurvardevanyan.com/devfile/project-clone
-      source: quay.io/devfile/project-clone
-      mirrorSourcePolicy: AllowContactingSource # NeverContactSource # TEMP
     - mirrors:
         - registry.arthurvardevanyan.com/eclipse/kubernetes-image-puller
       source: quay.io/eclipse/kubernetes-image-puller
