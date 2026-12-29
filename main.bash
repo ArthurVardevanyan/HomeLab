@@ -1083,6 +1083,150 @@ monitor_okd_virt() {
   wait_for_install_complete "${OKD}/okd/"
 }
 
+# Sweep node-level storage state leaked by deleted KubeVirt VMs.
+#
+# Sandbox VM disks are block-mode RBD PVCs, so a guest's "disks" ARE host
+# block devices (/dev/rbdX). The guest partitions them and builds md RAID
+# arrays inside the VM -- and the host kernel sees all of it: it reads the
+# partition table of the mapped rbd device, and mdadm's udev rule
+# (64-md-raid-assembly.rules) runs `mdadm --incremental` on ANY block device
+# carrying a `linux_raid_member` signature, so the guest's arrays get
+# auto-assembled on the host.
+#
+# At VM teardown those host-side md arrays keep the RBD members open, so
+# `rbd unmap` fails with EBUSY, the volumes stay "attached", and the PVs stick
+# in Released behind stale VolumeAttachments. This function reverses exactly
+# that state and is safe to re-run:
+#
+#   1. stop md arrays whose members are ALL rbd* (host OS arrays are sd*-based
+#      and are never touched),
+#   2. unmap rbd devices whose image does not back a Bound PV,
+#   3. delete VolumeAttachments whose PV is gone/Released/terminating,
+#   4. wait for the CSI provisioner to delete the images and PVs.
+okd_virt_storage_cleanup() {
+  export KUBECONFIG="${KUBECONFIG:-${HOME}/.kube/okd}"
+  local ssh_user="${OKD_VIRT_SSH_USER:-core}"
+
+  echo -e "\n\n${BLUE}KubeVirt storage leak cleanup:${NC}"
+
+  # Images backing Bound PVs are live; anything mapped on a node that is not in
+  # this set is leaked state from a deleted workload. If the API call fails the
+  # set would be empty and everything mapped would look stale, so abort instead.
+  local live_images
+  if ! live_images=$(kubectl get pv -o json | jq -r '.items[]
+    | select(.status.phase == "Bound" and .spec.csi.driver == "rook-ceph.rbd.csi.ceph.com")
+    | .spec.csi.volumeAttributes.imageName'); then
+    echo "ERROR: cannot list PVs, aborting." >&2
+    return 1
+  fi
+
+  # Steps 1+2: per node, stop leaked md arrays and list mapped rbd devices;
+  # unmapping goes through the node's rbd CSI plugin pod (the host has no rbd
+  # tool). The remote script takes no arguments (ssh would join them into one
+  # command line and mangle the multi-line image list) -- it just reports what
+  # it finds and the live-set comparison happens locally.
+  local nodes node ip remote_out stale_ids id name pod
+  nodes=$(kubectl get nodes -o json | jq -r '.items[]
+    | .metadata.name + " " + (.status.addresses[] | select(.type == "InternalIP") | .address)')
+  while read -r node ip; do
+    [[ -n "${node}" ]] || continue
+    echo "  Sweeping ${node} (${ip})..."
+    if ! remote_out=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "${ssh_user}@${ip}" bash -s <<'REMOTE'
+set -euo pipefail
+
+# An md array whose members are ALL rbd devices can only be a guest array
+# auto-assembled on the host (see function header); host OS arrays have sd*
+# members and are never stopped. /proc/mdstat lines look like:
+#   md120 : active raid1 rbd42p4[0] rbd46p4[1]
+while read -r md _colon state rest; do
+  [[ "${md}" == md* ]] || continue
+  [[ "${state}" == "active" ]] || continue
+  # rest is "raid1 rbd42p4[0] rbd46p4[1]": members are fields 3+.
+  members=$(awk '{for (i = 3; i <= NF; i++) print $i}' <<<"${rest}" | sed 's/\[[0-9]*\]$//')
+  [[ -n "${members}" ]] || continue
+  if grep -qv '^rbd' <<<"${members}"; then continue; fi
+  if sudo mdadm --stop "/dev/${md}" >&2; then
+    echo "  stopped md array ${md}" >&2
+  else
+    echo "  WARNING: mdadm --stop /dev/${md} failed" >&2
+  fi
+done < /proc/mdstat
+
+# Report every mapped rbd device: "RBD <id> <image-name>". The live-set
+# comparison happens locally (see caller).
+for d in /sys/bus/rbd/devices/*; do
+  [[ -e "${d}/name" ]] || continue
+  echo "RBD ${d#/sys/bus/rbd/devices/} $(<"${d}/name")"
+done
+REMOTE
+    ); then
+      echo -e "${YELLOW}  WARNING: sweep failed on ${node}, skipping:${NC}" >&2
+      remote_out=""
+    fi
+
+    stale_ids=()
+    while read -r tag id name; do
+      [[ "${tag}" == "RBD" ]] || continue
+      # A missing name means the remote read glitched; never treat that as
+      # stale (unmapping a live device is the failure mode to avoid).
+      [[ -n "${name}" ]] || continue
+      if ! grep -qx -- "${name}" <<<"${live_images}"; then
+        stale_ids+=("${id}")
+      fi
+    done <<<"${remote_out}"
+
+    if [[ "${#stale_ids[@]}" -gt 0 ]]; then
+      pod=$(kubectl -n rook-ceph get pods -o json | jq -r --arg n "${node}" \
+        '.items[] | select(.metadata.name | startswith("rook-ceph.rbd.csi.ceph.com-nodeplugin"))
+         | select(.spec.nodeName == $n) | .metadata.name' | head -n1)
+      if [[ -z "${pod}" ]]; then
+        echo -e "${YELLOW}  WARNING: no rbd nodeplugin pod on ${node}, cannot unmap:${NC}" >&2
+      else
+        for id in "${stale_ids[@]}"; do
+          kubectl -n rook-ceph exec "${pod}" -c csi-rbdplugin -- rbd unmap "/dev/rbd${id}" 2>&1 | grep -v udevadm || true
+          echo "    unmapped /dev/rbd${id} on ${node}"
+        done
+      fi
+    fi
+  done <<<"${nodes}"
+
+  # Step 3: a VolumeAttachment whose PV is missing, Released, or terminating
+  # cannot be backing a live workload; the provisioner needs it gone to finish
+  # the deletion.
+  echo "  Checking VolumeAttachments..."
+  local pv_states va_list va pv state
+  pv_states=$(kubectl get pv -o json | jq -r '.items[]
+    | .metadata.name + " " + (if .status.phase == "Released" then "released"
+      elif .metadata.deletionTimestamp != null then "terminating"
+      else "live" end)')
+  va_list=$(kubectl get volumeattachments -o json | jq -r '.items[]
+    | .metadata.name + " " + .spec.source.persistentVolumeName')
+  while read -r va pv; do
+    [[ -n "${va}" ]] || continue
+    state=$(awk -v p="${pv}" '$1 == p {print $2}' <<<"${pv_states}" | head -n1)
+    if [[ "${state}" != "live" ]]; then
+      echo "    deleting ${va} (pv ${pv}: ${state:-missing})"
+      kubectl delete volumeattachment "${va}" --ignore-not-found
+    fi
+  done <<<"${va_list}"
+
+  # Step 4: give the provisioner time to delete the images and PVs.
+  echo "  Waiting for the CSI provisioner to delete leftover PVs..."
+  local remaining
+  remaining=1
+  for _ in {1..90}; do
+    remaining=$(kubectl get pv -o json | jq '[.items[] | select(.status.phase == "Released")] | length')
+    if [[ "${remaining}" -eq 0 ]]; then break; fi
+    sleep 5
+  done
+  if [[ "${remaining}" -eq 0 ]]; then
+    echo -e "\n${BLUE}KubeVirt storage leak cleanup done:${NC} no Released PVs left."
+  else
+    echo -e "${YELLOW}  ${remaining} PV(s) still Released -- provisioner backoff may need more time, re-run to check again:${NC}"
+    kubectl get pv -o json | jq -r '.items[] | select(.status.phase == "Released") | "    " + .metadata.name'
+  fi
+}
+
 delete_okd_virt() {
   export HOMELAB="${PWD}"
   export OKD=/tmp/okd
@@ -1141,6 +1285,13 @@ delete_okd_virt() {
   kubectl delete -n okd-virt virtualmachineinstance --all --ignore-not-found --wait=false
   kubectl delete -n okd-virt datavolume --all --ignore-not-found --wait=false
   kubectl delete -f "${HOMELAB}/sandbox/kubevirt/okd/vm" --ignore-not-found --wait=false
+
+  # The guests write partition tables and md RAID superblocks into their disks,
+  # and the host kernel assembles them (mdadm udev rules) -- VM deletion leaves
+  # those md arrays and rbd mappings behind, which block volume deletion and
+  # strand the PVs in Released. Sweep the node-level state so the provisioner
+  # can finish the job.
+  okd_virt_storage_cleanup
 }
 
 delete_okd_bm() {
