@@ -44,5 +44,5 @@ Beyond the operator defaults it runs with:
 The operator Deployment is OLM-owned and not in the Git tree, so its resources
 are tuned via the Subscription's `spec.config.resources`
 (`base/subscription.yaml`), which OLM applies and re-applies on reconcile —
-Git stays the source of truth. Limits are kept at a 3:1 ratio to requests
-(memory limit 512Mi); the RequestsOnly VPA may tune requests within its bounds.
+Git stays the source of truth. The memory limit (512Mi) leaves headroom over
+observed usage; the RequestsOnly VPA may tune requests within its bounds.
