@@ -30,9 +30,9 @@ Wiring:
 - `k8s-federated-credential-dc2` app — KFCA on DC2; the central DNS record
   `kfca.dc2.vardevanyan.com` (CNAME → `microshift.dc2.vardevanyan.com`) is
   published by the OKD `kfca` app so OKD pods can resolve it.
-- `argocd-sa-dc2` app — creates the `argocd` namespace/ServiceAccount on DC2
-  (see [kubernetes/argocd-sa](../../argocd-sa/)). Vault's `microshift-dc2`
-  Kubernetes auth method binds this ServiceAccount.
+- `okd-configuration-microshift-dc2` app — creates the `argocd`
+  namespace/ServiceAccount on DC2 that Vault's `microshift-dc2` Kubernetes
+  auth method binds (see Bootstrap order below).
 - `vault` namespace `EgressFirewall` — allows Vault to reach the DC2 API for
   token review (needed by the DC2 External Secrets store).
 - The 17 `*-dc2` Application CRs under `components/applications/microshift-dc2/`

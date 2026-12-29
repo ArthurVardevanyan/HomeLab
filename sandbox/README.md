@@ -27,9 +27,6 @@ mkdir -p notes time bash kvm_k3s.bash install_cluster > notes/install.log
 
 # KubeConfig
 export KUBECONFIG=${HOME}/vm/sk3s/sk3s.yaml
-
-# Dashboard Secret
-bash main.bash get_dashboard_secret
 ```
 
 ## KVM Sandbox Terraform
@@ -154,14 +151,6 @@ tkn -n homelab pipeline start image-build -s pipeline \
   --param="IMAGE=registry.arthurvardevanyan.com/homelab/toolbox:not_latest" \
   --param="git-commit=$(git log --format=oneline | cut -d ' ' -f 1 | head -n 1)" \
   --param="DOCKERFILE=./containers/toolbox/containerfile" \
-  --workspace=name=data,volumeClaimTemplateFile=tekton/base/pvc.yaml \
-  --showlog
-
-tkn -n homelab pipeline start image-build -s pipeline \
-  --param="git-url=https://git.arthurvardevanyan.com/ArthurVardevanyan/HomeLab" \
-  --param="IMAGE=registry.arthurvardevanyan.com/homelab/apache-php:$(date --utc '+%Y%m%d-%H%M')" \
-  --param="git-commit=$(git log --format=oneline | cut -d ' ' -f 1 | head -n 1)" \
-  --param="DOCKERFILE=./containers/apache-php/containerfile" \
   --workspace=name=data,volumeClaimTemplateFile=tekton/base/pvc.yaml \
   --showlog
 

@@ -134,11 +134,12 @@ needs an LVM volume group, `myvg1`, and a thin pool, `thin-pool-1`, which
 - The VG is created only when the device has no signature. An existing VG is just
   activated. The script refuses to reformat a device that has a signature but no VG.
 - Thin pool `thin-pool-1` (90% of VG, 2x overprovision ratio) is created if missing.
-- The build-time `topolvm-lvmd-thin-patch.yaml` is applied as a strategic-merge
-  patch to the RPM's Helm-rendered ConfigMap `topolvm-lvmd-0`, so lvmd gets a
-  `type: thin` device class that provisions thin LVs under `thin-pool-1`. The
-  RPM release predates upstream's host-file config support (PR #257), so the
-  ConfigMap is the only path for this release.
+- The build-time `topolvm-lvmd.yaml` replaces the RPM's default
+  `/etc/topolvm/lvmd.yaml`, which the lvmd DaemonSet mounts via hostPath
+  (upstream host-file config support, PR #257; MicroShift 5.0+), so lvmd gets a
+  `type: thin` device class that provisions thin LVs under `thin-pool-1`.
+  (MicroShift 4.x shipped the config as the Helm-rendered ConfigMap
+  `topolvm-lvmd-0` instead, which the build patched via kustomize.)
 
 The thin-pool size is 90% of the VG and is set at build time via
 `setup-lvm.sh`. To grow the backing disk, create a new VG + thin pool:
