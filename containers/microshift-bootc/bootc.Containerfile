@@ -180,9 +180,16 @@ RUN \
   echo "gpgcheck=0" >> /etc/yum.repos.d/microshift-local.repo && \
   createrepo /tmp/microshift-rpms && \
   # Detect MicroShift major.minor version from RPM filename - write to file to avoid variable issues
-  for f in /tmp/microshift-rpms/microshift-4*.rpm; do basename "$f" | cut -d- -f2 | cut -d. -f1,2 > /tmp/ms-ver.txt; break; done && \
+  for f in /tmp/microshift-rpms/microshift-[0-9]*.rpm; do basename "$f" | cut -d- -f2 | cut -d. -f1,2 > /tmp/ms-ver.txt; break; done && \
   MS_VER=$(cat /tmp/ms-ver.txt) && \
   echo "Detected MicroShift version: ${MS_VER}" && \
+  # Guard: fail loudly if the glob above did not match (upstream RPM naming
+  # changed) instead of letting garbage propagate into a confusing repo 404.
+  echo "${MS_VER}" | grep -Eq '^[0-9]+\.[0-9]+$' || { \
+    echo "ERROR: failed to detect MicroShift major.minor version from RPM names in /tmp/microshift-rpms (got '${MS_VER}')." >&2; \
+    echo "Upstream RPM naming may have changed; expected e.g. microshift-<major>.<minor>_<...>.rpm" >&2; \
+    exit 1; \
+  } && \
   echo "[openshift-mirror-beta]" > /etc/yum.repos.d/microshift-deps.repo && \
   echo "name=OpenShift Mirror Beta Repository" >> /etc/yum.repos.d/microshift-deps.repo && \
   echo "baseurl=https://mirror.openshift.com/pub/openshift-v4/dependencies/rpms/${MS_VER}-el9-beta/" >> /etc/yum.repos.d/microshift-deps.repo && \
