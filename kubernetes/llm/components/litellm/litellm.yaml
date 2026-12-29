@@ -262,6 +262,13 @@ router_general_settings:
 
 litellm_settings:
   request_timeout: 900
+  # Defaults for users auto-provisioned on their first Zitadel SSO login
+  # (self-service onboarding — see README "Self-service onboarding"). The
+  # model allowlist is the spend cap: it excludes the paid kimi/flash-next
+  # aliases, leaving only the local qwen4 alias (electricity-scale cost).
+  default_internal_user_params:
+    user_role: internal_user
+    models: ["qwen4-35b-a3b"]
   # Failover for the default chat model: when xe-serve errors out after its
   # retries, serve from Nerd Heroes' hosted Qwen4 (qwen4-35b-a3b-nh) instead
   # of failing. Keyed on the plain alias only — qwen4-35b-a3b-agentic
@@ -282,6 +289,10 @@ litellm_settings:
   enable_redis_auth_cache: true
   callbacks:
     - prometheus
+    # User-invite / key-created / budget-alert emails; credentials from
+    # Vault secret/smtp (PurelyMail), see the SMTP_* env vars in
+    # deployment.yaml.
+    - smtp_email
     - strip_agentic_params.proxy_handler_instance
   router_settings:
     redis_host: litellm-dragonfly.llm.svc.cluster.local
