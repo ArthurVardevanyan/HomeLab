@@ -223,24 +223,20 @@ RUN \
 # Make scripts executable
 RUN chmod +x /usr/local/bin/setup-lvm.sh /usr/local/bin/postinstall-custom.sh
 
-# TopoLVM: patch the RPM's ConfigMap so lvmd uses a thin pool instead of
-# the default thick (volume-group) device class.  The RPM renders its
-# manifests from a Helm chart, and the DaemonSet mounts the ConfigMap.
-# Host-file support is not available in this RPM release yet, so we
-# patch the ConfigMap at build time and apply the patch through
-# kustomize on the RPM's own kustomization directory.
-COPY topolvm-lvmd-thin-patch.yaml /usr/share/microshift-bootc/
+# TopoLVM: force lvmd to use a thin pool instead of the default thick
+# (volume-group) device class.  Since MicroShift 5.0 the microshift-topolvm
+# RPM ships the lvmd config as the host file /etc/topolvm/lvmd.yaml (upstream
+# PR #257 "Enable customized lvmd config"), which the lvmd DaemonSet mounts
+# via hostPath; the Helm-rendered ConfigMap (topolvm-lvmd-0) that older RPMs
+# shipped is gone.  So replace the RPM's default file at build time with our
+# thin-pool config instead of patching the rendered manifests.
+COPY topolvm-lvmd.yaml /usr/share/microshift-bootc/
 RUN if [ "${WITH_TOPOLVM}" = "1" ]; then \
-      mkdir -p /usr/lib/microshift/manifests.d/001-microshift-topolvm; \
-      cp /usr/share/microshift-bootc/topolvm-lvmd-thin-patch.yaml \
-        /usr/lib/microshift/manifests.d/001-microshift-topolvm/; \
-      # Append the patch path to the RPM kustomization.yaml (patches: is the
-      # last key, so a list-item append is safe and idempotent). \
-      echo '  - path: topolvm-lvmd-thin-patch.yaml' \
-        >> /usr/lib/microshift/manifests.d/001-microshift-topolvm/kustomization.yaml; \
-      # Build the patched manifests and verify thin-pool config landed. \
-      oc kustomize /usr/lib/microshift/manifests.d/001-microshift-topolvm \
-        | grep -q 'type: thin'; \
+      # Replace the RPM's default lvmd config with the thin-pool one and \
+      # verify it landed (the lvmd DaemonSet mounts this file via hostPath). \
+      install -D -m 0644 /usr/share/microshift-bootc/topolvm-lvmd.yaml \
+        /etc/topolvm/lvmd.yaml && \
+      grep -q 'type: thin' /etc/topolvm/lvmd.yaml; \
     fi
 COPY microshift-lvm.service /usr/lib/systemd/system/microshift-lvm.service
 RUN systemctl enable microshift-lvm.service
@@ -273,7 +269,7 @@ RUN /usr/local/bin/postinstall-custom.sh && \
   test -f /etc/sysctl.d/99-microshift.conf && \
   test -f "${EXTRA_CONFIG}" && \
   rpm -q microshift-networking && \
-  { [ "${WITH_TOPOLVM}" != "1" ] || { rpm -q microshift-topolvm && oc kustomize /usr/lib/microshift/manifests.d/001-microshift-topolvm | grep -q 'type: thin'; }; } && \
+  { [ "${WITH_TOPOLVM}" != "1" ] || { rpm -q microshift-topolvm && grep -q 'type: thin' /etc/topolvm/lvmd.yaml; }; } && \
   { [ "${WITH_OLM}" != "1" ] || rpm -q microshift-olm; } && \
   { [ "${WITH_MULTUS}" != "1" ] || rpm -q microshift-multus; } && \
   systemctl is-enabled microshift-lvm.service
