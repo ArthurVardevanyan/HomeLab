@@ -214,7 +214,7 @@ and running as the pod's UID:
 
 ```bash
 export KUBECONFIG=$HOME/.kube/microshift   # or okd
-IMG='docker.io/library/busybox:1.36@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662'
+IMG='docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5'
 kubectl -n sable-dns debug sable-dns-0 -c debug-read-toml --target=sable-dns \
   --image="$IMG" --profile=restricted --quiet -- \
   sh -c 'cat /proc/1/root/data/sable.toml'
@@ -248,4 +248,4 @@ kubectl -n sable-dns logs sable-dns-0 -c debug-read-toml
 
 - [Sable](https://sabledns.io)
 - [GitHub](https://github.com/drudge/sable)
-- Image: `ghcr.io/drudge/sable` (pinned `1.9.1`)
+- Image: `ghcr.io/drudge/sable` (pinned `1.10.0`)
