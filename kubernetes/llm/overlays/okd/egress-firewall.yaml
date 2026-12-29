@@ -24,6 +24,18 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+    # PurelyMail SMTP (LiteLLM smtp_email callback — invites, key-created,
+    # budget alerts). The broad public blocks below only carry 80/443, so
+    # SMTP needs its own allow. Same provider the Zitadel Terraform email
+    # resource uses.
+    - type: Allow
+      to:
+        dnsName: smtp.purelymail.com
+      ports:
+        - protocol: TCP
+          port: 587
+        - protocol: TCP
+          port: 465
     # OKD Wildcard DNS & Route VIPs (hairpin self-hosted app lookups / pasted URLs)
     - type: Allow
       to:

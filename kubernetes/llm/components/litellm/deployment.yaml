@@ -83,14 +83,48 @@ spec:
               value: "https://zitadel.arthurvardevanyan.com/oauth/v2/token"
             - name: GENERIC_USERINFO_ENDPOINT
               value: "https://zitadel.arthurvardevanyan.com/oidc/v1/userinfo"
+            # Canonical public hostname; litellm.arthurvardevanyan.com is kept
+            # as an alias on the same route/cert (see components/litellm-gateway).
             - name: PROXY_BASE_URL
-              value: "https://litellm.arthurvardevanyan.com"
+              value: "https://ai-gateway.arthurvardevanyan.com"
             - name: GENERIC_SCOPE
               value: "openid profile email"
             - name: GENERIC_USER_ID_ATTRIBUTE
               value: "sub"
             - name: GENERIC_USER_EMAIL_ATTRIBUTE
               value: "email"
+            # Email notifications (smtp_email callback): user invites,
+            # key-created, budget alerts. Same PurelyMail credentials Zitadel
+            # uses (Vault secret/smtp). Port/TLS match Zitadel's working
+            # config (STARTTLS on 587); the sender is the SMTP username, as in
+            # the Zitadel Terraform email provider.
+            - name: SMTP_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-config
+                  key: SMTP_HOST
+            - name: SMTP_PORT
+              value: "587"
+            - name: SMTP_TLS
+              value: "True"
+            - name: SMTP_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-config
+                  key: SMTP_USERNAME
+            - name: SMTP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-config
+                  key: SMTP_PASSWORD
+            - name: SMTP_SENDER_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-config
+                  key: SMTP_USERNAME
+            # Keys stay visible in the UI; don't also ship them over email.
+            - name: EMAIL_INCLUDE_API_KEY
+              value: "false"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:

@@ -23,6 +23,8 @@ authentication, caching, and cost tracking.
   - [Deployment](#deployment)
   - [OIDC / SSO](#oidc--sso)
     - [Admin UI login](#admin-ui-login)
+  - [Self-service onboarding](#self-service-onboarding)
+    - [Email notifications](#email-notifications)
   - [Metrics](#metrics)
   - [Storage](#storage)
   - [Database](#database)
@@ -416,14 +418,19 @@ homelab). Configuration is provided via environment variables in the deployment:
 | `GENERIC_SCOPE`                  | env var                                           | `openid profile email`                                     |
 | `GENERIC_USER_ID_ATTRIBUTE`      | env var                                           | `sub`                                                      |
 | `GENERIC_USER_EMAIL_ATTRIBUTE`   | env var                                           | `email`                                                    |
-| `PROXY_BASE_URL`                 | env var                                           | `https://litellm.arthurvardevanyan.com`                    |
+| `PROXY_BASE_URL`                 | env var                                           | `https://ai-gateway.arthurvardevanyan.com`                 |
 | `LITELLM_MASTER_KEY`             | `litellm-config` secret (`LITELLM_MASTER_KEY`)    | —                                                          |
 
 The `X-OpenWebUI-User-Email` header from Open WebUI is mapped to the `customer`
 role via `user_header_mappings`, enabling per-user cost tracking.
 
-The LiteLLM proxy is exposed externally at `litellm.arthurvardevanyan.com` via
-a Gateway API HTTPRoute (in `components/litellm-gateway/`).
+The LiteLLM proxy is exposed externally at `ai-gateway.arthurvardevanyan.com`
+(canonical hostname) via a Gateway API HTTPRoute (in
+`components/litellm-gateway/`). The former hostname `litellm.arthurvardevanyan.com`
+is kept as an alias on the same route and certificate during the transition;
+retire it once no consumer references it. The Zitadel OIDC app's redirect URIs
+for both hostnames are managed in
+[terraform/homelab/zitadel_litellm.tf](../../../terraform/homelab/zitadel_litellm.tf).
 
 ### Admin UI login
 
@@ -439,6 +446,52 @@ etc.) and no longer signs in to the UI.
 If you get locked out (e.g. the flag landed before any `proxy_admin` user
 existed), remove the setting and let ArgoCD roll the pods — the environment
 login comes back and the master key works on the login page again.
+
+## Self-service onboarding
+
+Anyone with a Zitadel account can onboard themselves — no per-person admin
+action beyond the one-time setup:
+
+1. The user creates their own Zitadel account (self-service signup).
+2. They log in to the LiteLLM UI (`/ui/`) with Zitadel SSO. LiteLLM
+   auto-provisions their account on first login (JIT upsert) — no invite
+   needed.
+3. New accounts get the defaults in `litellm_settings.default_internal_user_params`
+   (`litellm.yaml`): `internal_user` role and the `qwen4-35b-a3b` model only.
+   The model allowlist is the spend cap — it excludes the paid `kimi-k3.1-pro`
+   and `qwen3.8-flash-next` aliases, so self-service users can only run the
+   local model (electricity-scale cost). No budget is set for now; add
+   `max_budget`/`budget_duration` there if that changes.
+4. The user mints their own API keys in the UI and points any
+   OpenAI-compatible client at `https://ai-gateway.arthurvardevanyan.com/v1`
+   with their key.
+
+Notes:
+
+- `default_internal_user_params` applies only to users auto-provisioned on
+  first SSO login. Invited/managed users (admins, programmatic consumers in
+  the table above) keep whatever role and allowlist they were created with —
+  see [API keys, teams, and model allowlists](#api-keys-teams-and-model-allowlists).
+- Self-service users are `internal_user`: they see and manage only their own
+  keys and spend. `proxy_admin` remains admin-only (invite via Internal
+  Users → Invite User).
+- If a self-service user later needs another model (e.g.
+  `qwen4-35b-a3b-agentic` for running their own Lightspeed against this
+  gateway), add it to `default_internal_user_params.models` (applies to
+  future sign-ins) or set it on their user/key/team directly — remember the
+  key ∩ team allowlist intersection.
+
+### Email notifications
+
+The `smtp_email` callback (in `litellm_settings.callbacks`) sends user-invite,
+key-created, and budget-alert emails through the same PurelyMail account
+Zitadel uses (Vault `secret/smtp` — `host`/`username`/`password`, pulled into
+`litellm-config` by `secret.yaml`). The sender address is the SMTP username
+(same convention as the Zitadel Terraform email provider). `SMTP_PORT`/`SMTP_TLS`
+are pinned in `deployment.yaml` (587/STARTTLS); the `llm` namespace
+EgressFirewall allows `smtp.purelymail.com` on 465/587 because the broad
+public egress blocks only carry 80/443. `EMAIL_INCLUDE_API_KEY=false` keeps
+keys out of email bodies — they remain visible in the UI.
 
 ## Metrics
 
