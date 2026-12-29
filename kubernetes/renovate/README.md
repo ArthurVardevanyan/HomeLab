@@ -26,7 +26,6 @@ These images were found in files but do not appear to be managed by Renovate (no
 | `docker.io/grafana/promtail:2.9.9@sha256:1ee94323aed873a5c6967656f2fa8595e7830c7d0545b46a5a7de130ae21caa5`                                                                                    |
 | `docker.io/kubernetesui/dashboard:v2.7.0@sha256:ca93706ef4e400542202d620b8094a7e4e568ca9b1869c71b053cdf8b5dc3029`                                                                             |
 | `docker.io/kubernetesui/metrics-scraper:v1.0.9@sha256:9b599f50dc7bfdfe71f021a4859fe19f74baf2135a8538ba1c1013832b7a66b4`                                                                       |
-| `docker.io/linuxserver/unifi-network-application:8.5.6-ls68`                                                                                                                                  |
 | `docker.io/nextcloud:33.0.0-fpm`                                                                                                                                                              |
 | `docker.io/rook/ceph:master`                                                                                                                                                                  |
 | `docker.io/rook/ceph:v1.18.7`                                                                                                                                                                 |

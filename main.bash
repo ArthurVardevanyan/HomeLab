@@ -167,8 +167,6 @@ stateful_workload_stop() {
   kubectl scale --replicas=0 -n zitadel deployment/zitadel
 
   # kubectl scale --replicas=0 -n mongodb-operator deployments/mongodb-kubernetes-operator
-  # kubectl scale --replicas=0 -n unifi-network-application statefulset/unifi-network-application
-  # kubectl scale --replicas=0 -n unifi-network-application statefulset/mongo-unifi-network-application
 
   kubectl annotate cluster -n quay clair --overwrite cnpg.io/hibernation=on
   kubectl annotate cluster -n finance-tracker finance --overwrite cnpg.io/hibernation=on
