@@ -46,7 +46,6 @@ graph TD
         MainScript -->|triggers| Ansible[Ansible Playbooks]
         Ansible -->|configures| BareMetal[Physical Servers]
         Ansible -->|configures| KVM[KVM Hypervisors]
-        Ansible -->|configures| Desktops[Workstations]
     end
 
     subgraph "Cluster Layer (OKD)"
@@ -76,7 +75,7 @@ graph TD
 
 ```plaintext
 ├── .agents/             # Skill libraries consumed by AI coding agents
-├── ansible/             # Ansible playbooks for node configuration (KVM, Servers, Desktops)
+├── ansible/             # Ansible playbooks for node configuration (KVM, Servers)
 │   ├── playbooks/      # Reusable Ansible playbooks
 │   └── inventory       # Host inventory
 ├── containers/         # Custom container images (Toolbox, Utilities)

@@ -112,16 +112,20 @@ spec:
 
         echo "${PULL_SECRET}" > /tmp/pull_secret.json
 
-        export CHECK=""
+        # Use an array so an empty CHECK expands to zero words. A quoted
+        # scalar ("${CHECK}") always passes one argument — an empty string
+        # when DRY_RUN is not true — which ansible-playbook's argparse
+        # rejects with "error: unrecognized arguments".
+        CHECK_ARGS=()
         if [[ "${DRY_RUN}" = "true" ]]; then
-          export CHECK="--check"
+          CHECK_ARGS+=(--check)
         fi
 
         for PLAYBOOK in ${PLAYBOOKS//,/ }
         do
         sed -i "s,##,,g"  "${WORKSPACE_DATA_PATH}"/ansible/"${PLAYBOOK}".yaml
         ansible-playbook -e "ansible_ssh_timeout=1" -i "${WORKSPACE_DATA_PATH}"/ansible/inventory "${WORKSPACE_DATA_PATH}"/ansible/"${PLAYBOOK}".yaml \
-          --extra-vars "ansible_become_pass=\"${SUDO}\" ansible_ssh_pass=\"${SUDO}\" ansible_python_interpreter=/usr/bin/python3" -e 'ansible_python_interpreter=/usr/bin/python3' "${CHECK}"
+          --extra-vars "ansible_become_pass=\"${SUDO}\" ansible_ssh_pass=\"${SUDO}\" ansible_python_interpreter=/usr/bin/python3" -e 'ansible_python_interpreter=/usr/bin/python3' "${CHECK_ARGS[@]}"
         done
   volumes:
     - name: ssh
