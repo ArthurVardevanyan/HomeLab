@@ -130,20 +130,24 @@ model. When switching models you must update **both** the key and its team;
 updating only the key still 403s (this is exactly what happened on
 2026-12-09, see the incident note below).
 
-Current consumers (updated 2026-12-09):
+Current consumers (updated 2026-12-29):
 
-| Consumer             | Key alias    | Secret (delivery)                                                                        | Team         | Allowed models                                                            |
-| -------------------- | ------------ | ---------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------- |
-| OpenShift Lightspeed | `lightspeed` | `openshift-lightspeed/lightspeed-llm-credentials` (`apitoken`)                           | `lightspeed` | `qwen4-35b-a3b`, `qwen4-35b-a3b-agentic`                                  |
-| pr-agent             | `pr-agent`   | `pr-agent/pr-agent-secret` (`openai_api_key`)                                            | `pr-agent`   | `qwen4-35b-a3b`                                                           |
-| Open WebUI           | `open-webui` | `llm/open-webui-config` (`LITELLM_API_KEY`, from Vault `homelab/llm/litellm/open-webui`) | `open-webui` | `kimi-k3.1-pro`, `qwen4-35b-a3b`, `qwen3.8-flash-next`, `qwen3-embedding` |
+| Consumer               | Key alias     | Secret (delivery)                                                                        | Team         | Allowed models                                                            |
+| ---------------------- | ------------- | ---------------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------- |
+| OpenShift Lightspeed   | `lightspeed`  | `openshift-lightspeed/lightspeed-llm-credentials` (`apitoken`)                           | `lightspeed` | `qwen4-35b-a3b`, `qwen4-35b-a3b-agentic`                                  |
+| pr-agent               | `pr-agent`    | `pr-agent/pr-agent-secret` (`openai_api_key`)                                            | `pr-agent`   | `qwen4-35b-a3b`                                                           |
+| pr-agent (jw instance) | `pr-agent-jw` | `pr-agent/pr-agent-jw-llm-secret` (`openai_api_key`)                                     | `pr-agent`   | `qwen4-35b-a3b`                                                           |
+| Open WebUI             | `open-webui`  | `llm/open-webui-config` (`LITELLM_API_KEY`, from Vault `homelab/llm/litellm/open-webui`) | `open-webui` | `kimi-k3.1-pro`, `qwen4-35b-a3b`, `qwen3.8-flash-next`, `qwen3-embedding` |
 
 Open WebUI used to authenticate with the LiteLLM **master key** (it was the
 gateway's largest consumer by volume); on 2026-12-09 it was migrated to the
 dedicated virtual key above so a web-facing compromise can no longer expose
 full gateway admin. The master key remains for runbook API calls only — since
 `disable_env_credential_login` it no longer signs in to the admin UI (see
-[Admin UI login](#admin-ui-login)).
+[Admin UI login](#admin-ui-login)). The pr-agent jw instance (second pr-agent
+deployment, `kubernetes/pr-agent/overlays/jw`) likewise uses a dedicated
+`pr-agent-jw` key on the shared `pr-agent` team, so spend attribution,
+rotation, and revocation are per-consumer.
 
 To update after a model switch, run from inside the litellm pod with the
 master key (`litellm-config/LITELLM_MASTER_KEY`) — update the key AND its
