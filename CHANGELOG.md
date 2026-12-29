@@ -56,26 +56,26 @@ This document analyzes the git history of the HomeLab project, grouping changes 
 
 ## Summary
 
-| Era                 | Timeframe  | Orchestration      | Management                | CI/CD & Source Control | Storage                | Observability                                  | Networking                    | Security & Identity               |
-| :------------------ | :--------- | :----------------- | :------------------------ | :--------------------- | :--------------------- | :--------------------------------------------- | :---------------------------- | :-------------------------------- |
-| **Windows Server**  | Early 2016 | -                  | RDP, GUI                  | -                      | NTFS                   | -                                              | -                             | Active Directory                  |
-| **Vmware/Windows**  | Late 2016  | VMware Workstation | GUI                       | -                      | Local vmdk             | -                                              | Bridged/NAT                   | -                                 |
-| **Vmware/Linux**    | 2017-2018  | Systemd/Manual     | Shell, Webmin             | -                      | FreeNAS                | -                                              | pfSense                       | -                                 |
-| **Storage**         | 2019       | VMs                | Shell                     | -                      | FreeNAS                | -                                              | pfSense (VM)                  | -                                 |
-| **VFIO**            | 2020       | KVM / VMware       | Shell                     | -                      | TrueNAS Core           | -                                              |                               | -                                 |
-| **Docker**          | Early 2021 | Docker Compose     | Shell Scripts, Portainer  | GitLab                 | Local Bind Mounts      | -                                              | MacVLAN (L2), ISP Router      | -                                 |
-| **K3s**             | Late 2021  | K3s                | Ansible (IaC)             | GitLab CI              | Longhorn (Block)       | Prometheus, Grafana                            | Traefik, Flannel              | Vault, Bitwarden                  |
-| **OKD**             | Early 2022 | OKD (OpenShift)    | ArgoCD (GitOps)           | Tekton, Gitea, Quay    | MinIO, ODF (Rook)      | -                                              | SDN, Routes, MetalLB, pfSense | -                                 |
-| **Security**        | Late 2022  | OKD                | ArgoCD                    | Tekton, Gitea          | Ceph / ODF             | Stackrox, Smoke Tests                          | SDN, Routes, pfSense          | Clair                             |
-| **Identity**        | Early 2023 | OKD                | ArgoCD                    | Tekton, Gitea          | Ceph / ODF             | Network Observability                          | SDN, Routes, pfSense          | Zitadel (OIDC)                    |
-| **DevExp**          | Late 2023  | OKD                | ArgoCD                    | Tekton, Gitea          | Ceph / ODF             | -                                              | SDN, Routes, pfSense          | Kyverno                           |
-| **Network/Storage** | Early 2024 | OKD                | ArgoCD                    | Tekton, Gitea          | Ceph / ODF             | -                                              | Kube-VIP, UniFi               | External Secrets                  |
-| **Virt**            | Late 2024  | OKD / MicroShift   | AWX, Netbox               | Tekton, Gitea          | Ceph, LVM              | Loki, Logging                                  | Cloudflare DDNS               | -                                 |
-| **Bare Metal**      | Early 2025 | OKD IPI / SNO      | Agent Installer           | Tekton, Gitea          | Ceph, LVM              | Power Monitoring                               | OVN-K8s                       | KFCA                              |
-| **Accel**           | Late 2025  | OKD IPI            | Agent Installer           | Tekton, Gitea          | Ceph, LVM              | VictoriaMetrics, Dragonfly                     | Gateway API, Service Mesh     | NetworkPolicy                     |
-| **Resilience**      | Early 2026 | OKD IPI            | ~~Renovate~~ (GitHub App) | Tekton, Gitea          | Ceph, CNPG             | Wire-Tap                                       | BGP, Gateway API              | Coraza WAF                        |
-| **AI, LLM & GPU**   | Mid 2026   | OKD IPI            | Renovate + gitops-ci      | Tekton, Gitea          | Ceph, CNPG             | VictoriaMetrics, Dragonfly                     | BGP, Gateway API              | NetworkPolicy, WAF                |
-| **OKD 5.0**         | Late 2026  | OKD IPI 5.0        | gitops-operator (GitOps)  | Tekton, Gitea, Chains  | Ceph 1.20 (sole), CNPG | VictoriaMetrics, Dragonfly, Lightspeed, Perses | Gateway ListenerSets, BGP     | NetworkPolicy, MAP, cosign + SBOM |
+| Era                 | Timeframe  | Orchestration      | Management                          | CI/CD & Source Control | Storage                | Observability                                  | Networking                    | Security & Identity               |
+| :------------------ | :--------- | :----------------- | :---------------------------------- | :--------------------- | :--------------------- | :--------------------------------------------- | :---------------------------- | :-------------------------------- |
+| **Windows Server**  | Early 2016 | -                  | RDP, GUI                            | -                      | NTFS                   | -                                              | -                             | Active Directory                  |
+| **Vmware/Windows**  | Late 2016  | VMware Workstation | GUI                                 | -                      | Local vmdk             | -                                              | Bridged/NAT                   | -                                 |
+| **Vmware/Linux**    | 2017-2018  | Systemd/Manual     | Shell, Webmin                       | -                      | FreeNAS                | -                                              | pfSense                       | -                                 |
+| **Storage**         | 2019       | VMs                | Shell                               | -                      | FreeNAS                | -                                              | pfSense (VM)                  | -                                 |
+| **VFIO**            | 2020       | KVM / VMware       | Shell                               | -                      | TrueNAS Core           | -                                              |                               | -                                 |
+| **Docker**          | Early 2021 | Docker Compose     | Shell Scripts, Portainer            | GitLab                 | Local Bind Mounts      | -                                              | MacVLAN (L2), ISP Router      | -                                 |
+| **K3s**             | Late 2021  | K3s                | Ansible (IaC)                       | GitLab CI              | Longhorn (Block)       | Prometheus, Grafana                            | Traefik, Flannel              | Vault, Bitwarden                  |
+| **OKD**             | Early 2022 | OKD (OpenShift)    | ArgoCD (GitOps)                     | Tekton, Gitea, Quay    | MinIO, ODF (Rook)      | -                                              | SDN, Routes, MetalLB, pfSense | -                                 |
+| **Security**        | Late 2022  | OKD                | ArgoCD                              | Tekton, Gitea          | Ceph / ODF             | Stackrox, Smoke Tests                          | SDN, Routes, pfSense          | Clair                             |
+| **Identity**        | Early 2023 | OKD                | ArgoCD                              | Tekton, Gitea          | Ceph / ODF             | Network Observability                          | SDN, Routes, pfSense          | Zitadel (OIDC)                    |
+| **DevExp**          | Late 2023  | OKD                | ArgoCD                              | Tekton, Gitea          | Ceph / ODF             | -                                              | SDN, Routes, pfSense          | Kyverno                           |
+| **Network/Storage** | Early 2024 | OKD                | ArgoCD                              | Tekton, Gitea          | Ceph / ODF             | -                                              | Kube-VIP, UniFi               | External Secrets                  |
+| **Virt**            | Late 2024  | OKD / MicroShift   | AWX, Netbox                         | Tekton, Gitea          | Ceph, LVM              | Loki, Logging                                  | Cloudflare DDNS               | -                                 |
+| **Bare Metal**      | Early 2025 | OKD IPI / SNO      | Agent Installer                     | Tekton, Gitea          | Ceph, LVM              | Power Monitoring                               | OVN-K8s                       | KFCA                              |
+| **Accel**           | Late 2025  | OKD IPI            | Agent Installer                     | Tekton, Gitea          | Ceph, LVM              | VictoriaMetrics, Dragonfly                     | Gateway API, Service Mesh     | NetworkPolicy                     |
+| **Resilience**      | Early 2026 | OKD IPI            | ~~Renovate~~ (GitHub App)           | Tekton, Gitea          | Ceph, CNPG             | Wire-Tap                                       | BGP, Gateway API              | Coraza WAF                        |
+| **AI, LLM & GPU**   | Mid 2026   | OKD IPI            | Renovate + gitops-ci                | Tekton, Gitea          | Ceph, CNPG             | VictoriaMetrics, Dragonfly                     | BGP, Gateway API              | NetworkPolicy, WAF                |
+| **OKD 5.0**         | Late 2026  | OKD IPI 5.0        | gitops-operator, AI-assisted GitOps | Tekton, Gitea, Chains  | Ceph 1.20 (sole), CNPG | VictoriaMetrics, Dragonfly, Lightspeed, Perses | Gateway ListenerSets, BGP     | NetworkPolicy, MAP, cosign + SBOM |
 
 ## 1. Windows Server (Early 2016)
 
@@ -379,20 +379,23 @@ Focus on AI hardware acceleration, LLM infrastructure, CI pipeline modernization
 
 ## 18. OKD 5.0 (Late 2026)
 
-The platform crosses into **OKD 5.0** and converges on first-party operators and in-tree APIs, with a signed supply chain and a second edge site.
+The platform crosses into **OKD 5.0** and converges on first-party operators and in-tree APIs, with a signed supply chain, an AI-assisted operations stack, and a second edge site.
 
 ### Key Characteristics
 
-- **Platform:** OKD **5.0**.
+- **Platform:** OKD **5.0** (pinned at **5.0.0-okd-scos.10**, channel `stable-scos-5`).
 - **GitOps:** ArgoCD migrated to the **Red Hat OpenShift GitOps Operator**.
-- **Networking:** Per-app Gateway **ListenerSets**, **Sable DNS** replacing Technitium.
+- **AI-Assisted GitOps:** **GitOps AI** troubleshooting, **pr-agent** AI code review (dedicated GitHub App instance), **Lightspeed** agentic analyses, and the **OpenShift MCP Server**.
+- **Networking:** Per-app Gateway **ListenerSets**, **Sable DNS** replacing Technitium, **anycast DNS VIP** via BGP.
 - **Storage:** **Ceph 1.20** as the sole backend (Longhorn configs removed).
 - **Policy:** **Kyverno retired** in favour of in-tree **MutatingAdmissionPolicy** (42 MAPs and bindings, no third-party admission webhook).
 - **Supply Chain:** **Tekton Chains** SBOM and image signing, **Gitea GPG** commit signing.
-- **Security:** **Advanced Cluster Security (StackRox) 5.0** with the ACS **ConsolePlugin**.
+- **Security:** **Advanced Cluster Security (StackRox) 5.0** with the ACS **ConsolePlugin**, run by the **stackrox-operator**; **Coraza WAF v0.6.0** (ECDS + envoy-coraza).
 - **Observability:** **Perses** dashboards served by the **Observability Operator**.
-- **Provisioning & Edge:** **metal3 + iPXE** worker provisioning, **MicroShift BootC**, and the **DC2 MicroShift cluster**.
+- **Autoscaling:** **VPA** adoption across monitoring, logging, Tekton, and StackRox workloads.
+- **Provisioning & Edge:** **metal3 + iPXE** dynamic worker provisioning, **MicroShift BootC**, and the **DC2 MicroShift cluster** (Minisforum S100).
 - **Workloads:** **media-ingest** (AV1), the **OpenShift Lightspeed** agentic runtime and the **OpenShift MCP Server**.
+- **LLM Stack:** **Qwen4-35B-A3B** chat on standalone **xe-serve** (XeBit4, TP=2) with on-demand **vLLM XPU** models, **vLLM BF16** embeddings, and **Kimi K3.1 Pro** via Cloudflare AI Gateway.
 - **Tuning:** etcd **`controlPlaneHardwareSpeed: Slower`** for DRAM-less master SSDs, **gpu-power-manager** for Intel Arc power capping.
 - **Slimming:** **Eclipse Che**, **UDI**, and the **Container Security (Clair) operator** retired.
 
@@ -414,3 +417,16 @@ The platform crosses into **OKD 5.0** and converges on first-party operators and
 - **November 11, 2026**: Platform slimmed — **Longhorn**, **Eclipse Che**, **UDI**, and the **Container Security (Clair) operator** retired, leaving **Ceph** as the sole storage backend.
 - **November 12, 2026**: Control-plane and GPU tuning — etcd **`controlPlaneHardwareSpeed: Slower`** for DRAM-less master SSDs, the **gpu-power-manager** DaemonSet for Intel Arc power limits, and NetObserv/MetalLB reconciliation fixes.
 - **December 2026**: **Sable DNS** replaces Technitium as the homelab DNS server (clustering, blocking, DNS-over-HTTPS).
+- **December 8, 2026**: **Qwen4-35B-A3B vLLM FP8 (TP=2)** becomes the default chat model; Open WebUI moves to a dedicated LiteLLM virtual key.
+- **December 13, 2026**: OKD upgrade to **5.0.0-okd-scos.10** (channel `stable-scos-5`).
+- **December 14, 2026**: **gpu-1** hardware refresh — new motherboard with a reworked NIC/PCIe layout.
+- **December 15, 2026**: **Minecraft** friends-only vanilla server for OKD.
+- **December 18, 2026**: **GitOps AI** (AI-assisted troubleshooting) enabled; **ESPHome device builder** component added.
+- **December 20, 2026**: Console CR managed via a dedicated **openshift-console** app.
+- **December 21, 2026**: **StackRox** migrated to the **stackrox-operator** (Central/SecuredCluster CRs, one app per cluster, Gateway API TLS passthrough for remote sensors).
+- **December 22, 2026**: Chat models cut over to standalone **xe-serve** (XeBit4); **Coraza WAF v0.6.0** (ECDS + envoy-coraza); **Open WebUI** moved to the upstream image (fork retired); **vLLM BF16** embeddings trial.
+- **December 23, 2026**: **Anycast DNS VIP** (10.101.9.53) via BGP; DNS failover hardened after the dc1 MicroShift outage.
+- **December 25, 2026**: **Lightspeed** agentic analyses hardened (DeepAgents harness, analysis budgets, sandbox RBAC).
+- **December 26, 2026**: **Perses** xe-serve dashboard with thanos-querier datasource.
+- **December 27, 2026**: **VPAs** for monitoring workloads; ARC controller updated to 0.15.1.
+- **December 28, 2026**: **pr-agent** gains a dedicated GitHub App instance.

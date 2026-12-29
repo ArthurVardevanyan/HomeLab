@@ -87,7 +87,8 @@ graph TD
 ├── machineConfigs/     # Ignition/Preseed configs for machine provisioning
 ├── okd/                # OpenShift/OKD specific installation configs
 │   ├── agent-config.yaml   # Node definitions for Agent Installer
-│   └── install-config.yaml # Cluster configuration
+│   ├── install-config.yaml # Cluster configuration
+│   └── okd-nodes/          # BareMetalHost definitions for metal3 provisioning
 ├── tekton/             # Tekton Pipelines and Tasks
 │   ├── base/           # Base Tekton configurations
 │   ├── overlays/       # Environment-specific overlays
@@ -122,29 +123,35 @@ graph TD
 
 <https://www.okd.io/>
 
-| Kubernetes Channel | OKD Version | OKD Channel   | OKD OS                    | Storage Layer |
-| ------------------ | ----------- | ------------- | ------------------------- | ------------- |
-| v1.35.\*           | 4.22-\*     | stable-scos-4 | CentOS Stream CoreOS 10.0 | CEPH          |
+| Kubernetes Channel | OKD Version | OKD Channel   | OKD OS                               | Storage Layer |
+| ------------------ | ----------- | ------------- | ------------------------------------ | ------------- |
+| v1.36.\*           | 5.0-\*      | stable-scos-5 | CentOS Stream CoreOS 10.0 (Coughlan) | CEPH          |
 
 #### Machines
 
 [CPU Benchmark](https://www.cpubenchmark.net/compare/Intel-i5-6600-vs-AMD-RX-427BB-vs-Intel-i3-2130-vs-AMD-GX-415GA-SOC-vs-AMD-Ryzen-7-5700G/2594vs2496vs755vs2081vs4323)
 
-| Machine    | Model          | CPU        | CPU | Mem  | Storage                           | Networking              | ZFS Storage                       | Status         |
-| ---------- | -------------- | ---------- | --- | ---- | --------------------------------- | ----------------------- | --------------------------------- | -------------- |
-| MicroShift | Raspberry Pi 5 | BCM2712    | 4   | 8G   | 1TB NVME                          | 1x1GbE                  | N/A                               | MicroShift     |
-| server-1   | N/A            | R7-5700G   | 16  | 128G | 2x4TB NVME, 2x1TB SSD, 2x.5TB SSD | 4x10Gbe (DAC) && 4x1GbE | N/A                               | OpenShift/OKD  |
-| server-2   | N/A            | R7-5700G   | 16  | 128G | 2x4TB NVME, 2x1TB SSD,2x.5TB SSD  | 4x10Gbe (DAC) && 4x1GbE | N/A                               | OpenShift/OKD  |
-| server-3   | N/A            | R7-5700G   | 16  | 128G | 2x4TB NVME, 2x1TB SSD,2x.5TB SSD  | 4x10Gbe (DAC) && 4x1GbE | N/A                               | OpenShift/OKD  |
-| worker-1   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | OpenShift/OKD  |
-| worker-2   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | OpenShift/OKD  |
-| worker-3   | MS-A1-A5870    | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | OpenShift/OKD  |
-| gpu-1      | N/A            | R5-3600    | 12  | 96GB | 2x1TB NVME                        | 1x10Gbe && 1x2.5Gbe     | N/A                               | OpenShift/OKD  |
-| TrueNas    | unas-pro       | Arm Cortex | 4   | 8G   | N/A                               | 1x2.5Gbe && 1x1GbE      | 3x2TB RaidZ1 SSD                  | TrueNas        |
-| UNAS       | Hp ProDesk     | i5-6600    | 4   | 32G  | 120G SSD Boot Mirror              | 1x1Gbe && 1x10GbE       | 4x4TB Raid6 HDD / 3x2TB Raid5 SSD | UNAS           |
-| pfSense    | Hp t730        | RX-427BB   | 4   | 4G   | 16G SSD                           | 4x1GbE                  | N/A                               | Decommissioned |
-| Bare Metal | Hp t620        | GX-415GA   | 4   | 6G   | 16G SSD & 16G USB                 | 1x1GbE                  | N/A                               | Decommissioned |
-| Spare      | Hp p7-1226s    | i3-2130    | 4   | 8G   | 240G SSD                          |                         | N/A                               | Decommissioned |
+| Machine        | Model           | CPU        | CPU | Mem  | Storage                           | Networking              | ZFS Storage                       | Status           |
+| -------------- | --------------- | ---------- | --- | ---- | --------------------------------- | ----------------------- | --------------------------------- | ---------------- |
+| MicroShift     | Raspberry Pi 5  | BCM2712    | 4   | 8G   | 1TB NVME                          | 1x1GbE                  | N/A                               | MicroShift       |
+| MicroShift DC2 | Minisforum S100 | Intel N100 | 4   | 8G   | 256G UFS 2.1                      | 1x2.5GbE (PoE)          | N/A                               | MicroShift       |
+| server-1       | N/A             | R7-5700G   | 16  | 128G | 2x4TB NVME, 2x1TB SSD, 2x.5TB SSD | 4x10Gbe (DAC) && 4x1GbE | N/A                               | OpenShift/OKD    |
+| server-2       | N/A             | R7-5700G   | 16  | 128G | 2x4TB NVME, 2x1TB SSD,2x.5TB SSD  | 4x10Gbe (DAC) && 4x1GbE | N/A                               | OpenShift/OKD    |
+| server-3       | N/A             | R7-5700G   | 16  | 128G | 2x4TB NVME, 2x1TB SSD,2x.5TB SSD  | 4x10Gbe (DAC) && 4x1GbE | N/A                               | OpenShift/OKD    |
+| worker-1       | MS-A1-A5870     | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | Dynamic (metal3) |
+| worker-2       | MS-A1-A5870     | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | Dynamic (metal3) |
+| worker-3       | MS-A1-A5870     | R7-8700G   | 16  | 32G  | 1x1TB NVME                        | 2x2.5GbE                | N/A                               | Dynamic (metal3) |
+| gpu-1          | N/A             | R5-3600    | 12  | 96GB | 2x1TB NVME                        | 1x10Gbe && 1x2.5Gbe     | N/A                               | OpenShift/OKD    |
+| TrueNas        | unas-pro        | Arm Cortex | 4   | 8G   | N/A                               | 1x2.5Gbe && 1x1GbE      | 3x2TB RaidZ1 SSD                  | TrueNas          |
+| UNAS           | Hp ProDesk      | i5-6600    | 4   | 32G  | 120G SSD Boot Mirror              | 1x1Gbe && 1x10GbE       | 4x4TB Raid6 HDD / 3x2TB Raid5 SSD | UNAS             |
+| pfSense        | Hp t730         | RX-427BB   | 4   | 4G   | 16G SSD                           | 4x1GbE                  | N/A                               | Decommissioned   |
+| Bare Metal     | Hp t620         | GX-415GA   | 4   | 6G   | 16G SSD & 16G USB                 | 1x1GbE                  | N/A                               | Decommissioned   |
+| Spare          | Hp p7-1226s     | i3-2130    | 4   | 8G   | 240G SSD                          |                         | N/A                               | Decommissioned   |
+
+> `worker-1/2/3` are dynamic workers: BareMetalHosts provisioned on demand via
+> **metal3 + custom iPXE** (see [okd/okd-nodes](okd/okd-nodes/)) and powered off
+> when idle. **MicroShift DC2** (Minisforum S100) is the second edge site,
+> running Sable DNS and a subset of workloads synced by ArgoCD.
 
 | Machine  | PPT | CPU Curve | GFX Curve | CPU Frequency | vMem | Memory Freq | Boost    |
 | -------- | --- | --------- | --------- | ------------- | ---- | ----------- | -------- |
@@ -209,7 +216,7 @@ graph TD
 | **PCI Slot 2**   | `0000:10:00.0` (card1/renderD129 — Gen4 x8 link, 16 GT/s ≈ 15.75 GB/s per direction)                                               |
 | **KMD**          | `xe`                                                                                                                               |
 | **K8s Resource** | `gpu.intel.com/xe` — 6 allocatable (3 per card, balanced; LLM reserves 4 to span both)                                             |
-| **Workload**     | Transcoding (Plex/Immich, VA-API), LLM inference (vLLM XPU chat + llama.cpp SYCL embeddings), AI/ML experiments                    |
+| **Workload**     | Transcoding (Plex/Immich, VA-API), LLM inference (xe-serve XeBit4 chat + vLLM BF16 embeddings), AI/ML experiments                  |
 | **Power Tuning** | ~155W per GPU via privileged DaemonSet — see [gpu-power-manager.yaml](kubernetes/intel-device-plugins/base/gpu-power-manager.yaml) |
 
 > See [kubernetes/intel-device-plugins](kubernetes/intel-device-plugins/README.md)
@@ -287,7 +294,8 @@ subgraph "OpenShift/OKD"
 end
 
 subgraph Edge
-    router---|1GbE|microshift[<center>MicroShift / PiHole<br>10.101.1.7</center>]
+    router---|1GbE|microshift[<center>MicroShift / Sable DNS<br>10.101.1.7</center>]
+    dc2[<center>MicroShift DC2 (remote)<br>Minisforum S100</center>]
 end
 ```
 
@@ -355,39 +363,46 @@ end
 
 ### 3. GitOps & Applications (`/kubernetes`)
 
-- **Controller**: **ArgoCD** watches this repository and syncs the state of the cluster.
+- **Controller**: **ArgoCD**, managed by the **Red Hat OpenShift GitOps Operator**, watches this repository and syncs the state of the cluster.
 - **Storage Strategy**:
   - **Rook-Ceph**: Block, Object, and File storage for the cluster.
   - **MinIO**: S3-compatible object storage for applications.
   - **CloudNative-PG**: Cloud-native PostgreSQL operator for database workloads.
 - **AI / LLM Inference**:
-  - **llama-swap + vLLM (XPU)**: Local LLM inference on the Intel Arc GPUs (chat via vLLM XPU, embeddings via llama.cpp SYCL).
+  - **xe-serve + llama-swap + vLLM (XPU)**: Local LLM inference on the Intel Arc GPUs — chat via standalone **xe-serve** (XeBit4), embeddings via **vLLM BF16** pooling, and 35B/27B MTP models via on-demand **vLLM XPU**.
   - **Open WebUI**: Chat frontend for local LLM inference.
+  - **OpenShift Lightspeed**: Agentic runtime for cluster insights and analyses against the local models.
+  - **OpenShift MCP Server**: Model Context Protocol server exposing cluster APIs to AI agents.
   - **Intel Device Plugins**: OLM operator exposing `gpu.intel.com/xe` GPU resources.
   - **Node Feature Discovery**: Labels GPU-capable nodes (Intel `xe` KMD detection).
 - **Observability Stack**:
   - **VictoriaMetrics**: Long-term metrics storage (replaced Prometheus remote write).
   - **Prometheus & Grafana**: Metrics collection and visualization.
+  - **Perses**: Dashboards served by the Observability Operator.
   - **Loki**: Log aggregation.
   - **Wire-Tap**: Network traffic inspection and analysis.
-  - **StackRox (ACS)**: Kubernetes security and compliance.
   - **Network Observability**: Flow logs and traffic analysis.
   - **Dragonfly Operator**: In-cluster image caching.
 - **Security**:
+  - **StackRox (ACS)**: Kubernetes security and compliance, run by the stackrox-operator (Central/SecuredCluster CRs).
   - **Vault**: Secret management.
   - **Cert-Manager**: Automated certificate management.
   - **External Secrets**: Syncing secrets from external providers.
-  - **Coraza WAF**: Web application firewall.
+  - **Coraza WAF**: Web application firewall (v0.6.0, ECDS + envoy-coraza).
 - **Home Automation**:
   - **Home Assistant**: Central automation hub.
-  - **ESPHome**: Microcontroller management.
+  - **ESPHome**: Microcontroller management (with device builder component).
 - **DevOps**:
   - **Gitea**: Self-hosted Git service.
   - **Tekton**: CI/CD pipelines.
+  - **Tekton Chains**: SBOM generation and image signing.
+  - **pr-agent**: AI pull-request review (dedicated GitHub App instance).
+  - **GitOps AI**: AI-assisted troubleshooting for ArgoCD syncs.
+  - **ARC (Actions Runner Controller)**: Self-hosted GitHub Actions runners.
   - **Renovate**: Automated dependency management (GitHub App).
   - **Docker Registry**: In-cluster container image registry.
 - **DNS**:
-  - **Sable DNS**: Primary DNS server, with multi-node clustering.
+  - **Sable DNS**: Primary DNS server, with multi-node clustering and an anycast VIP (10.101.9.53) via BGP.
   - **External DNS (UniFi)**: Automatic DNS record management for UniFi controller.
 
 ### 4. Tooling (`/containers`, `main.bash`)
