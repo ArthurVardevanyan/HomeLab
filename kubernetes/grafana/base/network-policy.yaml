@@ -183,31 +183,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-loki
-  namespace: grafana
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-  labels:
-    app.kubernetes.io/instance: grafana
-spec:
-  policyTypes:
-    - Egress
-  podSelector: {}
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: loki
-          podSelector:
-            matchLabels:
-              app: loki
-      ports:
-        - protocol: TCP
-          port: 3100
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: allow-internal-egress
   namespace: grafana
   annotations:
