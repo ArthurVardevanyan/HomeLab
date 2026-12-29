@@ -1,0 +1,26 @@
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: external-secrets-management-console-operator
+  namespace: openshift-secrets-management
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/instance: external-secrets-management-console-operator
+spec:
+  channel: stable-v1
+  installPlanApproval: Manual
+  name: external-secrets-management-console-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace
+  startingCSV: external-secrets-management-console-operator.v1.0.0
+  config:
+    # OLM applies and re-applies these on reconcile; Git is the source of truth.
+    resources:
+      limits:
+        cpu: 200m
+        memory: 512Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
