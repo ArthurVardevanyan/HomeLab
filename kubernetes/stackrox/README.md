@@ -164,8 +164,10 @@ the service certificate is regenerated without the sensor SAN.
 
 ### Upgrades
 
-Bump the operator image in `base/operator/deployment.yaml`. Renovate tracks it
-with a Docker datasource comment. On operator upgrade, the reconciler re-renders
+Bump the operator image in `base/operator/deployment.yaml`. The pin is manual
+by design (unmanaged by Renovate, #1071): bump it only through a human PR that
+reviews the full release surface, with CRDs and RBAC re-rendered from the
+`stackrox-operator` Helm chart. On operator upgrade, the reconciler re-renders
 its bundled charts and upgrades each existing release; operand workloads roll to
 the new version automatically. CRDs carry `helm.sh/resource-policy: keep`.
 
