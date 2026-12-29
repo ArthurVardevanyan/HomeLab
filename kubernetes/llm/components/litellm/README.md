@@ -328,7 +328,7 @@ Adjust for models with different throughput characteristics:
 
 - `kubernetes/llm/components/litellm/litellm.yaml` — `input_cost_per_token` and
   `output_cost_per_token` for each model alias
-- `machineConfigs/desktop/home/arthur/.config/opencode/opencode.json` — `cost`
+- `machineConfigs/home/home/arthur/.config/opencode/opencode.json` — `cost`
   fields (in $/1M tokens, not $/token)
 - This README — pricing table values
 
