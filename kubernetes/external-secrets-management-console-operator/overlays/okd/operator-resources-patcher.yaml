@@ -1,9 +1,6 @@
 ---
-# The operator Deployment is created and owned by OLM (from the CSV), so it
-# cannot be patched via kustomize (the resource is not part of the Git tree)
-# and OLM resets it to the CSV spec on every upgrade. This sync-hook Job
-# reapplies the tuned resources after every sync; the values below keep a
-# 3:1 limits:requests ratio. See README.md for the upgrade caveat.
+# OLM owns the operator Deployment (not in the Git tree), so this sync-hook Job
+# reapplies the tuned resources (limits = 3x requests) after every sync.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
