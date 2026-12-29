@@ -121,8 +121,8 @@ confirm with the user first.
 
 ### Ansible
 
-- Entry playbooks: `ansible/servers.yaml`, `microshift.yaml`, `desktop.yaml`,
-  `laptop.yaml`, `vscode-server.yaml`.
+- Entry playbooks: `ansible/servers.yaml`, `microshift.yaml`, `laptop.yaml`,
+  `vscode-server.yaml`.
 - Inventory: [ansible/inventory](ansible/inventory).
 - Standard invocation:
   `ansible-playbook -i ansible/inventory --ask-become-pass --ask-pass ansible/<playbook>.yaml`
