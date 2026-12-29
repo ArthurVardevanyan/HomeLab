@@ -55,19 +55,21 @@ spec:
         # xe-serve: native C++20 / Level-Zero inference engine
         # (github.com/SergiioB/xe-serve). Serves the XeBit4 GPTQ-G16 export
         # of Qwen4-35B-A3B. Args follow the official 2x Arc Pro B70 recipe
-        # (TP=2, MTP-1 speculative decode, 8 serve slots, 2K prefill chunk).
+        # topology (TP=2, MTP-1 speculative decode, 2K prefill chunk), with
+        # serve slots reduced from the recipe's 8 to 6 based on production
+        # traffic.
         # --max-seq history: 8192 -> 131072 -> 229376 (int8 KV, 2026-12-22)
         # -> 262144 (256K, bf16 KV). 262144 matches the published Qwen4
         # max-model-len and the xe-serve launcher default for cards with
         # >=28 GiB VRAM; fleet qwen4 traffic is p50 48K / p90 155K.
         # Capacity model (source-verified, src/qwen4_kv_layout.hpp): the
-        # per-session ceiling is max-seq; the aggregate KV pool is sized to
-        # eight slots at this depth but only ~6 full 256K sessions fit
-        # rank 0 (~19.03 of ~19.19 GiB; rank 0 also holds the MTP cache and
-        # binds the group), so 8 slots are intentionally OVERPROVISIONED -
-        # ordinary mixed-depth traffic uses all 8, and a burst of seven or
-        # eight near-full sessions is absorbed by KV-admission queueing and,
-        # if needed, decoder parking (both are graceful; no hard reject).
+        # per-session ceiling is max-seq; the aggregate KV pool supports only
+        # ~6 full 256K sessions on rank 0 (~19.03 of ~19.19 GiB; rank 0 also
+        # holds the MTP cache and binds the group). The 2026-12-22 short-prompt
+        # benchmark scaled through 8 slots, but 2026-12-29 real traffic showed
+        # that admitting 7-8 deep sessions collapsed active decode throughput,
+        # so the scheduler now stops at 6 and queues the rest before KV
+        # admission / decoder parking can become the bottleneck.
         # /health's kv_pool_capacity_tokens is the LARGEST SINGLE FRESH
         # REQUEST (clamped to max-seq = 262144), not the aggregate pool.
         # bf16 is the highest-fidelity KV layout (int8 halves bytes/token
@@ -106,7 +108,7 @@ spec:
             - --prefill-chunk
             - "2048"
             - --max-concurrent
-            - "8"
+            - "6"
             - --served-model-name
             - qwen4-35b-a3b
             # Vision (2026-12-22): the XeBit4 checkpoint predates the
