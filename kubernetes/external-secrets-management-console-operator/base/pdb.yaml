@@ -1,0 +1,16 @@
+---
+# The plugin Deployment is created by the operator from the
+# SecretsManagementConfig; the operator does not create a PDB, so it is
+# managed here. Selector matches the plugin pods (same label used by the
+# allow-openshift-console NetworkPolicy).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: secrets-management-console-plugin
+  namespace: openshift-secrets-management
+spec:
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: external-secrets-management-console

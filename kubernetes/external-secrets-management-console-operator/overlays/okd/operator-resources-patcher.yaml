@@ -1,0 +1,155 @@
+---
+# The operator Deployment is created and owned by OLM (from the CSV), so it
+# cannot be patched via kustomize (the resource is not part of the Git tree)
+# and OLM resets it to the CSV spec on every upgrade. This sync-hook Job
+# reapplies the tuned resources after every sync; the values below keep a
+# 3:1 limits:requests ratio. See README.md for the upgrade caveat.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: operator-resources-patcher
+  namespace: openshift-secrets-management
+  labels:
+    app.kubernetes.io/instance: external-secrets-management-console-operator
+rules:
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: operator-resources-patcher
+  namespace: openshift-secrets-management
+  labels:
+    app.kubernetes.io/instance: external-secrets-management-console-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: operator-resources-patcher
+subjects:
+  - kind: ServiceAccount
+    name: operator-resources-job
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: operator-resources-job
+  namespace: openshift-secrets-management
+  labels:
+    app.kubernetes.io/instance: external-secrets-management-console-operator
+---
+kind: Job
+apiVersion: batch/v1
+metadata:
+  name: operator-resources-external-secrets-management-console-operator
+  namespace: openshift-secrets-management
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+    argocd.argoproj.io/sync-wave: "1"
+    checkov.io/skip1: CKV_K8S_38=Need kubectl Access to Patch the Deployment
+    checkov.io/skip2: CKV_K8S_40=OpenShift Injects Random UID
+    checkov.io/skip3: CKV_K8S_43=Don't Mind Tag for This
+    gitops-ci.k8s.io/exempt-image-checksum: registry.arthurvardevanyan.com/homelab/toolbox:not_latest
+  labels:
+    app.kubernetes.io/instance: external-secrets-management-console-operator
+spec:
+  parallelism: 1
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 500
+  completionMode: NonIndexed
+  suspend: false
+  template:
+    metadata:
+      labels:
+        app: operator-resources
+    spec:
+      schedulerName: default-scheduler
+      restartPolicy: OnFailure
+      activeDeadlineSeconds: 600
+      serviceAccountName: operator-resources-job
+      automountServiceAccountToken: true
+      enableServiceLinks: true
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      dnsPolicy: ClusterFirst
+      containers:
+        - name: operator-resources
+          imagePullPolicy: IfNotPresent
+          image: registry.arthurvardevanyan.com/homelab/toolbox:not_latest
+          env:
+            - name: DEPLOYMENT
+              value: external-secrets-management-console-operator
+            - name: CONTAINER
+              value: manager
+            - name: REQUESTS_CPU
+              value: 100m
+            - name: REQUESTS_MEMORY
+              value: 128Mi
+            - name: LIMITS_CPU
+              value: 300m
+            - name: LIMITS_MEMORY
+              value: 512Mi
+            - name: SLEEP
+              value: "5"
+            - name: ATTEMPTS
+              value: "100"
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          securityContext:
+            runAsNonRoot: true
+            privileged: false
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -o errexit  # exit on any failure
+              set -o nounset  # exit on undeclared variables
+              set -o pipefail # return value of all commands in a pipe
+
+              echo "Waiting for Deployment '${DEPLOYMENT}' to exist (created by OLM after InstallPlan approval)..."
+              for attempt in $(seq 1 "${ATTEMPTS}"); do
+                if kubectl -n "${NAMESPACE}" get deployment "${DEPLOYMENT}" >/dev/null 2>&1; then
+                  break
+                fi
+                echo "  not yet (${attempt}/${ATTEMPTS}), retrying in ${SLEEP}s"
+                sleep "${SLEEP}"
+              done
+
+              if ! kubectl -n "${NAMESPACE}" get deployment "${DEPLOYMENT}" >/dev/null 2>&1; then
+                echo "ERROR: Deployment '${DEPLOYMENT}' not found after ${ATTEMPTS} attempts"
+                exit 1
+              fi
+
+              echo "Patching container '${CONTAINER}' resources (limits = 3x requests)"
+              kubectl -n "${NAMESPACE}" patch deployment "${DEPLOYMENT}" --type=strategic \
+                -p "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"${CONTAINER}\",\"resources\":{\"requests\":{\"cpu\":\"${REQUESTS_CPU}\",\"memory\":\"${REQUESTS_MEMORY}\"},\"limits\":{\"cpu\":\"${LIMITS_CPU}\",\"memory\":\"${LIMITS_MEMORY}\"}}}]}}}}"
+
+              echo "Resulting resources:"
+              kubectl -n "${NAMESPACE}" get deployment "${DEPLOYMENT}" \
+                -o jsonpath="{.spec.template.spec.containers[?(@.name=='${CONTAINER}')].resources}"
+              echo
