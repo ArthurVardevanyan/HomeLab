@@ -13,7 +13,12 @@
 #   BUILD_MODE    RPM source mode: local or release (default: release)
 # ==============================================================================
 
-FROM quay.io/centos/centos:stream9-minimal AS builder
+# Builder base is a generic orchestration shell only: in release mode (CI
+# default) it just downloads pre-built RPMs, and in local mode the actual
+# RPM build runs in upstream's own nested container (packaging/rpm.Containerfile,
+# pinned to quay.io/centos/centos:stream9 upstream), so nothing here depends on
+# stream9. Keep it aligned with the stream10 final image below.
+FROM quay.io/centos/centos:stream10-minimal AS builder
 
 ARG BUILD_MODE=release
 ARG GH_TOKEN=""
