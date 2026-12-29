@@ -2,8 +2,6 @@
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
   name: backups.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -424,6 +422,26 @@ spec:
                         - key
                         - name
                       type: object
+                    sseCustomerKey:
+                      description: |-
+                        Reference to the secret holding the key for Server-Side Encryption with
+                        Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+                        barman-cloud uses it to encrypt the objects it uploads and to read them
+                        back. Meant for S3-compatible providers that only support SSE-C
+                        (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+                        Works with any authentication method. Changing the key makes the
+                        existing objects unreadable: use a new `destinationPath` or `serverName`.
+                      properties:
+                        key:
+                          description: The key to select
+                          type: string
+                        name:
+                          description: Name of the referent.
+                          type: string
+                      required:
+                        - key
+                        - name
+                      type: object
                   type: object
                 serverName:
                   description: |-
@@ -490,8 +508,6 @@ spec:
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
   name: clusterimagecatalogs.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -535,6 +551,37 @@ spec:
                 Specification of the desired behavior of the ClusterImageCatalog.
                 More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
               properties:
+                componentImages:
+                  description: |-
+                    ComponentImages is a list of named images for components other than PostgreSQL
+                    (e.g. pgbouncer). Keys must be unique within a catalog.
+                  items:
+                    description:
+                      CatalogComponentImage is a named image entry for a
+                      non-PostgreSQL component.
+                    properties:
+                      image:
+                        description: Image is the container image reference.
+                        type: string
+                      key:
+                        description:
+                          Key is the unique identifier for this image within
+                          the catalog.
+                        maxLength: 63
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    required:
+                      - image
+                      - key
+                    type: object
+                  maxItems: 32
+                  type: array
+                  x-kubernetes-list-map-keys:
+                    - key
+                  x-kubernetes-list-type: map
+                  x-kubernetes-validations:
+                    - message: Component image keys must be unique
+                      rule: self.all(e, self.filter(f, f.key==e.key).size() == 1)
                 images:
                   description: List of CatalogImages available in the catalog
                   items:
@@ -636,7 +683,11 @@ spec:
                                 type: string
                               type: array
                             name:
-                              description: The name of the extension, required
+                              description: |-
+                                The name of the extension, required. The limit of 59 characters
+                                leaves room for the prefix the operator adds when deriving the
+                                extension's Kubernetes Volume name (capped at 63 characters).
+                              maxLength: 59
                               minLength: 1
                               pattern: ^[a-z0-9]([-a-z0-9_]*[a-z0-9])?$
                               type: string
@@ -680,8 +731,6 @@ spec:
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
   name: clusters.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -1864,11 +1913,13 @@ spec:
                               description: |-
                                 Compress a backup file (a tar file per tablespace) while streaming it
                                 to the object store. Available options are empty string (no
-                                compression, default), `gzip`, `bzip2`, and `snappy`.
+                                compression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.
                               enum:
                                 - bzip2
                                 - gzip
+                                - lz4
                                 - snappy
+                                - zstd
                               type: string
                             encryption:
                               description: |-
@@ -1895,6 +1946,25 @@ spec:
                               format: int32
                               minimum: 1
                               type: integer
+                            restoreAdditionalCommandArgs:
+                              description: |-
+                                Additional arguments that can be appended to the 'barman-cloud-restore'
+                                command-line invocation. These arguments provide flexibility to customize
+                                the data restore process further, according to specific requirements or
+                                configurations.
+
+                                Example:
+                                In a scenario where specialized restore options are required, such as setting
+                                a specific read timeout or defining custom behavior, users can use this field
+                                to specify additional command arguments.
+
+                                Note:
+                                It's essential to ensure that the provided arguments are valid and supported
+                                by the 'barman-cloud-restore' command, to avoid potential errors or unintended
+                                behavior during execution.
+                              items:
+                                type: string
+                              type: array
                           type: object
                         destinationPath:
                           description: |-
@@ -1957,6 +2027,16 @@ spec:
                             HistoryTags is a list of key value pairs that will be passed to the
                             Barman --history-tags option.
                           type: object
+                        s3AddressingStyle:
+                          description: |-
+                            How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),
+                            `path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).
+                            Requires s3Credentials and Barman 3.18 or later.
+                          enum:
+                            - auto
+                            - virtual
+                            - path
+                          type: string
                         s3Credentials:
                           description: The credentials to use to upload data to S3
                           properties:
@@ -2008,6 +2088,26 @@ spec:
                               type: object
                             sessionToken:
                               description: The references to the session key
+                              properties:
+                                key:
+                                  description: The key to select
+                                  type: string
+                                name:
+                                  description: Name of the referent.
+                                  type: string
+                              required:
+                                - key
+                                - name
+                              type: object
+                            sseCustomerKey:
+                              description: |-
+                                Reference to the secret holding the key for Server-Side Encryption with
+                                Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+                                barman-cloud uses it to encrypt the objects it uploads and to read them
+                                back. Meant for S3-compatible providers that only support SSE-C
+                                (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+                                Works with any authentication method. Changing the key makes the
+                                existing objects unreadable: use a new `destinationPath` or `serverName`.
                               properties:
                                 key:
                                   description: The key to select
@@ -2111,6 +2211,11 @@ spec:
                       required:
                         - destinationPath
                       type: object
+                      x-kubernetes-validations:
+                        - fieldPath: .s3AddressingStyle
+                          message: s3AddressingStyle requires s3Credentials
+                          reason: FieldValueForbidden
+                          rule: "!has(self.s3AddressingStyle) || has(self.s3Credentials)"
                     retentionPolicy:
                       description: |-
                         RetentionPolicy is the retention policy to be used for backups
@@ -2229,8 +2334,10 @@ spec:
                           type: string
                         dataChecksums:
                           description: |-
-                            Whether the `-k` option should be passed to initdb,
-                            enabling checksums on data pages (default: `false`)
+                            Whether data checksums are enabled on data pages, to help detect
+                            corruption by the I/O system that would otherwise be silent
+                            (default: `false` before PostgreSQL 18, `true` from PostgreSQL 18 on,
+                            matching the initdb default in each case).
                           type: boolean
                         database:
                           description:
@@ -2951,7 +3058,9 @@ spec:
                             description: Selects a key of a ConfigMap.
                             properties:
                               key:
-                                description: The key to select.
+                                description: |-
+                                  The key to select from the ConfigMap's Data field.
+                                  Keys in the BinaryData field are not currently propagated to container env vars.
                                 type: string
                               name:
                                 default: ""
@@ -3192,8 +3301,8 @@ spec:
                                 * An existing PVC (PersistentVolumeClaim)
                                 If the provisioner or an external controller can support the specified data source,
                                 it will create a new volume based on the contents of the specified data source.
-                                When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                                and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                                dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                                copied to dataSource when dataSourceRef.namespace is not specified.
                                 If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                               properties:
                                 apiGroup:
@@ -3236,7 +3345,6 @@ spec:
                                   specified.
                                 * While dataSource only allows local objects, dataSourceRef allows objects
                                   in any namespaces.
-                                (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                                 (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                               properties:
                                 apiGroup:
@@ -3511,11 +3619,13 @@ spec:
                                 description: |-
                                   Compress a backup file (a tar file per tablespace) while streaming it
                                   to the object store. Available options are empty string (no
-                                  compression, default), `gzip`, `bzip2`, and `snappy`.
+                                  compression, default), `gzip`, `bzip2`, `lz4`, `snappy`, and `zstd`.
                                 enum:
                                   - bzip2
                                   - gzip
+                                  - lz4
                                   - snappy
+                                  - zstd
                                 type: string
                               encryption:
                                 description: |-
@@ -3542,6 +3652,25 @@ spec:
                                 format: int32
                                 minimum: 1
                                 type: integer
+                              restoreAdditionalCommandArgs:
+                                description: |-
+                                  Additional arguments that can be appended to the 'barman-cloud-restore'
+                                  command-line invocation. These arguments provide flexibility to customize
+                                  the data restore process further, according to specific requirements or
+                                  configurations.
+
+                                  Example:
+                                  In a scenario where specialized restore options are required, such as setting
+                                  a specific read timeout or defining custom behavior, users can use this field
+                                  to specify additional command arguments.
+
+                                  Note:
+                                  It's essential to ensure that the provided arguments are valid and supported
+                                  by the 'barman-cloud-restore' command, to avoid potential errors or unintended
+                                  behavior during execution.
+                                items:
+                                  type: string
+                                type: array
                             type: object
                           destinationPath:
                             description: |-
@@ -3604,6 +3733,16 @@ spec:
                               HistoryTags is a list of key value pairs that will be passed to the
                               Barman --history-tags option.
                             type: object
+                          s3AddressingStyle:
+                            description: |-
+                              How bucket names appear in S3 requests: `virtual` (bucket.endpoint/key),
+                              `path` (endpoint/bucket/key) or `auto` (boto3 decides, same as unset).
+                              Requires s3Credentials and Barman 3.18 or later.
+                            enum:
+                              - auto
+                              - virtual
+                              - path
+                            type: string
                           s3Credentials:
                             description: The credentials to use to upload data to S3
                             properties:
@@ -3655,6 +3794,26 @@ spec:
                                 type: object
                               sessionToken:
                                 description: The references to the session key
+                                properties:
+                                  key:
+                                    description: The key to select
+                                    type: string
+                                  name:
+                                    description: Name of the referent.
+                                    type: string
+                                required:
+                                  - key
+                                  - name
+                                type: object
+                              sseCustomerKey:
+                                description: |-
+                                  Reference to the secret holding the key for Server-Side Encryption with
+                                  Customer-provided keys (SSE-C): a base64-encoded 256-bit AES key.
+                                  barman-cloud uses it to encrypt the objects it uploads and to read them
+                                  back. Meant for S3-compatible providers that only support SSE-C
+                                  (e.g. Hetzner Object Storage). Cannot be combined with `encryption`.
+                                  Works with any authentication method. Changing the key makes the
+                                  existing objects unreadable: use a new `destinationPath` or `serverName`.
                                 properties:
                                   key:
                                     description: The key to select
@@ -3758,6 +3917,11 @@ spec:
                         required:
                           - destinationPath
                         type: object
+                        x-kubernetes-validations:
+                          - fieldPath: .s3AddressingStyle
+                            message: s3AddressingStyle requires s3Credentials
+                            reason: FieldValueForbidden
+                            rule: "!has(self.s3AddressingStyle) || has(self.s3Credentials)"
                       connectionParameters:
                         additionalProperties:
                           type: string
@@ -4085,6 +4249,8 @@ spec:
                             description: |-
                               List of one or more existing roles to which this role will be
                               immediately added as a new member. Default empty.
+                              Changes to the list are applied to an existing role through
+                              `GRANT` and `REVOKE` statements, not only at role creation.
                             items:
                               type: string
                             type: array
@@ -4092,7 +4258,7 @@ spec:
                             default: true
                             description: |-
                               Whether a role "inherits" the privileges of roles it is a member of.
-                              Defaults is `true`.
+                              Default is `true`.
                             type: boolean
                           login:
                             description: |-
@@ -4106,8 +4272,10 @@ spec:
                             type: string
                           passwordSecret:
                             description: |-
-                              Secret containing the password of the role (if present)
-                              If null, the password will be ignored unless DisablePassword is set
+                              Secret containing the password of the role (if present).
+                              If null, the password will be ignored unless DisablePassword is set.
+                              When set, the secret must follow the `kubernetes.io/basic-auth` format
+                              and contain both a `username` and a `password` field.
                             properties:
                               name:
                                 description: Name of the referent.
@@ -4709,6 +4877,7 @@ spec:
 
                               Only applicable when the action is `HashMod`.
                             format: int64
+                            minimum: 0
                             type: integer
                           regex:
                             description:
@@ -4802,6 +4971,7 @@ spec:
 
                               Only applicable when the action is `HashMod`.
                             format: int64
+                            minimum: 0
                             type: integer
                           regex:
                             description:
@@ -5000,11 +5170,8 @@ spec:
                         Eligible volumes are in-tree FibreChannel and iSCSI volumes, and all CSI volumes
                         whose CSI driver announces SELinux support by setting spec.seLinuxMount: true in their
                         CSIDriver instance. Other volumes are always re-labelled recursively.
-                        "MountOption" value is allowed only when SELinuxMount feature gate is enabled.
 
-                        If not specified and SELinuxMount feature gate is enabled, "MountOption" is used.
-                        If not specified and SELinuxMount feature gate is disabled, "MountOption" is used for ReadWriteOncePod volumes
-                        and "Recursive" for all other volumes.
+                        If not specified, "MountOption" is used.
 
                         This field affects only Pods that have SELinux label set, either in PodSecurityContext or in SecurityContext of all containers.
 
@@ -5341,7 +5508,11 @@ spec:
                               type: string
                             type: array
                           name:
-                            description: The name of the extension, required
+                            description: |-
+                              The name of the extension, required. The limit of 59 characters
+                              leaves room for the prefix the operator adds when deriving the
+                              extension's Kubernetes Volume name (capped at 63 characters).
+                            maxLength: 59
                             minLength: 1
                             pattern: ^[a-z0-9]([-a-z0-9_]*[a-z0-9])?$
                             type: string
@@ -5563,6 +5734,53 @@ spec:
                             || self.standbyNamesPre.size()==0) && (!has(self.standbyNamesPost)
                             || self.standbyNamesPost.size()==0))
                   type: object
+                primaryLease:
+                  description: |-
+                    Configuration of the Kubernetes `Lease` used to coordinate safe primary
+                    election within the cluster. When omitted, the operator applies built-in
+                    defaults; tune these values only if you understand the consequences for
+                    failover timing.
+                  properties:
+                    leaseDurationSeconds:
+                      default: 15
+                      description: |-
+                        How long, in seconds, the primary lease is considered valid before it
+                        expires and another instance may acquire it. It must be greater than
+                        `renewDeadlineSeconds`.
+                        Defaults to 15.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    releasedLeaseDurationSeconds:
+                      default: 1
+                      description: |-
+                        The TTL, in seconds, written when the primary explicitly releases the
+                        lease on a clean shutdown, allowing a replica to promote without waiting
+                        for the full lease duration to expire.
+                        Defaults to 1.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    renewDeadlineSeconds:
+                      default: 10
+                      description: |-
+                        How long, in seconds, the current primary keeps retrying to renew the
+                        lease before giving up and stopping. It must be smaller than
+                        `leaseDurationSeconds`.
+                        Defaults to 10.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    retryPeriodSeconds:
+                      default: 2
+                      description: |-
+                        How frequently, in seconds, a non-holder instance retries acquiring or
+                        renewing the lease.
+                        Defaults to 2.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                  type: object
                 primaryUpdateMethod:
                   default: restart
                   description: |-
@@ -5616,10 +5834,12 @@ spec:
                         isolationCheck:
                           description: |-
                             Configure the feature that extends the liveness probe for a primary
-                            instance. In addition to the basic checks, this verifies whether the
+                            instance. In addition to the basic checks, this reports whether the
                             primary is isolated from the Kubernetes API server and from its
-                            replicas, ensuring that it can be safely shut down if network
-                            partition or API unavailability is detected. Enabled by default.
+                            replicas, so the kubelet restarts it through the normal
+                            container-termination path (a smart shutdown, bounded by
+                            `.spec.smartShutdownTimeout`) when a network partition or API
+                            unavailability is detected. Enabled by default.
                           properties:
                             connectionTimeout:
                               default: 1000
@@ -5816,6 +6036,13 @@ spec:
                         mode, like fsGroup, and the result can be other mode bits set.
                       format: int32
                       type: integer
+                    defaultUser:
+                      description: |-
+                        defaultUser is Optional: The owner UID of the created files by default.
+                        The defaultUser field is only used as a fallback when the item-level user field is unset.
+                        (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                      format: int64
+                      type: integer
                     sources:
                       description: |-
                         sources is the list of volume projections. Each entry in this list
@@ -5917,6 +6144,13 @@ spec:
                                   Mutually-exclusive with name.  The contents of all selected
                                   ClusterTrustBundles will be unified and deduplicated.
                                 type: string
+                              user:
+                                description: |-
+                                  user is Optional: The owner UID of the created file.
+                                  If specified, the item-level user field takes precedence over defaultUser.
+                                  (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                format: int64
+                                type: integer
                             required:
                               - path
                             type: object
@@ -5959,6 +6193,13 @@ spec:
                                         May not contain the path element '..'.
                                         May not start with the string '..'.
                                       type: string
+                                    user:
+                                      description: |-
+                                        user is Optional: The owner UID of the created file.
+                                        If specified, the item-level user field takes precedence over defaultUser.
+                                        (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                      format: int64
+                                      type: integer
                                   required:
                                     - key
                                     - path
@@ -6057,6 +6298,13 @@ spec:
                                         - resource
                                       type: object
                                       x-kubernetes-map-type: atomic
+                                    user:
+                                      description: |-
+                                        user is Optional: The owner UID of the created file.
+                                        If specified, the item-level user field takes precedence over defaultUser.
+                                        (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                      format: int64
+                                      type: integer
                                   required:
                                     - path
                                   type: object
@@ -6165,6 +6413,13 @@ spec:
                                   Kubelet's generated CSRs will be addressed
                                   to this signer.
                                 type: string
+                              user:
+                                description: |-
+                                  user is Optional: The owner UID of the created file.
+                                  If specified, the item-level user field takes precedence over defaultUser.
+                                  (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                format: int64
+                                type: integer
                               userAnnotations:
                                 additionalProperties:
                                   type: string
@@ -6226,6 +6481,13 @@ spec:
                                         May not contain the path element '..'.
                                         May not start with the string '..'.
                                       type: string
+                                    user:
+                                      description: |-
+                                        user is Optional: The owner UID of the created file.
+                                        If specified, the item-level user field takes precedence over defaultUser.
+                                        (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                      format: int64
+                                      type: integer
                                   required:
                                     - key
                                     - path
@@ -6275,6 +6537,13 @@ spec:
                                   path is the path relative to the mount point of the file to project the
                                   token into.
                                 type: string
+                              user:
+                                description: |-
+                                  user is Optional: The owner UID of the created file.
+                                  If specified, the item-level user field takes precedence over defaultUser.
+                                  (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                format: int64
+                                type: integer
                             required:
                               - path
                             type: object
@@ -6560,7 +6829,6 @@ spec:
                         procMount denotes the type of proc mount to use for the containers.
                         The default value is Default which uses the container runtime defaults for
                         readonly paths and masked paths.
-                        This requires the ProcMountType feature flag to be enabled.
                         Note that this field cannot be set when spec.os.name is windows.
                       type: string
                     readOnlyRootFilesystem:
@@ -6735,7 +7003,6 @@ spec:
                     - metadata
                   type: object
                 smartShutdownTimeout:
-                  default: 180
                   description: |-
                     The time in seconds that controls the window of time reserved for the smart shutdown of Postgres to complete.
                     Make sure you reserve enough time for the operator to request a fast shutdown of Postgres
@@ -6781,8 +7048,8 @@ spec:
                             * An existing PVC (PersistentVolumeClaim)
                             If the provisioner or an external controller can support the specified data source,
                             it will create a new volume based on the contents of the specified data source.
-                            When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                            and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                            dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                            copied to dataSource when dataSourceRef.namespace is not specified.
                             If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                           properties:
                             apiGroup:
@@ -6825,7 +7092,6 @@ spec:
                               specified.
                             * While dataSource only allows local objects, dataSourceRef allows objects
                               in any namespaces.
-                            (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                             (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                           properties:
                             apiGroup:
@@ -7038,8 +7304,8 @@ spec:
                                   * An existing PVC (PersistentVolumeClaim)
                                   If the provisioner or an external controller can support the specified data source,
                                   it will create a new volume based on the contents of the specified data source.
-                                  When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                                  and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                                  dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                                  copied to dataSource when dataSourceRef.namespace is not specified.
                                   If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                                 properties:
                                   apiGroup:
@@ -7086,7 +7352,6 @@ spec:
                                     specified.
                                   * While dataSource only allows local objects, dataSourceRef allows objects
                                     in any namespaces.
-                                  (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                                   (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                                 properties:
                                   apiGroup:
@@ -7463,8 +7728,8 @@ spec:
                             * An existing PVC (PersistentVolumeClaim)
                             If the provisioner or an external controller can support the specified data source,
                             it will create a new volume based on the contents of the specified data source.
-                            When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                            and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                            dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                            copied to dataSource when dataSourceRef.namespace is not specified.
                             If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                           properties:
                             apiGroup:
@@ -7507,7 +7772,6 @@ spec:
                               specified.
                             * While dataSource only allows local objects, dataSourceRef allows objects
                               in any namespaces.
-                            (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                             (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                           properties:
                             apiGroup:
@@ -7960,9 +8224,10 @@ spec:
                     Deprecated: the field is not set for backup plugins.
                   type: object
                 latestGeneratedNode:
-                  description:
-                    ID of the latest generated node (used to avoid node name
-                    clashing)
+                  description: |-
+                    ID of the latest generated node (used to avoid node name clashing)
+
+                    Deprecated: this field is not set anymore
                   type: integer
                 managedRolesStatus:
                   description:
@@ -7982,8 +8247,10 @@ spec:
                           type: string
                         type: array
                       description: |-
-                        CannotReconcile lists roles that cannot be reconciled in PostgreSQL,
-                        with an explanation of the cause
+                        CannotReconcile lists roles that cannot be reconciled, with an
+                        explanation of the cause. Failures may originate in PostgreSQL
+                        (e.g. dropping a role that owns objects) or in Kubernetes (e.g.
+                        the referenced password Secret cannot be fetched).
                       type: object
                     passwordStatus:
                       additionalProperties:
@@ -8011,6 +8278,12 @@ spec:
                     OnlineUpdateEnabled shows if the online upgrade is enabled
                     inside the cluster
                   type: boolean
+                operatorCertificateFingerprint:
+                  description: |-
+                    OperatorCertificateFingerprint is the SHA256 fingerprint of the operator's
+                    in-memory client certificate public key. The instance manager pins this
+                    fingerprint to authenticate requests from the operator.
+                  type: string
                 pgDataImageInfo:
                   description:
                     PGDataImageInfo contains the details of the latest image
@@ -8114,7 +8387,11 @@ spec:
                               type: string
                             type: array
                           name:
-                            description: The name of the extension, required
+                            description: |-
+                              The name of the extension, required. The limit of 59 characters
+                              leaves room for the prefix the operator adds when deriving the
+                              extension's Kubernetes Volume name (capped at 63 characters).
+                            maxLength: 59
                             minLength: 1
                             pattern: ^[a-z0-9]([-a-z0-9_]*[a-z0-9])?$
                             type: string
@@ -8164,6 +8441,13 @@ spec:
                         description: |-
                           OperatorCapabilities are the list of capabilities of the
                           plugin regarding the reconciler
+                        items:
+                          type: string
+                        type: array
+                      postgresCapabilities:
+                        description: |-
+                          PostgresCapabilities are the list of capabilities of the
+                          plugin regarding the PostgreSQL configuration
                         items:
                           type: string
                         type: array
@@ -8312,6 +8596,13 @@ spec:
                       description: The resource version of the "postgres" user secret
                       type: string
                   type: object
+                selector:
+                  description: |-
+                    Selector is the serialized form of the label selector that identifies
+                    the pods managed by this cluster. Populated by the operator and exposed
+                    through the scale sub-resource so an autoscaler (such as HPA or VPA)
+                    can discover the managed instance pods.
+                  type: string
                 switchReplicaClusterStatus:
                   description:
                     SwitchReplicaClusterStatus is the status of the switch
@@ -8352,6 +8643,132 @@ spec:
                       - state
                     type: object
                   type: array
+                targetPgDataImageInfo:
+                  description: |-
+                    TargetPGDataImageInfo contains the details of the target image for an
+                    in-progress major upgrade. It is set before the upgrade Job is created,
+                    and cleared on successful completion or when the upgrade is rolled back.
+                  properties:
+                    extensions:
+                      description:
+                        Extensions contains the container image extensions
+                        available for the current Image
+                      items:
+                        description: |-
+                          ExtensionConfiguration is the configuration used to add
+                          PostgreSQL extensions to the Cluster.
+                        properties:
+                          bin_path:
+                            description: |-
+                              A list of directories within the image to be appended to the
+                              PostgreSQL process's `PATH` environment variable.
+                            items:
+                              type: string
+                            type: array
+                          dynamic_library_path:
+                            description: |-
+                              The list of directories inside the image which should be added to dynamic_library_path.
+                              If not defined, defaults to "/lib".
+                            items:
+                              type: string
+                            type: array
+                          env:
+                            description: |-
+                              Env is a list of custom environment variables to be set in the
+                              PostgreSQL process for this extension. It is the responsibility of the
+                              cluster administrator to ensure the variables are correct for the
+                              specific extension. Note that changes to these variables require
+                              a manual cluster restart to take effect.
+                            items:
+                              description: |-
+                                ExtensionEnvVar defines an environment variable for a specific extension
+                                image volume.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name of the environment variable to be injected into the
+                                    PostgreSQL process.
+                                  minLength: 1
+                                  pattern: ^[a-zA-Z_][a-zA-Z0-9_]*$
+                                  type: string
+                                value:
+                                  description: |-
+                                    Value of the environment variable. CloudNativePG performs a direct
+                                    replacement of this value, with support for placeholder expansion.
+                                    The ${`image_root`} placeholder resolves to the absolute mount path
+                                    of the extension's volume (e.g., `/extensions/my-extension`). This
+                                    is particularly useful for allowing applications or libraries to
+                                    locate specific directories within the mounted image.
+                                    Unrecognized placeholders are rejected. To include a literal ${...}
+                                    in the value, escape it as $${...}.
+                                  minLength: 1
+                                  type: string
+                              required:
+                                - name
+                                - value
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                              - name
+                            x-kubernetes-list-type: map
+                          extension_control_path:
+                            description: |-
+                              The list of directories inside the image which should be added to extension_control_path.
+                              If not defined, defaults to "/share".
+                            items:
+                              type: string
+                            type: array
+                          image:
+                            description: The image containing the extension.
+                            properties:
+                              pullPolicy:
+                                description: |-
+                                  Policy for pulling OCI objects. Possible values are:
+                                  Always: the kubelet always attempts to pull the reference. Container creation will fail If the pull fails.
+                                  Never: the kubelet never pulls the reference and only uses a local image or artifact. Container creation will fail if the reference isn't present.
+                                  IfNotPresent: the kubelet pulls if the reference isn't already present on disk. Container creation will fail if the reference isn't present and the pull fails.
+                                  Defaults to Always if :latest tag is specified, or IfNotPresent otherwise.
+                                type: string
+                              reference:
+                                description: |-
+                                  Required: Image or artifact reference to be used.
+                                  Behaves in the same way as pod.spec.containers[*].image.
+                                  Pull secrets will be assembled in the same way as for the container image by looking up node credentials, SA image pull secrets, and pod spec image pull secrets.
+                                  More info: https://kubernetes.io/docs/concepts/containers/images
+                                  This field is optional to allow higher level config management to default or override
+                                  container images in workload controllers like Deployments and StatefulSets.
+                                type: string
+                            type: object
+                          ld_library_path:
+                            description:
+                              The list of directories inside the image which
+                              should be added to ld_library_path.
+                            items:
+                              type: string
+                            type: array
+                          name:
+                            description: |-
+                              The name of the extension, required. The limit of 59 characters
+                              leaves room for the prefix the operator adds when deriving the
+                              extension's Kubernetes Volume name (capped at 63 characters).
+                            maxLength: 59
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9_]*[a-z0-9])?$
+                            type: string
+                        required:
+                          - name
+                        type: object
+                      type: array
+                    image:
+                      description: Image is the image name
+                      type: string
+                    majorVersion:
+                      description: MajorVersion is the major version of the image
+                      type: integer
+                  required:
+                    - image
+                    - majorVersion
+                  type: object
                 targetPrimary:
                   description: |-
                     Target primary instance, this is different from the previous one
@@ -8412,6 +8829,7 @@ spec:
       storage: true
       subresources:
         scale:
+          labelSelectorPath: .status.selector
           specReplicasPath: .spec.instances
           statusReplicasPath: .status.instances
         status: {}
@@ -8419,8 +8837,337 @@ spec:
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
+  name: databaseroles.postgresql.cnpg.io
+spec:
+  group: postgresql.cnpg.io
+  names:
+    kind: DatabaseRole
+    listKind: DatabaseRoleList
+    plural: databaseroles
+    singular: databaserole
+  scope: Namespaced
+  versions:
+    - additionalPrinterColumns:
+        - jsonPath: .metadata.creationTimestamp
+          name: Age
+          type: date
+        - jsonPath: .spec.cluster.name
+          name: Cluster
+          type: string
+        - jsonPath: .spec.name
+          name: PG Name
+          type: string
+        - jsonPath: .status.applied
+          name: Applied
+          type: boolean
+        - description: Latest reconciliation message
+          jsonPath: .status.message
+          name: Message
+          type: string
+      name: v1
+      schema:
+        openAPIV3Schema:
+          description: DatabaseRole is the Schema for the databaseroles API
+          properties:
+            apiVersion:
+              description: |-
+                APIVersion defines the versioned schema of this representation of an object.
+                Servers should convert recognized schemas to the latest internal value, and
+                may reject unrecognized values.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+              type: string
+            kind:
+              description: |-
+                Kind is a string value representing the REST resource this object represents.
+                Servers may infer this from the endpoint the client submits requests to.
+                Cannot be updated.
+                In CamelCase.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+              type: string
+            metadata:
+              type: object
+            spec:
+              description: |-
+                Specification of the desired DatabaseRole.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+              properties:
+                bypassrls:
+                  description: |-
+                    Whether a role bypasses every row-level security (RLS) policy.
+                    Default is `false`.
+                  type: boolean
+                clientCertificate:
+                  description: |-
+                    ClientCertificate configures the operator to generate and renew a TLS client
+                    certificate for this role, signed by the cluster's client CA. The certificate
+                    is stored in a Secret named `<databaserole-name>-client-cert`.
+                    Requires login to be true.
+                  properties:
+                    enabled:
+                      default: true
+                      description: |-
+                        Enabled turns on client certificate issuance for this role. When true,
+                        the role must have login enabled. Defaults to true when the block is present.
+                      type: boolean
+                  type: object
+                cluster:
+                  description: The corresponding cluster
+                  properties:
+                    name:
+                      default: ""
+                      description: |-
+                        Name of the referent.
+                        This field is effectively required, but due to backwards compatibility is
+                        allowed to be empty. Instances of this type with an empty value here are
+                        almost certainly wrong.
+                        More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                      type: string
+                  type: object
+                  x-kubernetes-map-type: atomic
+                  x-kubernetes-validations:
+                    - message: cluster reference is immutable after creation
+                      rule: self == oldSelf
+                comment:
+                  description: Description of the role
+                  type: string
+                connectionLimit:
+                  default: -1
+                  description: |-
+                    If the role can log in, this specifies how many concurrent
+                    connections the role can make. `-1` (the default) means no limit.
+                  format: int64
+                  type: integer
+                createdb:
+                  description: |-
+                    When set to `true`, the role being defined will be allowed to create
+                    new databases. Specifying `false` (default) will deny a role the
+                    ability to create databases.
+                  type: boolean
+                createrole:
+                  description: |-
+                    Whether the role will be permitted to create, alter, drop, comment
+                    on, change the security label for, and grant or revoke membership in
+                    other roles. Default is `false`.
+                  type: boolean
+                databaseRoleReclaimPolicy:
+                  default: retain
+                  description: The policy for end-of-life maintenance of this role
+                  enum:
+                    - delete
+                    - retain
+                  type: string
+                disablePassword:
+                  description:
+                    DisablePassword indicates that a role's password should
+                    be set to NULL in Postgres
+                  type: boolean
+                ensure:
+                  default: present
+                  description:
+                    Ensure the role is `present` or `absent` - defaults to
+                    "present"
+                  enum:
+                    - present
+                    - absent
+                  type: string
+                inRoles:
+                  description: |-
+                    List of one or more existing roles to which this role will be
+                    immediately added as a new member. Default empty.
+                    Changes to the list are applied to an existing role through
+                    `GRANT` and `REVOKE` statements, not only at role creation.
+                  items:
+                    type: string
+                  type: array
+                inherit:
+                  default: true
+                  description: |-
+                    Whether a role "inherits" the privileges of roles it is a member of.
+                    Default is `true`.
+                  type: boolean
+                login:
+                  description: |-
+                    Whether the role is allowed to log in. A role having the `login`
+                    attribute can be thought of as a user. Roles without this attribute
+                    are useful for managing database privileges, but are not users in
+                    the usual sense of the word. Default is `false`.
+                  type: boolean
+                name:
+                  description: Name of the role
+                  type: string
+                passwordSecret:
+                  description: |-
+                    Secret containing the password of the role (if present).
+                    If null, the password will be ignored unless DisablePassword is set.
+                    When set, the secret must follow the `kubernetes.io/basic-auth` format
+                    and contain both a `username` and a `password` field.
+                  properties:
+                    name:
+                      description: Name of the referent.
+                      type: string
+                  required:
+                    - name
+                  type: object
+                replication:
+                  description: |-
+                    Whether a role is a replication role. A role must have this
+                    attribute (or be a superuser) in order to be able to connect to the
+                    server in replication mode (physical or logical replication) and in
+                    order to be able to create or drop replication slots. A role having
+                    the `replication` attribute is a very highly privileged role, and
+                    should only be used on roles actually used for replication. Default
+                    is `false`.
+                  type: boolean
+                superuser:
+                  description: |-
+                    Whether the role is a `superuser` who can override all access
+                    restrictions within the database - superuser status is dangerous and
+                    should be used only when really needed. You must yourself be a
+                    superuser to create a new superuser. Defaults is `false`.
+                  type: boolean
+                validUntil:
+                  description: |-
+                    Date and time after which the role's password is no longer valid.
+                    When omitted, the password will never expire (default).
+                  format: date-time
+                  type: string
+              required:
+                - cluster
+                - name
+              type: object
+              x-kubernetes-validations:
+                - message: name is immutable
+                  rule: self.name == oldSelf.name
+                - message:
+                    "ensure: absent is not supported for DatabaseRole; delete the
+                    resource with databaseRoleReclaimPolicy: delete instead"
+                  rule: "!has(self.ensure) || self.ensure != 'absent'"
+                - message: the role name postgres is reserved
+                  rule: self.name != 'postgres'
+                - message: the role name streaming_replica is reserved
+                  rule: self.name != 'streaming_replica'
+                - message: role names starting with pg_ are reserved by PostgreSQL
+                  rule: "!self.name.startsWith('pg_')"
+                - message: role names starting with cnpg_ are reserved by the operator
+                  rule: "!self.name.startsWith('cnpg_')"
+                - message: role name must not be empty
+                  rule: self.name.size() != 0
+                - message: passwordSecret and disablePassword are mutually exclusive
+                  rule: "!has(self.passwordSecret) || !has(self.disablePassword) || !self.disablePassword"
+                - message: clientCertificate requires the role to have login enabled
+                  rule:
+                    "!has(self.clientCertificate) || !self.clientCertificate.enabled
+                    || self.login"
+            status:
+              description: |-
+                Most recently observed status of the DatabaseRole. This data may not be up
+                to date. Populated by the system. Read-only.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
+              properties:
+                applied:
+                  description: Applied is true if the role was reconciled correctly
+                  type: boolean
+                clientCertificate:
+                  description: |-
+                    ClientCertificate holds the observed state of the generated TLS client
+                    certificate, when client certificate issuance is enabled.
+                  properties:
+                    expiration:
+                      description:
+                        Expiration is the expiration time of the generated
+                        client certificate, in RFC3339 format.
+                      type: string
+                    message:
+                      description: |-
+                        Message contains a human-readable explanation of the current certificate status,
+                        such as why issuance was skipped or why an existing Secret was left untouched.
+                      type: string
+                  type: object
+                conditions:
+                  description: Conditions for the DatabaseRole object
+                  items:
+                    description:
+                      Condition contains details for one aspect of the current
+                      state of this API Resource.
+                    properties:
+                      lastTransitionTime:
+                        description: |-
+                          lastTransitionTime is the last time the condition transitioned from one status to another.
+                          This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                        format: date-time
+                        type: string
+                      message:
+                        description: |-
+                          message is a human readable message indicating details about the transition.
+                          This may be an empty string.
+                        maxLength: 32768
+                        type: string
+                      observedGeneration:
+                        description: |-
+                          observedGeneration represents the .metadata.generation that the condition was set based upon.
+                          For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                          with respect to the current state of the instance.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      reason:
+                        description: |-
+                          reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                          Producers of specific condition types may define expected values and meanings for this field,
+                          and whether the values are considered a guaranteed API.
+                          The value should be a CamelCase string.
+                          This field may not be empty.
+                        maxLength: 1024
+                        minLength: 1
+                        pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                        type: string
+                      status:
+                        description: status of the condition, one of True, False, Unknown.
+                        enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                        type: string
+                      type:
+                        description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                        maxLength: 316
+                        pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                        type: string
+                    required:
+                      - lastTransitionTime
+                      - message
+                      - reason
+                      - status
+                      - type
+                    type: object
+                  type: array
+                message:
+                  description: Message is the reconciliation error message
+                  type: string
+                observedGeneration:
+                  description: |-
+                    A sequence number representing the latest
+                    desired state that was synchronized
+                  format: int64
+                  type: integer
+                secretResourceVersion:
+                  description: |-
+                    SecretResourceVersion is the resource version of the password secret
+                    last applied to the role; a change to it triggers reconciliation.
+                  type: string
+              type: object
+          required:
+            - metadata
+            - spec
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
   name: databases.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -8504,6 +9251,9 @@ spec:
                       type: string
                   type: object
                   x-kubernetes-map-type: atomic
+                  x-kubernetes-validations:
+                    - message: cluster reference is immutable after creation
+                      rule: self == oldSelf
                 collationVersion:
                   description: |-
                     Maps to the `COLLATION_VERSION` parameter of `CREATE DATABASE`. This
@@ -9028,8 +9778,6 @@ spec:
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
   name: failoverquorums.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -9105,8 +9853,6 @@ spec:
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
   name: imagecatalogs.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -9148,6 +9894,37 @@ spec:
                 Specification of the desired behavior of the ImageCatalog.
                 More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
               properties:
+                componentImages:
+                  description: |-
+                    ComponentImages is a list of named images for components other than PostgreSQL
+                    (e.g. pgbouncer). Keys must be unique within a catalog.
+                  items:
+                    description:
+                      CatalogComponentImage is a named image entry for a
+                      non-PostgreSQL component.
+                    properties:
+                      image:
+                        description: Image is the container image reference.
+                        type: string
+                      key:
+                        description:
+                          Key is the unique identifier for this image within
+                          the catalog.
+                        maxLength: 63
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
+                    required:
+                      - image
+                      - key
+                    type: object
+                  maxItems: 32
+                  type: array
+                  x-kubernetes-list-map-keys:
+                    - key
+                  x-kubernetes-list-type: map
+                  x-kubernetes-validations:
+                    - message: Component image keys must be unique
+                      rule: self.all(e, self.filter(f, f.key==e.key).size() == 1)
                 images:
                   description: List of CatalogImages available in the catalog
                   items:
@@ -9249,7 +10026,11 @@ spec:
                                 type: string
                               type: array
                             name:
-                              description: The name of the extension, required
+                              description: |-
+                                The name of the extension, required. The limit of 59 characters
+                                leaves room for the prefix the operator adds when deriving the
+                                extension's Kubernetes Volume name (capped at 63 characters).
+                              maxLength: 59
                               minLength: 1
                               pattern: ^[a-z0-9]([-a-z0-9_]*[a-z0-9])?$
                               type: string
@@ -9293,8 +10074,6 @@ spec:
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
   name: poolers.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -9314,6 +10093,9 @@ spec:
           type: string
         - jsonPath: .spec.type
           name: Type
+          type: string
+        - jsonPath: .status.phase
+          name: Phase
           type: string
       name: v1
       schema:
@@ -9353,6 +10135,9 @@ spec:
                   required:
                     - name
                   type: object
+                  x-kubernetes-validations:
+                    - message: cluster reference is immutable after creation
+                      rule: self == oldSelf
                 deploymentStrategy:
                   description:
                     The deployment strategy to use for pgbouncer to replace
@@ -9409,20 +10194,24 @@ spec:
                   format: int32
                   type: integer
                 monitoring:
-                  description: |-
-                    The configuration of the monitoring infrastructure of this pooler.
-
-                    Deprecated: This feature will be removed in an upcoming release. If
-                    you need this functionality, you can create a PodMonitor manually.
+                  description:
+                    The configuration of the monitoring infrastructure of
+                    this pooler.
                   properties:
                     enablePodMonitor:
                       default: false
-                      description: Enable or disable the `PodMonitor`
+                      description: |-
+                        Enable or disable the `PodMonitor`
+
+                        Deprecated: This feature will be removed in an upcoming release. If
+                        you need this functionality, you can create a PodMonitor manually.
                       type: boolean
                     podMonitorMetricRelabelings:
-                      description:
-                        The list of metric relabelings for the `PodMonitor`.
-                        Applied to samples before ingestion.
+                      description: |-
+                        The list of metric relabelings for the `PodMonitor`. Applied to samples before ingestion.
+
+                        Deprecated: This feature will be removed in an upcoming release. If
+                        you need this functionality, you can create a PodMonitor manually.
                       items:
                         description: |-
                           RelabelConfig allows dynamic rewriting of the label set for targets, alerts,
@@ -9469,6 +10258,7 @@ spec:
 
                               Only applicable when the action is `HashMod`.
                             format: int64
+                            minimum: 0
                             type: integer
                           regex:
                             description:
@@ -9511,9 +10301,11 @@ spec:
                         type: object
                       type: array
                     podMonitorRelabelings:
-                      description:
-                        The list of relabelings for the `PodMonitor`. Applied
-                        to samples before scraping.
+                      description: |-
+                        The list of relabelings for the `PodMonitor`. Applied to samples before scraping.
+
+                        Deprecated: This feature will be removed in an upcoming release. If
+                        you need this functionality, you can create a PodMonitor manually.
                       items:
                         description: |-
                           RelabelConfig allows dynamic rewriting of the label set for targets, alerts,
@@ -9560,6 +10352,7 @@ spec:
 
                               Only applicable when the action is `HashMod`.
                             format: int64
+                            minimum: 0
                             type: integer
                           regex:
                             description:
@@ -9601,6 +10394,18 @@ spec:
                             type: string
                         type: object
                       type: array
+                    tls:
+                      description: |-
+                        Configure TLS communication for the metrics endpoint.
+                        Changing tls.enabled option will force a rollout of all instances.
+                      properties:
+                        enabled:
+                          default: false
+                          description: |-
+                            Enable TLS for the monitoring endpoint.
+                            Changing this option will force a rollout of all instances.
+                          type: boolean
+                      type: object
                   type: object
                 pgbouncer:
                   description: The PgBouncer configuration
@@ -9649,6 +10454,47 @@ spec:
                       required:
                         - name
                       type: object
+                    image:
+                      description: |-
+                        Image is the pgbouncer container image to use. When set, it takes
+                        precedence over ImageCatalogRef and the operator default, but is
+                        overridden by an explicit image set in the pod template.
+                      type: string
+                    imageCatalogRef:
+                      description: |-
+                        ImageCatalogRef points to an entry in an ImageCatalog or ClusterImageCatalog.
+                        Mutually exclusive with Image.
+                      properties:
+                        apiGroup:
+                          description: |-
+                            APIGroup is the group for the resource being referenced.
+                            If APIGroup is not specified, the specified Kind must be in the core API group.
+                            For any other third-party types, APIGroup is required.
+                          type: string
+                        key:
+                          description:
+                            Key identifies the entry within the catalog's
+                            componentImages list.
+                          maxLength: 63
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        kind:
+                          description: Kind is the type of resource being referenced
+                          type: string
+                        name:
+                          description: Name is the name of resource being referenced
+                          type: string
+                      required:
+                        - key
+                        - kind
+                        - name
+                      type: object
+                      x-kubernetes-map-type: atomic
+                      x-kubernetes-validations:
+                        - message: Only ImageCatalog and ClusterImageCatalog are supported
+                          rule: self.kind == 'ImageCatalog' || self.kind == 'ClusterImageCatalog'
+                        - message: apiGroup must be postgresql.cnpg.io
+                          rule: self.apiGroup == 'postgresql.cnpg.io'
                     parameters:
                       additionalProperties:
                         type: string
@@ -9702,6 +10548,9 @@ spec:
                         - name
                       type: object
                   type: object
+                  x-kubernetes-validations:
+                    - message: image and imageCatalogRef are mutually exclusive
+                      rule: "!(has(self.image) && has(self.imageCatalogRef))"
                 serviceAccountName:
                   description: |-
                     Name of an existing ServiceAccount in the same namespace to use for the pooler.
@@ -11176,7 +12025,9 @@ spec:
                                           description: Selects a key of a ConfigMap.
                                           properties:
                                             key:
-                                              description: The key to select.
+                                              description: |-
+                                                The key to select from the ConfigMap's Data field.
+                                                Keys in the BinaryData field are not currently propagated to container env vars.
                                               type: string
                                             name:
                                               default: ""
@@ -11468,6 +12319,11 @@ spec:
                                               Number must be in the range 1 to 65535.
                                               Name must be an IANA_SVC_NAME.
                                             x-kubernetes-int-or-string: true
+                                          protocol:
+                                            description: |-
+                                              Protocol selects the wire protocol for the probe connection.
+                                              Nil defaults to HTTP/1.1.
+                                            type: string
                                           scheme:
                                             description: |-
                                               Scheme to use for connecting to the host.
@@ -11590,6 +12446,11 @@ spec:
                                               Number must be in the range 1 to 65535.
                                               Name must be an IANA_SVC_NAME.
                                             x-kubernetes-int-or-string: true
+                                          protocol:
+                                            description: |-
+                                              Protocol selects the wire protocol for the probe connection.
+                                              Nil defaults to HTTP/1.1.
+                                            type: string
                                           scheme:
                                             description: |-
                                               Scheme to use for connecting to the host.
@@ -11676,6 +12537,13 @@ spec:
                                   grpc:
                                     description: GRPC specifies a GRPC HealthCheckRequest.
                                     properties:
+                                      mode:
+                                        description: |-
+                                          mode specifies the connection mode for the gRPC health probe.
+                                          Set to "TLS" to use TLS without certificate verification.
+                                          Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                          If not specified, the probe uses a plaintext (insecure) connection.
+                                        type: string
                                       port:
                                         description:
                                           Port number of the gRPC service.
@@ -11738,6 +12606,11 @@ spec:
                                           Number must be in the range 1 to 65535.
                                           Name must be an IANA_SVC_NAME.
                                         x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          Protocol selects the wire protocol for the probe connection.
+                                          Nil defaults to HTTP/1.1.
+                                        type: string
                                       scheme:
                                         description: |-
                                           Scheme to use for connecting to the host.
@@ -11900,6 +12773,13 @@ spec:
                                   grpc:
                                     description: GRPC specifies a GRPC HealthCheckRequest.
                                     properties:
+                                      mode:
+                                        description: |-
+                                          mode specifies the connection mode for the gRPC health probe.
+                                          Set to "TLS" to use TLS without certificate verification.
+                                          Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                          If not specified, the probe uses a plaintext (insecure) connection.
+                                        type: string
                                       port:
                                         description:
                                           Port number of the gRPC service.
@@ -11962,6 +12842,11 @@ spec:
                                           Number must be in the range 1 to 65535.
                                           Name must be an IANA_SVC_NAME.
                                         x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          Protocol selects the wire protocol for the probe connection.
+                                          Nil defaults to HTTP/1.1.
+                                        type: string
                                       scheme:
                                         description: |-
                                           Scheme to use for connecting to the host.
@@ -12271,7 +13156,6 @@ spec:
                                       procMount denotes the type of proc mount to use for the containers.
                                       The default value is Default which uses the container runtime defaults for
                                       readonly paths and masked paths.
-                                      This requires the ProcMountType feature flag to be enabled.
                                       Note that this field cannot be set when spec.os.name is windows.
                                     type: string
                                   readOnlyRootFilesystem:
@@ -12432,6 +13316,13 @@ spec:
                                   grpc:
                                     description: GRPC specifies a GRPC HealthCheckRequest.
                                     properties:
+                                      mode:
+                                        description: |-
+                                          mode specifies the connection mode for the gRPC health probe.
+                                          Set to "TLS" to use TLS without certificate verification.
+                                          Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                          If not specified, the probe uses a plaintext (insecure) connection.
+                                        type: string
                                       port:
                                         description:
                                           Port number of the gRPC service.
@@ -12494,6 +13385,11 @@ spec:
                                           Number must be in the range 1 to 65535.
                                           Name must be an IANA_SVC_NAME.
                                         x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          Protocol selects the wire protocol for the probe connection.
+                                          Nil defaults to HTTP/1.1.
+                                        type: string
                                       scheme:
                                         description: |-
                                           Scheme to use for connecting to the host.
@@ -12642,10 +13538,22 @@ spec:
                                     VolumeMount describes a mounting of a
                                     Volume within a container.
                                   properties:
-                                    mountPath:
+                                    bindMountOptions:
                                       description: |-
-                                        Path within the container at which the volume should be mounted.  Must
-                                        not contain ':'.
+                                        bindMountOptions is the list of additional bind mount options to apply when
+                                        mounting this volume into the container. Allowed values are noexec,
+                                        nodev, and nosuid. These are Linux mount options and have no effect on
+                                        Windows nodes.
+                                        This field is not supported with image volumes.
+                                        This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: set
+                                    mountPath:
+                                      description:
+                                        Path within the container at which
+                                        the volume should be mounted.
                                       type: string
                                     mountPropagation:
                                       description: |-
@@ -12861,7 +13769,9 @@ spec:
                                           description: Selects a key of a ConfigMap.
                                           properties:
                                             key:
-                                              description: The key to select.
+                                              description: |-
+                                                The key to select from the ConfigMap's Data field.
+                                                Keys in the BinaryData field are not currently propagated to container env vars.
                                               type: string
                                             name:
                                               default: ""
@@ -13151,6 +14061,11 @@ spec:
                                               Number must be in the range 1 to 65535.
                                               Name must be an IANA_SVC_NAME.
                                             x-kubernetes-int-or-string: true
+                                          protocol:
+                                            description: |-
+                                              Protocol selects the wire protocol for the probe connection.
+                                              Nil defaults to HTTP/1.1.
+                                            type: string
                                           scheme:
                                             description: |-
                                               Scheme to use for connecting to the host.
@@ -13273,6 +14188,11 @@ spec:
                                               Number must be in the range 1 to 65535.
                                               Name must be an IANA_SVC_NAME.
                                             x-kubernetes-int-or-string: true
+                                          protocol:
+                                            description: |-
+                                              Protocol selects the wire protocol for the probe connection.
+                                              Nil defaults to HTTP/1.1.
+                                            type: string
                                           scheme:
                                             description: |-
                                               Scheme to use for connecting to the host.
@@ -13355,6 +14275,13 @@ spec:
                                   grpc:
                                     description: GRPC specifies a GRPC HealthCheckRequest.
                                     properties:
+                                      mode:
+                                        description: |-
+                                          mode specifies the connection mode for the gRPC health probe.
+                                          Set to "TLS" to use TLS without certificate verification.
+                                          Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                          If not specified, the probe uses a plaintext (insecure) connection.
+                                        type: string
                                       port:
                                         description:
                                           Port number of the gRPC service.
@@ -13417,6 +14344,11 @@ spec:
                                           Number must be in the range 1 to 65535.
                                           Name must be an IANA_SVC_NAME.
                                         x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          Protocol selects the wire protocol for the probe connection.
+                                          Nil defaults to HTTP/1.1.
+                                        type: string
                                       scheme:
                                         description: |-
                                           Scheme to use for connecting to the host.
@@ -13567,6 +14499,13 @@ spec:
                                   grpc:
                                     description: GRPC specifies a GRPC HealthCheckRequest.
                                     properties:
+                                      mode:
+                                        description: |-
+                                          mode specifies the connection mode for the gRPC health probe.
+                                          Set to "TLS" to use TLS without certificate verification.
+                                          Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                          If not specified, the probe uses a plaintext (insecure) connection.
+                                        type: string
                                       port:
                                         description:
                                           Port number of the gRPC service.
@@ -13629,6 +14568,11 @@ spec:
                                           Number must be in the range 1 to 65535.
                                           Name must be an IANA_SVC_NAME.
                                         x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          Protocol selects the wire protocol for the probe connection.
+                                          Nil defaults to HTTP/1.1.
+                                        type: string
                                       scheme:
                                         description: |-
                                           Scheme to use for connecting to the host.
@@ -13914,7 +14858,6 @@ spec:
                                       procMount denotes the type of proc mount to use for the containers.
                                       The default value is Default which uses the container runtime defaults for
                                       readonly paths and masked paths.
-                                      This requires the ProcMountType feature flag to be enabled.
                                       Note that this field cannot be set when spec.os.name is windows.
                                     type: string
                                   readOnlyRootFilesystem:
@@ -14068,6 +15011,13 @@ spec:
                                   grpc:
                                     description: GRPC specifies a GRPC HealthCheckRequest.
                                     properties:
+                                      mode:
+                                        description: |-
+                                          mode specifies the connection mode for the gRPC health probe.
+                                          Set to "TLS" to use TLS without certificate verification.
+                                          Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                          If not specified, the probe uses a plaintext (insecure) connection.
+                                        type: string
                                       port:
                                         description:
                                           Port number of the gRPC service.
@@ -14130,6 +15080,11 @@ spec:
                                           Number must be in the range 1 to 65535.
                                           Name must be an IANA_SVC_NAME.
                                         x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          Protocol selects the wire protocol for the probe connection.
+                                          Nil defaults to HTTP/1.1.
+                                        type: string
                                       scheme:
                                         description: |-
                                           Scheme to use for connecting to the host.
@@ -14287,10 +15242,22 @@ spec:
                                     VolumeMount describes a mounting of a
                                     Volume within a container.
                                   properties:
-                                    mountPath:
+                                    bindMountOptions:
                                       description: |-
-                                        Path within the container at which the volume should be mounted.  Must
-                                        not contain ':'.
+                                        bindMountOptions is the list of additional bind mount options to apply when
+                                        mounting this volume into the container. Allowed values are noexec,
+                                        nodev, and nosuid. These are Linux mount options and have no effect on
+                                        Windows nodes.
+                                        This field is not supported with image volumes.
+                                        This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: set
+                                    mountPath:
+                                      description:
+                                        Path within the container at which
+                                        the volume should be mounted.
                                       type: string
                                     mountPropagation:
                                       description: |-
@@ -14362,6 +15329,67 @@ spec:
                           x-kubernetes-list-map-keys:
                             - name
                           x-kubernetes-list-type: map
+                        evictionResponders:
+                          description: |-
+                            evictionResponders reference responders that react to Evictions based on EvictionRequests.
+                            Responders should observe and communicate through the Eviction Resource API to help with
+                            the graceful termination of a pod. The responders are selected sequentially, according to
+                            their specified priority.
+
+                            Responders should periodically report on an eviction progress by updating the
+                            .status.responders[].heartbeatTime field of the Eviction object. If this field is not updated
+                            within the heartbeat deadline defined by the Eviction API (currently 20 minutes), the eviction
+                            is passed over to the next responder with a lower priority. If there is no other responder,
+                            the last default imperative-eviction.k8s.io/evictor responder with a priority of 100 will
+                            evict the pod using the imperative Eviction API (pods/<name>/eviction subresource).
+
+                            The maximum length of the responders list is 10.
+                            Responders are not supported when the pod is part of a PodGroup (.spec.schedulingGroup is set).
+                            This field can only be set on creation and is immutable afterwards.
+                          items:
+                            description: |-
+                              EvictionResponder allows you to specify the responder reacting to an Eviction.
+                              Responders should observe and communicate through the Eviction Resource API to help with
+                              the graceful eviction of a target (e.g. termination of a pod).
+                            properties:
+                              name:
+                                description: |-
+                                  name allows you to identify the responder responding to the Eviction.
+
+                                  It must be a valid domain-prefixed key (such as "acme.io/foo").
+                                  Domain names *.k8s.io and *.kubernetes.io are reserved.
+                                  This field must be unique for each responder.
+                                  This field is required.
+                                minLength: 1
+                                type: string
+                              priority:
+                                description: |-
+                                  priority for this responder. Higher priorities are selected first by the evictionrequest-controller.
+                                  If there are responders with the same priority, the responder whose domain name comes first in the
+                                  alphabetical higher domain order, will be picked. This means that the top domain labels are compared
+                                  alphabetically first, followed by the lower domain labels. The key is compared last.
+
+                                  The responder that is the managing controller of the pod should set the value of
+                                  this field to 10000 to allow both for preemption or fallback registration by other
+                                  responders.
+
+                                  The minimum value is 0 and the maximum value is 100000.
+                                  The interval 0-999 is reserved for responders with *.k8s.io suffix.
+                                  This field is required.
+                                format: int32
+                                maximum: 100000
+                                minimum: 0
+                                type: integer
+                            required:
+                              - name
+                              - priority
+                            type: object
+                            x-kubernetes-map-type: atomic
+                          maxItems: 10
+                          type: array
+                          x-kubernetes-list-map-keys:
+                            - name
+                          x-kubernetes-list-type: map
                         hostAliases:
                           description: |-
                             HostAliases is an optional list of hosts and IPs that will be injected into the pod's hosts
@@ -14415,7 +15443,6 @@ spec:
                             When set to false, a new userns is created for the pod. Setting false is useful for
                             mitigating container breakout vulnerabilities even allowing users to run their
                             containers as root without actually having root privileges on the host.
-                            This field is alpha-level and is only honored by servers that enable the UserNamespacesSupport feature.
                           type: boolean
                         hostname:
                           description: |-
@@ -14433,7 +15460,6 @@ spec:
                             - `hostNetwork` must be set to false.
 
                             This field must be a valid DNS subdomain as defined in RFC 1123 and contain at most 64 characters.
-                            Requires the HostnameOverride feature gate to be enabled.
                           type: string
                         imagePullSecrets:
                           description: |-
@@ -14543,7 +15569,9 @@ spec:
                                           description: Selects a key of a ConfigMap.
                                           properties:
                                             key:
-                                              description: The key to select.
+                                              description: |-
+                                                The key to select from the ConfigMap's Data field.
+                                                Keys in the BinaryData field are not currently propagated to container env vars.
                                               type: string
                                             name:
                                               default: ""
@@ -14835,6 +15863,11 @@ spec:
                                               Number must be in the range 1 to 65535.
                                               Name must be an IANA_SVC_NAME.
                                             x-kubernetes-int-or-string: true
+                                          protocol:
+                                            description: |-
+                                              Protocol selects the wire protocol for the probe connection.
+                                              Nil defaults to HTTP/1.1.
+                                            type: string
                                           scheme:
                                             description: |-
                                               Scheme to use for connecting to the host.
@@ -14957,6 +15990,11 @@ spec:
                                               Number must be in the range 1 to 65535.
                                               Name must be an IANA_SVC_NAME.
                                             x-kubernetes-int-or-string: true
+                                          protocol:
+                                            description: |-
+                                              Protocol selects the wire protocol for the probe connection.
+                                              Nil defaults to HTTP/1.1.
+                                            type: string
                                           scheme:
                                             description: |-
                                               Scheme to use for connecting to the host.
@@ -15043,6 +16081,13 @@ spec:
                                   grpc:
                                     description: GRPC specifies a GRPC HealthCheckRequest.
                                     properties:
+                                      mode:
+                                        description: |-
+                                          mode specifies the connection mode for the gRPC health probe.
+                                          Set to "TLS" to use TLS without certificate verification.
+                                          Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                          If not specified, the probe uses a plaintext (insecure) connection.
+                                        type: string
                                       port:
                                         description:
                                           Port number of the gRPC service.
@@ -15105,6 +16150,11 @@ spec:
                                           Number must be in the range 1 to 65535.
                                           Name must be an IANA_SVC_NAME.
                                         x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          Protocol selects the wire protocol for the probe connection.
+                                          Nil defaults to HTTP/1.1.
+                                        type: string
                                       scheme:
                                         description: |-
                                           Scheme to use for connecting to the host.
@@ -15267,6 +16317,13 @@ spec:
                                   grpc:
                                     description: GRPC specifies a GRPC HealthCheckRequest.
                                     properties:
+                                      mode:
+                                        description: |-
+                                          mode specifies the connection mode for the gRPC health probe.
+                                          Set to "TLS" to use TLS without certificate verification.
+                                          Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                          If not specified, the probe uses a plaintext (insecure) connection.
+                                        type: string
                                       port:
                                         description:
                                           Port number of the gRPC service.
@@ -15329,6 +16386,11 @@ spec:
                                           Number must be in the range 1 to 65535.
                                           Name must be an IANA_SVC_NAME.
                                         x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          Protocol selects the wire protocol for the probe connection.
+                                          Nil defaults to HTTP/1.1.
+                                        type: string
                                       scheme:
                                         description: |-
                                           Scheme to use for connecting to the host.
@@ -15638,7 +16700,6 @@ spec:
                                       procMount denotes the type of proc mount to use for the containers.
                                       The default value is Default which uses the container runtime defaults for
                                       readonly paths and masked paths.
-                                      This requires the ProcMountType feature flag to be enabled.
                                       Note that this field cannot be set when spec.os.name is windows.
                                     type: string
                                   readOnlyRootFilesystem:
@@ -15799,6 +16860,13 @@ spec:
                                   grpc:
                                     description: GRPC specifies a GRPC HealthCheckRequest.
                                     properties:
+                                      mode:
+                                        description: |-
+                                          mode specifies the connection mode for the gRPC health probe.
+                                          Set to "TLS" to use TLS without certificate verification.
+                                          Set to "Plaintext" to use a plaintext (insecure) connection explicitly.
+                                          If not specified, the probe uses a plaintext (insecure) connection.
+                                        type: string
                                       port:
                                         description:
                                           Port number of the gRPC service.
@@ -15861,6 +16929,11 @@ spec:
                                           Number must be in the range 1 to 65535.
                                           Name must be an IANA_SVC_NAME.
                                         x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          Protocol selects the wire protocol for the probe connection.
+                                          Nil defaults to HTTP/1.1.
+                                        type: string
                                       scheme:
                                         description: |-
                                           Scheme to use for connecting to the host.
@@ -16009,10 +17082,22 @@ spec:
                                     VolumeMount describes a mounting of a
                                     Volume within a container.
                                   properties:
-                                    mountPath:
+                                    bindMountOptions:
                                       description: |-
-                                        Path within the container at which the volume should be mounted.  Must
-                                        not contain ':'.
+                                        bindMountOptions is the list of additional bind mount options to apply when
+                                        mounting this volume into the container. Allowed values are noexec,
+                                        nodev, and nosuid. These are Linux mount options and have no effect on
+                                        Windows nodes.
+                                        This field is not supported with image volumes.
+                                        This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: set
+                                    mountPath:
+                                      description:
+                                        Path within the container at which
+                                        the volume should be mounted.
                                       type: string
                                     mountPropagation:
                                       description: |-
@@ -16166,6 +17251,8 @@ spec:
                           description: |-
                             PreemptionPolicy is the Policy for preempting pods with lower priority.
                             One of Never, PreemptLowerPriority.
+                            When Priority Admission Controller is enabled, it prevents users from setting
+                            this field. The admission controller populates this field from PriorityClassName.
                             Defaults to PreemptLowerPriority if unset.
                           type: string
                         priority:
@@ -16226,6 +17313,14 @@ spec:
 
                               It adds a name to it that uniquely identifies the ResourceClaim inside the Pod.
                               Containers that need access to the ResourceClaim reference it with this name.
+
+                              When the DRAWorkloadResourceClaims feature gate is enabled and this Pod
+                              belongs to a PodGroup, a PodResourceClaim is matched to a
+                              PodGroupResourceClaim if all of their fields are equal (Name,
+                              ResourceClaimName, and ResourceClaimTemplateName). A matched claim references
+                              a single ResourceClaim shared across all Pods in the PodGroup, reserved for
+                              the PodGroup in ResourceClaimStatus.ReservedFor rather than for individual
+                              Pods.
                             properties:
                               name:
                                 description: |-
@@ -16250,6 +17345,16 @@ spec:
                                   will also be deleted. The pod name and resource name, along with a
                                   generated component, will be used to form a unique name for the
                                   ResourceClaim, which will be recorded in pod.status.resourceClaimStatuses.
+
+                                  When the DRAWorkloadResourceClaims feature gate is enabled and the pod
+                                  belongs to a PodGroup that defines a PodGroupResourceClaim with the same
+                                  Name and ResourceClaimTemplateName, this PodResourceClaim resolves to the
+                                  ResourceClaim generated for the PodGroup. All pods in the group that
+                                  define an equivalent PodResourceClaim matching the
+                                  PodGroupResourceClaim's Name and ResourceClaimTemplateName share the same
+                                  generated ResourceClaim. ResourceClaims generated for a PodGroup are
+                                  owned by the PodGroup and their lifecycles are tied to the PodGroup
+                                  instead of any individual pod.
 
                                   This field is immutable and no changes will be made to the
                                   corresponding ResourceClaim by the control plane after creating the
@@ -16377,6 +17482,28 @@ spec:
                           x-kubernetes-list-map-keys:
                             - name
                           x-kubernetes-list-type: map
+                        schedulingGroup:
+                          description: |-
+                            SchedulingGroup provides a reference to the immediate scheduling runtime
+                            grouping object that this Pod belongs to.
+                            This field is used by the scheduler to identify the group and apply the
+                            correct group scheduling policies. The association with a group also
+                            impacts other lifecycle aspects of a Pod that are relevant in a wider context
+                            of scheduling like preemption, resource attachment, etc. If not specified,
+                            the Pod is treated as a single unit in all of these aspects.
+                            The group object referenced by this field may not exist at the time the
+                            Pod is created.
+                            This field is immutable, but a group object with the same name may be
+                            recreated with different policies. Doing this during pod scheduling
+                            may result in the placement not conforming to the expected policies.
+                          properties:
+                            podGroupName:
+                              description: |-
+                                PodGroupName specifies the name of the standalone PodGroup object
+                                that represents the runtime instance of this group.
+                                Must be a DNS subdomain.
+                              type: string
+                          type: object
                         securityContext:
                           description: |-
                             SecurityContext holds pod-level security attributes and common container settings.
@@ -16473,11 +17600,8 @@ spec:
                                 Eligible volumes are in-tree FibreChannel and iSCSI volumes, and all CSI volumes
                                 whose CSI driver announces SELinux support by setting spec.seLinuxMount: true in their
                                 CSIDriver instance. Other volumes are always re-labelled recursively.
-                                "MountOption" value is allowed only when SELinuxMount feature gate is enabled.
 
-                                If not specified and SELinuxMount feature gate is enabled, "MountOption" is used.
-                                If not specified and SELinuxMount feature gate is disabled, "MountOption" is used for ReadWriteOncePod volumes
-                                and "Recursive" for all other volumes.
+                                If not specified, "MountOption" is used.
 
                                 This field affects only Pods that have SELinux label set, either in PodSecurityContext or in SecurityContext of all containers.
 
@@ -17114,6 +18238,13 @@ spec:
                                       mode, like fsGroup, and the result can be other mode bits set.
                                     format: int32
                                     type: integer
+                                  defaultUser:
+                                    description: |-
+                                      defaultUser is Optional: The owner UID of the created files by default.
+                                      The defaultUser field is only used as a fallback when the item-level user field is unset.
+                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                    format: int64
+                                    type: integer
                                   items:
                                     description: |-
                                       items if unspecified, each key-value pair in the Data field of the referenced
@@ -17148,6 +18279,13 @@ spec:
                                             May not contain the path element '..'.
                                             May not start with the string '..'.
                                           type: string
+                                        user:
+                                          description: |-
+                                            user is Optional: The owner UID of the created file.
+                                            If specified, the item-level user field takes precedence over defaultUser.
+                                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                          format: int64
+                                          type: integer
                                       required:
                                         - key
                                         - path
@@ -17238,6 +18376,13 @@ spec:
                                       mode, like fsGroup, and the result can be other mode bits set.
                                     format: int32
                                     type: integer
+                                  defaultUser:
+                                    description: |-
+                                      defaultUser is Optional: The owner UID of the created files by default.
+                                      The defaultUser field is only used as a fallback when the item-level user field is unset.
+                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                    format: int64
+                                    type: integer
                                   items:
                                     description:
                                       Items is a list of downward API volume
@@ -17314,6 +18459,13 @@ spec:
                                             - resource
                                           type: object
                                           x-kubernetes-map-type: atomic
+                                        user:
+                                          description: |-
+                                            user is Optional: The owner UID of the created file.
+                                            If specified, the item-level user field takes precedence over defaultUser.
+                                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                          format: int64
+                                          type: integer
                                       required:
                                         - path
                                       type: object
@@ -17332,6 +18484,18 @@ spec:
                                       Must be an empty string (default) or Memory.
                                       More info: https://kubernetes.io/docs/concepts/storage/volumes#emptydir
                                     type: string
+                                  mode:
+                                    description: |-
+                                      mode specifies the permission bits for the emptyDir directory, in numeric
+                                      notation (e.g., 0755, 01777). Must be a value between 0000 and 01777.
+                                      If not specified, defaults to 0777.
+                                      This might be in conflict with other options that affect the file
+                                      mode, like fsGroup. If fsGroup is specified, the fsGroup permissions
+                                      will override the mode specified here.
+                                      This field has no effect on Windows.
+                                      This field is alpha and requires EmptyDirVolumeMode featuregate to be enabled.
+                                    format: int32
+                                    type: integer
                                   sizeLimit:
                                     anyOf:
                                       - type: integer
@@ -17425,8 +18589,8 @@ spec:
                                               * An existing PVC (PersistentVolumeClaim)
                                               If the provisioner or an external controller can support the specified data source,
                                               it will create a new volume based on the contents of the specified data source.
-                                              When the AnyVolumeDataSource feature gate is enabled, dataSource contents will be copied to dataSourceRef,
-                                              and dataSourceRef contents will be copied to dataSource when dataSourceRef.namespace is not specified.
+                                              dataSource contents will be copied to dataSourceRef, and dataSourceRef contents will be
+                                              copied to dataSource when dataSourceRef.namespace is not specified.
                                               If the namespace is specified, then dataSourceRef will not be copied to dataSource.
                                             properties:
                                               apiGroup:
@@ -17473,7 +18637,6 @@ spec:
                                                 specified.
                                               * While dataSource only allows local objects, dataSourceRef allows objects
                                                 in any namespaces.
-                                              (Beta) Using this field requires the AnyVolumeDataSource feature gate to be enabled.
                                               (Alpha) Using the namespace field of dataSourceRef requires the CrossNamespaceVolumeDataSource feature gate to be enabled.
                                             properties:
                                               apiGroup:
@@ -17849,7 +19012,7 @@ spec:
                                   A failure to resolve or pull the image during pod startup will block containers from starting and may add significant latency. Failures will be retried using normal volume backoff and will be reported on the pod reason and message.
                                   The types of objects that may be mounted by this volume are defined by the container runtime implementation on a host machine and at minimum must include all valid types supported by the container image field.
                                   The OCI object gets mounted in a single directory (spec.containers[*].volumeMounts.mountPath) by merging the manifest layers in the same way as for container images.
-                                  The volume will be mounted read-only (ro) and non-executable files (noexec).
+                                  The volume will be mounted read-only (ro).
                                   Sub path mounts for containers are not supported (spec.containers[*].volumeMounts.subpath) before 1.33.
                                   The field spec.securityContext.fsGroupChangePolicy has no effect on this volume type.
                                 properties:
@@ -18025,8 +19188,7 @@ spec:
                                 description: |-
                                   portworxVolume represents a portworx volume attached and mounted on kubelets host machine.
                                   Deprecated: PortworxVolume is deprecated. All operations for the in-tree portworxVolume type
-                                  are redirected to the pxd.portworx.com CSI driver when the CSIMigrationPortworx feature-gate
-                                  is on.
+                                  are redirected to the pxd.portworx.com CSI driver.
                                 properties:
                                   fsType:
                                     description: |-
@@ -18061,6 +19223,13 @@ spec:
                                       This might be in conflict with other options that affect the file
                                       mode, like fsGroup, and the result can be other mode bits set.
                                     format: int32
+                                    type: integer
+                                  defaultUser:
+                                    description: |-
+                                      defaultUser is Optional: The owner UID of the created files by default.
+                                      The defaultUser field is only used as a fallback when the item-level user field is unset.
+                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                    format: int64
                                     type: integer
                                   sources:
                                     description: |-
@@ -18165,6 +19334,13 @@ spec:
                                                 Mutually-exclusive with name.  The contents of all selected
                                                 ClusterTrustBundles will be unified and deduplicated.
                                               type: string
+                                            user:
+                                              description: |-
+                                                user is Optional: The owner UID of the created file.
+                                                If specified, the item-level user field takes precedence over defaultUser.
+                                                (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                              format: int64
+                                              type: integer
                                           required:
                                             - path
                                           type: object
@@ -18207,6 +19383,13 @@ spec:
                                                       May not contain the path element '..'.
                                                       May not start with the string '..'.
                                                     type: string
+                                                  user:
+                                                    description: |-
+                                                      user is Optional: The owner UID of the created file.
+                                                      If specified, the item-level user field takes precedence over defaultUser.
+                                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                                    format: int64
+                                                    type: integer
                                                 required:
                                                   - key
                                                   - path
@@ -18317,6 +19500,13 @@ spec:
                                                       - resource
                                                     type: object
                                                     x-kubernetes-map-type: atomic
+                                                  user:
+                                                    description: |-
+                                                      user is Optional: The owner UID of the created file.
+                                                      If specified, the item-level user field takes precedence over defaultUser.
+                                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                                    format: int64
+                                                    type: integer
                                                 required:
                                                   - path
                                                 type: object
@@ -18425,6 +19615,13 @@ spec:
                                                 Kubelet's generated CSRs
                                                 will be addressed to this signer.
                                               type: string
+                                            user:
+                                              description: |-
+                                                user is Optional: The owner UID of the created file.
+                                                If specified, the item-level user field takes precedence over defaultUser.
+                                                (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                              format: int64
+                                              type: integer
                                             userAnnotations:
                                               additionalProperties:
                                                 type: string
@@ -18486,6 +19683,13 @@ spec:
                                                       May not contain the path element '..'.
                                                       May not start with the string '..'.
                                                     type: string
+                                                  user:
+                                                    description: |-
+                                                      user is Optional: The owner UID of the created file.
+                                                      If specified, the item-level user field takes precedence over defaultUser.
+                                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                                    format: int64
+                                                    type: integer
                                                 required:
                                                   - key
                                                   - path
@@ -18535,6 +19739,13 @@ spec:
                                                 path is the path relative to the mount point of the file to project the
                                                 token into.
                                               type: string
+                                            user:
+                                              description: |-
+                                                user is Optional: The owner UID of the created file.
+                                                If specified, the item-level user field takes precedence over defaultUser.
+                                                (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                              format: int64
+                                              type: integer
                                           required:
                                             - path
                                           type: object
@@ -18747,6 +19958,13 @@ spec:
                                       mode, like fsGroup, and the result can be other mode bits set.
                                     format: int32
                                     type: integer
+                                  defaultUser:
+                                    description: |-
+                                      defaultUser is Optional: The owner UID of the created files by default.
+                                      The defaultUser field is only used as a fallback when the item-level user field is unset.
+                                      (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                    format: int64
+                                    type: integer
                                   items:
                                     description: |-
                                       items If unspecified, each key-value pair in the Data field of the referenced
@@ -18781,6 +19999,13 @@ spec:
                                             May not contain the path element '..'.
                                             May not start with the string '..'.
                                           type: string
+                                        user:
+                                          description: |-
+                                            user is Optional: The owner UID of the created file.
+                                            If specified, the item-level user field takes precedence over defaultUser.
+                                            (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                                          format: int64
+                                          type: integer
                                       required:
                                         - key
                                         - path
@@ -18883,42 +20108,6 @@ spec:
                           x-kubernetes-list-map-keys:
                             - name
                           x-kubernetes-list-type: map
-                        workloadRef:
-                          description: |-
-                            WorkloadRef provides a reference to the Workload object that this Pod belongs to.
-                            This field is used by the scheduler to identify the PodGroup and apply the
-                            correct group scheduling policies. The Workload object referenced
-                            by this field may not exist at the time the Pod is created.
-                            This field is immutable, but a Workload object with the same name
-                            may be recreated with different policies. Doing this during pod scheduling
-                            may result in the placement not conforming to the expected policies.
-                          properties:
-                            name:
-                              description: |-
-                                Name defines the name of the Workload object this Pod belongs to.
-                                Workload must be in the same namespace as the Pod.
-                                If it doesn't match any existing Workload, the Pod will remain unschedulable
-                                until a Workload object is created and observed by the kube-scheduler.
-                                It must be a DNS subdomain.
-                              type: string
-                            podGroup:
-                              description: |-
-                                PodGroup is the name of the PodGroup within the Workload that this Pod
-                                belongs to. If it doesn't match any existing PodGroup within the Workload,
-                                the Pod will remain unschedulable until the Workload object is recreated
-                                and observed by the kube-scheduler. It must be a DNS label.
-                              type: string
-                            podGroupReplicaKey:
-                              description: |-
-                                PodGroupReplicaKey specifies the replica key of the PodGroup to which this
-                                Pod belongs. It is used to distinguish pods belonging to different replicas
-                                of the same pod group. The pod group policy is applied separately to each replica.
-                                When set, it must be a DNS label.
-                              type: string
-                          required:
-                            - name
-                            - podGroup
-                          type: object
                       required:
                         - containers
                       type: object
@@ -18941,10 +20130,35 @@ spec:
                 date. Populated by the system. Read-only.
                 More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
               properties:
+                error:
+                  description: Error is the latest admission validation error
+                  type: string
+                image:
+                  description: |-
+                    Image is the resolved pgbouncer container image that the operator is
+                    using for this Pooler, including any override coming from spec.template.
+                    While Phase is Active or Paused this field reflects what the Deployment
+                    actually runs; while Phase is Inactive or Failed it may carry the last
+                    successfully resolved value (or be empty if the Pooler has never reconciled
+                    successfully).
+                  type: string
                 instances:
                   description: The number of pods trying to be scheduled
                   format: int32
                   type: integer
+                phase:
+                  description: Phase summarizes the overall lifecycle state of the Pooler.
+                  enum:
+                    - active
+                    - paused
+                    - inactive
+                    - failed
+                  type: string
+                phaseReason:
+                  description:
+                    PhaseReason is a human-readable explanation of the current
+                    Phase.
+                  type: string
                 secrets:
                   description: The resource version of the config object
                   properties:
@@ -19019,8 +20233,6 @@ spec:
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
   name: publications.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -19089,6 +20301,9 @@ spec:
                       type: string
                   type: object
                   x-kubernetes-map-type: atomic
+                  x-kubernetes-validations:
+                    - message: cluster reference is immutable after creation
+                      rule: self == oldSelf
                 dbname:
                   description: |-
                     The name of the database where the publication will be installed in
@@ -19221,8 +20436,6 @@ spec:
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
   name: scheduledbackups.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -19291,6 +20504,9 @@ spec:
                   required:
                     - name
                   type: object
+                  x-kubernetes-validations:
+                    - message: cluster reference is immutable after creation
+                      rule: self == oldSelf
                 immediate:
                   description:
                     If the first backup has to be immediately start after
@@ -19388,6 +20604,9 @@ spec:
                 to date. Populated by the system. Read-only.
                 More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#spec-and-status
               properties:
+                error:
+                  description: Error is the latest admission validation error
+                  type: string
                 lastCheckTime:
                   description: The latest time the schedule
                   format: date-time
@@ -19415,8 +20634,6 @@ spec:
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.20.1
   name: subscriptions.postgresql.cnpg.io
 spec:
   group: postgresql.cnpg.io
@@ -19485,6 +20702,9 @@ spec:
                       type: string
                   type: object
                   x-kubernetes-map-type: atomic
+                  x-kubernetes-validations:
+                    - message: cluster reference is immutable after creation
+                      rule: self == oldSelf
                 dbname:
                   description: |-
                     The name of the database where the publication will be installed in
