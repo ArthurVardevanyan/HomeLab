@@ -348,7 +348,7 @@ concurrency, etc.).
 > p90 155K, so long-tail sessions are compacted below the cap — Open WebUI's
 > compaction threshold moved to 229376 in this PR, and OpenCode's per-model
 > limits (context 262144 / input 229376 / output 32768) are set in
-> `machineConfigs/desktop/home/arthur/.config/opencode/opencode.json`. The
+> `machineConfigs/home/home/arthur/.config/opencode/opencode.json`. The
 > 8 slots are overprovisioned: ~6 concurrent full-length sessions fit the KV
 > pool, and deeper bursts queue gracefully. See
 > [PR #881](https://github.com/ArthurVardevanyan/HomeLab/pull/881)
