@@ -15,9 +15,11 @@ resource "zitadel_application_oidc" "litellm" {
   name = "litellm"
   redirect_uris = [
     "https://litellm.arthurvardevanyan.com/sso/callback",
+    "https://ai-gateway.arthurvardevanyan.com/sso/callback",
   ]
   post_logout_redirect_uris = [
     "https://litellm.arthurvardevanyan.com",
+    "https://ai-gateway.arthurvardevanyan.com",
   ]
   response_types              = ["OIDC_RESPONSE_TYPE_CODE"]
   grant_types                 = ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"]
