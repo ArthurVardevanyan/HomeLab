@@ -75,7 +75,7 @@ make clean          # Clean up build artifacts and temp clone
 
 ```text
 ┌─────────────────────────────────────────────────────┐
-│  Builder Stage (quay.io/centos/centos:stream9-min) │
+│  Builder Stage (quay.io/centos/centos:stream10-min) │
 │  ─────────────────────────────────────────────────  │
 │  1. Clone upstream microshift repo                   │
 │  2. Download/copy RPMs (based on BUILD_MODE)       │
