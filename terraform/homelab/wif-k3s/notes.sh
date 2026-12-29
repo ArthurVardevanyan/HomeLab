@@ -1,14 +1,14 @@
 #!/bin/bash
 
-DASHBOARD_TOKEN=$(kubectl create token -n kubernetes-dashboard admin-user) || { echo "Error: Failed to create dashboard token" >&2; exit 1; }
+API_TOKEN=$(kubectl create token default -n default) || { echo "Error: Failed to create API token" >&2; exit 1; }
 
-curl -sf --insecure --header "Authorization: Bearer ${DASHBOARD_TOKEN}" -H 'Content-type: application/json' \
+curl -sf --insecure --header "Authorization: Bearer ${API_TOKEN}" -H 'Content-type: application/json' \
 	https://10.0.0.5:6443/healthz || { echo "Warning: endpoint unreachable" >&2; }
 
-curl -sf --insecure --header "Authorization: Bearer ${DASHBOARD_TOKEN}" -H 'Content-type: application/json' \
+curl -sf --insecure --header "Authorization: Bearer ${API_TOKEN}" -H 'Content-type: application/json' \
 	https://10.0.0.5:6443/.well-known/openid-configuration || { echo "Warning: endpoint unreachable" >&2; }
 
-curl -sf --insecure --header "Authorization: Bearer ${DASHBOARD_TOKEN}" -H 'Content-type: application/json' \
+curl -sf --insecure --header "Authorization: Bearer ${API_TOKEN}" -H 'Content-type: application/json' \
 	https://10.0.0.5:6443/openid/v1/jwks || { echo "Warning: endpoint unreachable" >&2; }
 
 SCRIPT=$(curl -fsSL https://get.k3s.io) || { echo "Error: failed to download k3s installer" >&2; exit 1; }

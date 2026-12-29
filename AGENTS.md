@@ -17,21 +17,21 @@ mirrors the HomeLab skill at [SKILL.md](SKILL.md). Read both before acting.
 
 ## Repository Map
 
-| Path                                                               | Purpose                                                                 |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| [ansible/](ansible/)                                               | Playbooks for servers, MicroShift, desktops, and VS Code hosts          |
-| [containers/](containers/)                                         | Custom container images (`toolbox`, `gpu-toolbox`, `udi`, `apache-php`) |
-| [kubernetes/](kubernetes/)                                         | All cluster apps; GitOps source for ArgoCD                              |
-| [kubernetes/argocd/applications/](kubernetes/argocd/applications/) | ArgoCD `Application` registrations (one YAML per app)                   |
-| [machineConfigs/](machineConfigs/)                                 | Ignition / preseed configs for OS provisioning                          |
-| [okd/](okd/)                                                       | OKD agent-based installer configs (`agent-config`, `install-config`)    |
-| [tekton/](tekton/)                                                 | Tekton pipelines and tasks (base + overlays)                            |
-| [terraform/](terraform/)                                           | GCP + KVM Terraform modules; integrates with Vault                      |
-| [vms/](vms/)                                                       | KubeVirt VM definitions                                                 |
-| [scripts/](scripts/)                                               | One-off helper scripts                                                  |
-| [notes/](notes/)                                                   | Scratchpad and manual procedures — **not** authoritative                |
-| [sandbox/](sandbox/)                                               | Throwaway experiments                                                   |
-| [main.bash](main.bash)                                             | Wrapper for Ansible, cluster state management, and OKD provisioning     |
+| Path                                                               | Purpose                                                              |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| [ansible/](ansible/)                                               | Playbooks for servers, MicroShift, desktops, and VS Code hosts       |
+| [containers/](containers/)                                         | Custom container images (`toolbox`, `gpu-toolbox`)                   |
+| [kubernetes/](kubernetes/)                                         | All cluster apps; GitOps source for ArgoCD                           |
+| [kubernetes/argocd/applications/](kubernetes/argocd/applications/) | ArgoCD `Application` registrations (one YAML per app)                |
+| [machineConfigs/](machineConfigs/)                                 | Ignition / preseed configs for OS provisioning                       |
+| [okd/](okd/)                                                       | OKD agent-based installer configs (`agent-config`, `install-config`) |
+| [tekton/](tekton/)                                                 | Tekton pipelines and tasks (base + overlays)                         |
+| [terraform/](terraform/)                                           | GCP + KVM Terraform modules; integrates with Vault                   |
+| [vms/](vms/)                                                       | KubeVirt VM definitions                                              |
+| [scripts/](scripts/)                                               | One-off helper scripts                                               |
+| [notes/](notes/)                                                   | Scratchpad and manual procedures — **not** authoritative             |
+| [sandbox/](sandbox/)                                               | Throwaway experiments                                                |
+| [main.bash](main.bash)                                             | Wrapper for Ansible, cluster state management, and OKD provisioning  |
 
 ## Cluster Authentication
 

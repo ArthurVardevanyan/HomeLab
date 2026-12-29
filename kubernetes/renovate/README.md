@@ -12,7 +12,7 @@ kubectl kustomize kubernetes/renovate/overlays/okd | argocd-vault-plugin generat
 ## Image Audit
 
 - **Total Unique Managed:** 18
-- **Total Unique Unmanaged:** 65
+- **Total Unique Unmanaged:** 63
 
 ## Unmanaged Images (Potential Gaps)
 
@@ -20,7 +20,6 @@ These images were found in files but do not appear to be managed by Renovate (no
 
 | Image                                                                                                                                                                                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cuda`                                                                                                                                                                                        |
 | `debian`                                                                                                                                                                                      |
 | `docker.dragonflydb.io/dragonflydb/operator:v1.3.1@sha256:7410dc31c05bca2c0648fca232f2300b897f8d77f001c19d75c9647f830d768b`                                                                   |
 | `docker.io/grafana/loki:2.9.15`                                                                                                                                                               |
@@ -47,7 +46,6 @@ These images were found in files but do not appear to be managed by Renovate (no
 | `ghcr.io/tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296:v0.65.5@sha256:a1b186d312e24963775520dfc1312d5eee0e24e29f002f0f92ea4649f8617259`                                       |
 | `ghcr.io/tektoncd/pipeline/workingdirinit-0c558922ec6a1b739e550e349f2d5fc1:v0.65.5@sha256:7252b7e74cc57ffe734acc5f990f5a8f27e1142d3749c61f63239bb0c3dfe203`                                   |
 | `nginx:1.29.3-bookworm@sha256:553f64aecdc31b5bf944521731cd70e35da4faed96b2b7548a3d8e2598c52a42`                                                                                               |
-| `nvidia/driver`                                                                                                                                                                               |
 | `quay.io/ansible/awx:24.6.1@sha256`                                                                                                                                                           |
 | `quay.io/ceph/ceph:v20.2.0-20251104@sha256:1228c3d05e45fbc068a8c33614e4409b6dac688bcc77369b06009b5830fa8d86`                                                                                  |
 | `quay.io/cephcsi/ceph-csi-operator:v0.4.0@sha256:5f6cc5e678cedbf2b408b61f3bd3612ff98f88521c1775853b8ded5b621d10b4`                                                                            |

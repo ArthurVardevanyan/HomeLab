@@ -242,33 +242,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: pgadmin-netbox-egress
-  namespace: postgres
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-  labels:
-    app.kubernetes.io/instance: postgres
-spec:
-  podSelector:
-    matchLabels:
-      postgres-operator.crunchydata.com/pgadmin: pgadmin
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: netbox
-          podSelector:
-            matchLabels:
-              cnpg.io/cluster: netbox
-      ports:
-        - protocol: TCP
-          port: 5432
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: pgadmin-awx-egress
   namespace: postgres
   annotations:
