@@ -14,6 +14,7 @@ authentication, caching, and cost tracking.
     - [Public model aliases](#public-model-aliases)
     - [API keys, teams, and model allowlists](#api-keys-teams-and-model-allowlists)
     - [Fallbacks](#fallbacks)
+    - [Agentic rate limit](#agentic-rate-limit)
     - [Pricing model](#pricing-model)
       - [Re-derivation (2026-12-22, xe-serve cutover)](#re-derivation-2026-12-22-xe-serve-cutover)
       - [Recomputing costs](#recomputing-costs)
@@ -70,14 +71,14 @@ The local chat surface is `qwen4-35b-a3b` (vLLM FP8, TP=2 on both GPUs) plus
 the Lightspeed agentic alias; the qwen3 entries are commented out because
 requesting one makes llama-swap evict qwen4 and load the old single-GPU models.
 
-| Public alias            | Backend                           | Notes                                                                      |
-| ----------------------- | --------------------------------- | -------------------------------------------------------------------------- |
-| `qwen4-35b-a3b`         | `openai/qwen4-35b-a3b`            | Default for Open WebUI, pr-agent and opencode                              |
-| `qwen4-35b-a3b-agentic` | `openai/qwen4-35b-a3b`            | Lightspeed runs; `strip_agentic_params` hook                               |
-| `qwen4-35b-a3b-nh`      | `openai/Qwen4-35B-A3B-Q5-128K-Q8` | Nerd Heroes fallback target; internal alias — see [Fallbacks](#fallbacks)  |
-| `qwen3.8-flash-next`    | external endpoint (Vault)         | Not local llama-swap                                                       |
-| `qwen3-embedding`       | `openai/embed-spread`             | RAG embeddings — BF16 vLLM pooling profile (TP=2) in llama-swap, preloaded |
-| `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below                                   |
+| Public alias            | Backend                           | Notes                                                                                                                        |
+| ----------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `qwen4-35b-a3b`         | `openai/qwen4-35b-a3b`            | Default for Open WebUI, pr-agent and opencode                                                                                |
+| `qwen4-35b-a3b-agentic` | `openai/qwen4-35b-a3b`            | Lightspeed runs; `strip_agentic_params` hook; `max_parallel_requests: 1` cap — see [Agentic rate limit](#agentic-rate-limit) |
+| `qwen4-35b-a3b-nh`      | `openai/Qwen4-35B-A3B-Q5-128K-Q8` | Nerd Heroes fallback target; internal alias — see [Fallbacks](#fallbacks)                                                    |
+| `qwen3.8-flash-next`    | external endpoint (Vault)         | Not local llama-swap                                                                                                         |
+| `qwen3-embedding`       | `openai/embed-spread`             | RAG embeddings — BF16 vLLM pooling profile (TP=2) in llama-swap, preloaded                                                   |
+| `kimi-k3.1-pro`         | `openai/moonshotai/kimi-k3.1-pro` | Cloudflare AI Gateway (Vault), see below                                                                                     |
 
 `kimi-k3.1-pro` replaced the Anthropic `claude-sonnet-5` / `claude-opus-5`
 aliases on 2026-12-21. It calls the **Cloudflare AI Gateway** named `llm`
@@ -216,6 +217,34 @@ there (untested).
   `metadata` column.
 - **Cost:** the NH entry mirrors the flash-next per-token rates pending NH's
   actual Qwen4 pricing.
+
+### Agentic rate limit
+
+`qwen4-35b-a3b-agentic` (Lightspeed runs) is the lowest-priority traffic on
+the shared xe-serve engine, so it carries a concurrency cap:
+
+```yaml
+litellm_params:
+  max_parallel_requests: 1
+```
+
+- **Why 1:** xe-serve runs `--max-concurrent 6` and decode collapse was
+  observed at 7–8 deep sessions (2026-12-29, xe-serve README). The cap is
+  counted **per proxy process**, so with 2 replicas the effective fleet-wide
+  cap is 2 — leaving ≥4 of the engine's 6 slots for priority traffic
+  (Open WebUI, pr-agent, OLS chat) even during alert storms.
+- **Burst behavior:** over-cap requests get an immediate 429 (`throttling_error`,
+  no queue — LiteLLM rejects rather than waits). The sandbox's OpenAI client
+  retries 429s with backoff (default 2 retries), so short bursts are absorbed;
+  only sustained contention fails runs, which is acceptable for the
+  lowest-priority consumer.
+- **Measured justification** (LiteLLM spend logs, 30 days to 2026-12-29):
+  average concurrency 0.04 (Little's law), peak burst 43 req/min, p50 request
+  latency 0.6–22 s. Bursts are short, so the cap rarely rejects.
+- **Related load reduction:** the turn-steering thresholds in
+  `strip_agentic_params.py` (`NUDGE_AFTER_TURNS`/`FORCE_FINISH_AFTER_TURNS`)
+  were tightened from 20/25 to 12/15 on 2026-12-29 to shorten runs — see the
+  Lightspeed README's turn-steering note.
 
 ### Pricing model
 
