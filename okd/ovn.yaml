@@ -4,6 +4,21 @@ kind: Network
 metadata:
   name: cluster
 spec:
+  # Deploy the Whereabouts reconciler for YAML-managed secondary networks.
+  # Without this shim, stale live-migrate leases can exhaust the IP pool.
+  additionalNetworks:
+    - name: whereabouts-shim
+      namespace: default
+      type: Raw
+      rawCNIConfig: |-
+        {
+          "name": "whereabouts-shim",
+          "cniVersion": "0.3.1",
+          "type": "bridge",
+          "ipam": {
+            "type": "whereabouts"
+          }
+        }
   clusterNetwork:
     - cidr: 10.101.32.0/19
       hostPrefix: 22
