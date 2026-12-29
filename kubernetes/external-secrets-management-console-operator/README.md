@@ -41,12 +41,8 @@ Beyond the operator defaults it runs with:
 
 ## Operator Resources
 
-The operator Deployment is created and owned by OLM from the CSV, so it is
-not part of the Git tree and cannot be patched via kustomize. The sync-hook
-Job `overlays/okd/operator-resources-patcher.yaml` reapplies tuned resources
-after every sync (limits at a 3:1 ratio to requests, memory limit 512Mi).
-
-Caveat: after an operator upgrade, OLM resets the Deployment to the CSV spec
-until the next ArgoCD sync reruns the Job. If the tuning ever needs to
-survive upgrades permanently, the resources must be patched in the CSV (or
-the operator's upstream defaults changed) instead.
+The operator Deployment is OLM-owned and not in the Git tree, so its resources
+are tuned via the Subscription's `spec.config.resources`
+(`base/subscription.yaml`), which OLM applies and re-applies on reconcile —
+Git stays the source of truth. Limits are kept at a 3:1 ratio to requests
+(memory limit 512Mi); the RequestsOnly VPA may tune requests within its bounds.
