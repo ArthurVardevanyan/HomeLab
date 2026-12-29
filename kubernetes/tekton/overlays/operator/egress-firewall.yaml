@@ -42,10 +42,12 @@ spec:
         cidrSelector: 52.44.0.0/15
     - type: Allow
       to:
-        cidrSelector:
-          184.72.128.0/17
-          # GitHub Apis
-    # https://api.github.com/meta
+        cidrSelector: 184.72.128.0/17
+    # GitHub APIs
+    # Ranges and single-host endpoints synced from https://api.github.com/meta
+    # on 2026-12-29. dnsName rules alone are not reliable here: OVN resolves
+    # them on a TTL-polled schedule and races with pod-side resolution, so
+    # every published CIDR is also listed explicitly.
     - type: Allow
       to:
         dnsName: github.com
@@ -58,30 +60,103 @@ spec:
     - type: Allow
       to:
         dnsName: pkg-containers.githubusercontent.com
+    # GitHub published ranges (api + hooks lists)
     - type: Allow
       to:
         cidrSelector: 140.82.112.0/20
     - type: Allow
       to:
-        cidrSelector: 20.72.64.0/18
-    - type: Allow
-      to:
-        cidrSelector: 20.253.0.0/17
-    - type: Allow
-      to:
-        cidrSelector: 20.85.128.0/17
+        cidrSelector: 143.55.64.0/20
     - type: Allow
       to:
         cidrSelector: 185.199.108.0/22
     - type: Allow
       to:
-        cidrSelector: 185.199.111.0/22
+        cidrSelector: 192.30.252.0/22
     - type: Allow
       to:
-        cidrSelector: 20.232.0.0/16
+        cidrSelector: 9.234.98.160/28
+    - type: Allow
+      to:
+        cidrSelector: 9.234.98.176/28
+    - type: Allow
+      to:
+        cidrSelector: 9.234.106.48/28
+    # GitHub single-host API endpoints (api list /32 entries)
+    - type: Allow
+      to:
+        cidrSelector: 4.208.26.200/32
+    - type: Allow
+      to:
+        cidrSelector: 4.225.11.201/32
+    - type: Allow
+      to:
+        cidrSelector: 4.228.31.149/32
+    - type: Allow
+      to:
+        cidrSelector: 4.237.22.34/32
+    - type: Allow
+      to:
+        cidrSelector: 4.249.131.166/32
+    - type: Allow
+      to:
+        cidrSelector: 20.26.156.210/32
+    - type: Allow
+      to:
+        cidrSelector: 20.27.177.116/32
+    - type: Allow
+      to:
+        cidrSelector: 20.29.134.17/32
+    - type: Allow
+      to:
+        cidrSelector: 20.87.245.6/32
+    - type: Allow
+      to:
+        cidrSelector: 20.175.192.149/32
+    - type: Allow
+      to:
+        cidrSelector: 20.199.39.228/32
+    - type: Allow
+      to:
+        cidrSelector: 20.200.245.245/32
+    - type: Allow
+      to:
+        cidrSelector: 20.205.243.168/32
+    - type: Allow
+      to:
+        cidrSelector: 20.207.73.85/32
+    - type: Allow
+      to:
+        cidrSelector: 20.217.135.0/32
+    - type: Allow
+      to:
+        cidrSelector: 20.233.83.146/32
+    - type: Allow
+      to:
+        cidrSelector: 20.250.119.72/32
+    - type: Allow
+      to:
+        cidrSelector: 48.202.248.39/32
+    - type: Allow
+      to:
+        cidrSelector: 48.204.201.2/32
+    - type: Allow
+      to:
+        cidrSelector: 172.182.252.137/32
+    # Legacy Azure ranges from older api.github.com/meta snapshots; kept for
+    # compatibility, they no longer match any current meta entry.
+    - type: Allow
+      to:
+        cidrSelector: 20.72.64.0/18
+    - type: Allow
+      to:
+        cidrSelector: 20.85.128.0/17
     - type: Allow
       to:
         cidrSelector: 20.150.82.0/24
+    - type: Allow
+      to:
+        cidrSelector: 20.232.0.0/16
     - type: Deny
       to:
         cidrSelector: 0.0.0.0/0
