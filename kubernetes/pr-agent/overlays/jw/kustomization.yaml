@@ -23,10 +23,12 @@ resources:
     # (the main instance's ListenerSet already claims "https").
     # HTTPRoute parentRefs target the per-instance ListenerSet (which attaches
     # to the shared https-gateway-external Gateway), so the -jw rename is correct.
-    # Cap review findings per review (toml default: 6). Env overrides map as
-    # <SECTION>__<KEY> (dynaconf); CONFIG__ targets the [config] section and
-    # is a no-op for pr_reviewer settings. The settings loader casts the
-    # string value to int.
+    # jw review tuning: auto-run /review only, allow manual /review and
+    # /improve, leave PR descriptions untouched, and suppress the diagram,
+    # effort estimate/label, test/ticket boilerplate, and run-details appendix.
+    # Cap why-focused findings at 5. Env overrides map as <SECTION>__<KEY>
+    # (dynaconf); CONFIG__ targets [config] and is a no-op for pr_reviewer and
+    # pr_description settings. The settings loader casts numeric strings.
 patches:
   - patch: |-
       - op: replace
@@ -53,11 +55,60 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/env/4/valueFrom/secretKeyRef/name
         value: pr-agent-jw-llm-secret
+      - op: replace
+        path: /spec/template/spec/containers/0/env/13/value
+        value: '["/review", "/improve"]'
+      - op: replace
+        path: /spec/template/spec/containers/0/env/15/value
+        value: '["/review"]'
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PR_DESCRIPTION__ENABLE_PR_DESCRIPTION
+          value: "false"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PR_DESCRIPTION__ENABLE_PR_DIAGRAM
+          value: "false"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT
+          value: "false"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PR_REVIEWER__REQUIRE_ESTIMATE_EFFORT_TO_REVIEW
+          value: "false"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PR_REVIEWER__EXTRA_INSTRUCTIONS
+          value: >-
+            Focus on why: intent, risk, regressions, missed edge cases. Be terse —
+            1–2 sentences per finding. Do not restate or describe what the code does;
+            the author knows their own diff.
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value:
           name: PR_REVIEWER__NUM_MAX_FINDINGS
           value: "5"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PR_REVIEWER__REQUIRE_TESTS_REVIEW
+          value: "false"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PR_REVIEWER__REQUIRE_TICKET_ANALYSIS_REVIEW
+          value: "false"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: CONFIG__OUTPUT_RUN_DETAILS
+          value: "false"
     target:
       kind: Deployment
       name: pr-agent
