@@ -20,6 +20,7 @@ inference path, so embeddings remain in llama-swap.
   - [Sizing](#sizing)
   - [Measured Performance (bf16/256K, 2026-12-22)](#measured-performance-bf16256k-2026-12-22)
     - [Real LiteLLM workload](#real-litellm-workload)
+    - [BetterBench baseline (2026-12-30)](#betterbench-baseline-2026-12-30)
   - [Tunables: xe-serve vs the retired vLLM profile](#tunables-xe-serve-vs-the-retired-vllm-profile)
     - [Context window \& KV pool: before → after](#context-window--kv-pool-before--after)
     - [How the pool is sized](#how-the-pool-is-sized)
@@ -213,6 +214,91 @@ per-request records. This sample therefore does not demonstrate a small-context
 regression, and it contains no streaming requests below 64K prompt tokens;
 collect more real small-prompt traffic before changing `max-seq`, KV precision
 or pod resources based on perceived dashboard throughput.
+
+### BetterBench baseline (2026-12-30)
+
+[BetterBench](https://github.com/GGZ14/BetterBench) 26.12.2.2 (Apache-2.0) —
+a paired-percentile LLM inference benchmark with offline HTML reports — ran a
+full baseline against the live `qwen4-35b-a3b` endpoint (port-forward direct
+to `xe-serve-svc:8080`, bypassing LiteLLM) on the then-current v0.20.0 image.
+Settings: corpus v1.0 (29 prompts, 8 categories), 3 warmup + 20 measured
+passes per category, temperature 0.7, cold prefix cache (nonce), run notes
+`engine=xe-serve-v0.20.0 quant=XeBit4 tp=2 mtp=1`. Results (with the charted
+HTML report) live at `~/.betterbench/runs/20261230-020456-xe-serve-baseline/`.
+
+Single-stream (batch = 1). Every run delivered several tokens per stream
+update (MTP speculative decoding), so the tool reports update-gap latency
+rather than per-token ITL:
+
+| category      | TTFT p50 (ms) | update p50 (ms) | update p99 (ms) | tok/update | decode t/s (med) |   CV |
+| ------------- | ------------: | --------------: | --------------: | ---------: | ---------------: | ---: |
+| chat          |          55.8 |             6.5 |             7.1 |       1.68 |            263.3 | 4.5% |
+| code          |          53.8 |             6.5 |             7.2 |       1.79 |            279.4 | 2.1% |
+| file_edit     |          55.9 |             6.5 |             7.1 |       1.87 |            289.2 | 3.2% |
+| json          |          52.5 |             6.5 |             7.3 |       1.87 |            294.6 | 3.7% |
+| math          |          59.6 |             6.5 |             7.5 |       1.87 |            287.5 | 2.8% |
+| prose         |          54.4 |             6.4 |             7.1 |       1.58 |            250.2 | 3.0% |
+| reasoning     |          52.3 |             6.5 |             7.1 |       1.66 |            263.6 | 6.5% |
+| summarization |          56.2 |             6.5 |             7.3 |       1.76 |            278.6 | 4.3% |
+
+Weighted combined (code 0.3, reasoning 0.2, prose 0.15, json 0.15, file_edit
+0.1, summarization 0.1): **decode ≈ 275.1 tok/s**, **TTFT p50 ≈ 54 ms**,
+update p99 ≈ 7.2 ms. Run-to-run CV of 2–6.5% is tight enough for 1%-resolution
+A/B work.
+
+Concurrency sweep (48 requests per level; short prompts — see caveats below):
+
+| level | aggregate t/s | per-req t/s (med) | TTFT p50 (ms) |
+| ----: | ------------: | ----------------: | ------------: |
+|     1 |         260.4 |             278.9 |          56.1 |
+|     2 |         381.1 |             202.5 |          57.0 |
+|     4 |         509.4 |             138.3 |          66.3 |
+|     8 |         510.0 |              92.3 |        1404.1 |
+
+Prefill sweep (cold prefix cache, tiny decode):
+
+| target depth | prompt tokens (med) | TTFT p50 (ms) | PP t/s (median) |
+| ------------ | ------------------: | ------------: | --------------: |
+| 2000         |                1522 |         164.7 |            9286 |
+| 8000         |                5938 |         609.4 |            9727 |
+| 16000        |               11842 |        1292.2 |            9132 |
+| 32000        |               23576 |        2494.8 |            9435 |
+| 64000        |               47097 |        4889.4 |            9628 |
+
+Prefill is flat at ~9.3–9.7K tok/s from 2K to 64K depth.
+
+**Caveats.**
+
+- **79% of runs stopped at `max_tokens`** before an answer began — the corpus
+  output budget is smaller than Qwen4's thinking output, so single-stream
+  decode numbers mostly measure _thinking-phase_ throughput. That is fine and
+  consistent for engine A/B comparisons; for answer-complete measurements the
+  corpus needs a larger output budget.
+- **The concurrency sweep uses short prompts** (the same corpus as the
+  single-stream phase), so it measures the scheduler/throughput knee and
+  cannot see KV-depth effects. Level 8 buys zero aggregate throughput over
+  level 4 while TTFT p50 grows to 1.4 s. This matches the shorter synthetic
+  c8 bench above (477.54 tok/s, still scaling) and the _opposite_ of the
+  12-hour production sample, where 7–8 deep sessions collapsed decode to
+  ~21–25 tok/s: that collapse is a KV-capacity phenomenon (~5.97 full 256K
+  sessions), visible only under production prompt depths. Both datasets agree
+  with keeping `--max-concurrent 6`; deep-session health continues to come
+  from the production telemetry approach, not synthetic sweeps.
+
+Reproduce:
+
+```bash
+git clone https://github.com/GGZ14/BetterBench && cd BetterBench
+python3 -m venv .venv && .venv/bin/pip install -e .
+
+export KUBECONFIG=$HOME/.kube/okd
+kubectl port-forward -n llm pod/<xe-serve-pod> 8080:8080   # pod name: kubectl get pod -n llm -l app=xe-serve
+
+.venv/bin/betterbench run --endpoint http://localhost:8080/v1 --model qwen4-35b-a3b \
+  --name xe-serve-baseline --no-update-check \
+  --note engine=xe-serve-v0.20.0 --note quant=XeBit4 --note tp=2 --note mtp=1
+# ~20-25 min on an idle box; results land in ~/.betterbench/runs/<timestamp>-<name>/
+```
 
 ## Tunables: xe-serve vs the retired vLLM profile
 

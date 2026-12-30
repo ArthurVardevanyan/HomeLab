@@ -310,6 +310,11 @@ set the current `--max-seq 262144`. Its post-rollout c1/c4/c8 sweep measured
 176.85 / 386.13 / 477.54 tok/s with zero failures, and an independent
 83,788-token NIAH probe passed (see
 [xe-serve Measured Performance](components/xe-serve/README.md#measured-performance-bf16256k-2026-12-22)).
+A 2026-12-30 [BetterBench baseline](components/xe-serve/README.md#betterbench-baseline-2026-12-30)
+(20 passes/category, cold prefix cache, all three phases) measures combined
+decode **275.1 tok/s** and TTFT p50 **54 ms** single-stream, flat ~9.4K tok/s
+prefill to 64K depth, and a short-prompt concurrency knee at ~510 tok/s —
+consistent with the production-driven `--max-concurrent 6` sizing.
 
 | Model         | Backend              | Context | Decode (bench c1/c4/c8, 2026-12-22)      |
 | ------------- | -------------------- | ------- | ---------------------------------------- |
