@@ -26,41 +26,82 @@ resources:
     # jw review tuning: auto-run /review only, allow manual /review and
     # /improve, leave PR descriptions untouched, and suppress the diagram,
     # effort estimate/label, test/ticket boilerplate, and run-details appendix.
-    # Cap why-focused findings at 5. Env overrides map as <SECTION>__<KEY>
-    # (dynaconf); CONFIG__ targets [config] and is a no-op for pr_reviewer and
-    # pr_description settings. The settings loader casts numeric strings.
+    # Cap why-focused findings at 5 and keep security review explicitly enabled.
+    # Env overrides map as <SECTION>__<KEY> (dynaconf); CONFIG__ targets [config]
+    # and is a no-op for pr_reviewer and pr_description settings. The settings
+    # loader casts numeric strings. JSON6902 test operations guard every replaced
+    # field and env index against unintended base-manifest reordering or drift.
 patches:
   - patch: |-
+      - op: test
+        path: /metadata/name
+        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
+      - op: test
+        path: /spec/selector/matchLabels/app
+        value: pr-agent
       - op: replace
         path: /spec/selector/matchLabels/app
         value: pr-agent-jw
+      - op: test
+        path: /spec/template/metadata/labels/app
+        value: pr-agent
       - op: replace
         path: /spec/template/metadata/labels/app
         value: pr-agent-jw
+      - op: test
+        path: /spec/template/spec/serviceAccountName
+        value: pr-agent
       - op: replace
         path: /spec/template/spec/serviceAccountName
         value: pr-agent-jw
+      - op: test
+        path: /spec/template/spec/containers/0/name
+        value: pr-agent
+      - op: test
+        path: /spec/template/spec/containers/0/env/1/name
+        value: GITHUB__APP_ID
       - op: replace
         path: /spec/template/spec/containers/0/env/1/valueFrom/secretKeyRef/name
         value: pr-agent-jw-secret
+      - op: test
+        path: /spec/template/spec/containers/0/env/2/name
+        value: GITHUB__PRIVATE_KEY
       - op: replace
         path: /spec/template/spec/containers/0/env/2/valueFrom/secretKeyRef/name
         value: pr-agent-jw-secret
+      - op: test
+        path: /spec/template/spec/containers/0/env/3/name
+        value: GITHUB__WEBHOOK_SECRET
       - op: replace
         path: /spec/template/spec/containers/0/env/3/valueFrom/secretKeyRef/name
         value: pr-agent-jw-secret
+      - op: test
+        path: /spec/template/spec/containers/0/env/4/name
+        value: OPENAI_API_KEY
       - op: replace
         path: /spec/template/spec/containers/0/env/4/valueFrom/secretKeyRef/name
         value: pr-agent-jw-llm-secret
+      - op: test
+        path: /spec/template/spec/containers/0/env/13/name
+        value: GITHUB_APP__PR_COMMANDS
       - op: replace
         path: /spec/template/spec/containers/0/env/13/value
         value: '["/review", "/improve"]'
+      - op: test
+        path: /spec/template/spec/containers/0/env/15/name
+        value: GITHUB_APP__PUSH_COMMANDS
       - op: replace
         path: /spec/template/spec/containers/0/env/15/value
         value: '["/review"]'
+      - op: test
+        path: /spec/template/spec/containers/0/env/19/name
+        value: CONFIG__OUTPUT_RUN_DETAILS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/19/value
+        value: "false"
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value:
@@ -107,18 +148,27 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value:
-          name: CONFIG__OUTPUT_RUN_DETAILS
-          value: "false"
+          name: PR_REVIEWER__REQUIRE_SECURITY_REVIEW
+          value: "true"
     target:
       kind: Deployment
       name: pr-agent
   - patch: |-
+      - op: test
+        path: /metadata/name
+        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
+      - op: test
+        path: /metadata/labels/app
+        value: pr-agent
       - op: replace
         path: /metadata/labels/app
         value: pr-agent-jw
+      - op: test
+        path: /spec/selector/app
+        value: pr-agent
       - op: replace
         path: /spec/selector/app
         value: pr-agent-jw
@@ -126,12 +176,21 @@ patches:
       kind: Service
       name: pr-agent
   - patch: |-
+      - op: test
+        path: /metadata/name
+        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
+      - op: test
+        path: /metadata/labels/app
+        value: pr-agent
       - op: replace
         path: /metadata/labels/app
         value: pr-agent-jw
+      - op: test
+        path: /spec/targetRef/name
+        value: pr-agent
       - op: replace
         path: /spec/targetRef/name
         value: pr-agent-jw
@@ -139,15 +198,27 @@ patches:
       kind: VerticalPodAutoscaler
       name: pr-agent
   - patch: |-
+      - op: test
+        path: /metadata/name
+        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
+      - op: test
+        path: /spec/parentRefs/0/name
+        value: pr-agent
       - op: replace
         path: /spec/parentRefs/0/name
         value: pr-agent-jw
+      - op: test
+        path: /spec/hostnames/0
+        value: "pr-agent.arthurvardevanyan.com"
       - op: replace
         path: /spec/hostnames/0
         value: "pr-agent-jw.arthurvardevanyan.com"
+      - op: test
+        path: /spec/rules/0/backendRefs/0/name
+        value: pr-agent
       - op: replace
         path: /spec/rules/0/backendRefs/0/name
         value: pr-agent-jw
@@ -155,15 +226,27 @@ patches:
       kind: HTTPRoute
       name: pr-agent
   - patch: |-
+      - op: test
+        path: /metadata/name
+        value: pr-agent-cert
       - op: replace
         path: /metadata/name
         value: pr-agent-jw-cert
+      - op: test
+        path: /metadata/labels/app
+        value: pr-agent
       - op: replace
         path: /metadata/labels/app
         value: pr-agent-jw
+      - op: test
+        path: /spec/secretName
+        value: pr-agent-cert
       - op: replace
         path: /spec/secretName
         value: pr-agent-jw-cert
+      - op: test
+        path: /spec/dnsNames/0
+        value: "pr-agent.arthurvardevanyan.com"
       - op: replace
         path: /spec/dnsNames/0
         value: "pr-agent-jw.arthurvardevanyan.com"
@@ -171,12 +254,21 @@ patches:
       kind: Certificate
       name: pr-agent-cert
   - patch: |-
+      - op: test
+        path: /metadata/name
+        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
+      - op: test
+        path: /metadata/labels/app
+        value: pr-agent
       - op: replace
         path: /metadata/labels/app
         value: pr-agent-jw
+      - op: test
+        path: /spec/targets/staticConfig/static/0
+        value: "https://pr-agent.arthurvardevanyan.com"
       - op: replace
         path: /spec/targets/staticConfig/static/0
         value: "https://pr-agent-jw.arthurvardevanyan.com"
@@ -184,15 +276,27 @@ patches:
       kind: Probe
       name: pr-agent
   - patch: |-
+      - op: test
+        path: /metadata/name
+        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
+      - op: test
+        path: /spec/listeners/0/name
+        value: https
       - op: replace
         path: /spec/listeners/0/name
         value: https-jw
+      - op: test
+        path: /spec/listeners/0/hostname
+        value: "pr-agent.arthurvardevanyan.com"
       - op: replace
         path: /spec/listeners/0/hostname
         value: "pr-agent-jw.arthurvardevanyan.com"
+      - op: test
+        path: /spec/listeners/0/tls/certificateRefs/0/name
+        value: pr-agent-cert
       - op: replace
         path: /spec/listeners/0/tls/certificateRefs/0/name
         value: pr-agent-jw-cert
