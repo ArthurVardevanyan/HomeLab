@@ -4,7 +4,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.18.0
+    controller-gen.kubebuilder.io/version: v0.20.0
   name: catalogsources.operators.coreos.com
 spec:
   group: operators.coreos.com
@@ -1047,9 +1047,10 @@ spec:
                           operator:
                             description: |-
                               Operator represents a key's relationship to the value.
-                              Valid operators are Exists and Equal. Defaults to Equal.
+                              Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
                               Exists is equivalent to wildcard for value, so that a pod can
                               tolerate all taints of a particular category.
+                              Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
                             type: string
                           tolerationSeconds:
                             description: |-
@@ -1252,7 +1253,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.18.0
+    controller-gen.kubebuilder.io/version: v0.20.0
   name: clusterserviceversions.operators.coreos.com
 spec:
   group: operators.coreos.com
@@ -1276,6 +1277,10 @@ spec:
         - description: The version of the CSV
           jsonPath: .spec.version
           name: Version
+          type: string
+        - description: The release of this version of the CSV
+          jsonPath: .spec.release
+          name: Release
           type: string
         - description: The name of a CSV that this one replaces
           jsonPath: .spec.replaces
@@ -3836,7 +3841,9 @@ spec:
                                                       type: integer
                                                       format: int32
                                                 resizePolicy:
-                                                  description: Resources resize policy for the container.
+                                                  description: |-
+                                                    Resources resize policy for the container.
+                                                    This field cannot be set on ephemeral containers.
                                                   type: array
                                                   items:
                                                     description: ContainerResizePolicy represents resource resize policy for the container.
@@ -4061,7 +4068,6 @@ spec:
                                                         procMount denotes the type of proc mount to use for the containers.
                                                         The default value is Default which uses the container runtime defaults for
                                                         readonly paths and masked paths.
-                                                        This requires the ProcMountType feature flag to be enabled.
                                                         Note that this field cannot be set when spec.os.name is windows.
                                                       type: string
                                                     readOnlyRootFilesystem:
@@ -5558,7 +5564,6 @@ spec:
                                                         procMount denotes the type of proc mount to use for the containers.
                                                         The default value is Default which uses the container runtime defaults for
                                                         readonly paths and masked paths.
-                                                        This requires the ProcMountType feature flag to be enabled.
                                                         Note that this field cannot be set when spec.os.name is windows.
                                                       type: string
                                                     readOnlyRootFilesystem:
@@ -6020,7 +6025,6 @@ spec:
                                               When set to false, a new userns is created for the pod. Setting false is useful for
                                               mitigating container breakout vulnerabilities even allowing users to run their
                                               containers as root without actually having root privileges on the host.
-                                              This field is alpha-level and is only honored by servers that enable the UserNamespacesSupport feature.
                                             type: boolean
                                           hostname:
                                             description: |-
@@ -6914,7 +6918,9 @@ spec:
                                                       type: integer
                                                       format: int32
                                                 resizePolicy:
-                                                  description: Resources resize policy for the container.
+                                                  description: |-
+                                                    Resources resize policy for the container.
+                                                    This field cannot be set on ephemeral containers.
                                                   type: array
                                                   items:
                                                     description: ContainerResizePolicy represents resource resize policy for the container.
@@ -7139,7 +7145,6 @@ spec:
                                                         procMount denotes the type of proc mount to use for the containers.
                                                         The default value is Default which uses the container runtime defaults for
                                                         readonly paths and masked paths.
-                                                        This requires the ProcMountType feature flag to be enabled.
                                                         Note that this field cannot be set when spec.os.name is windows.
                                                       type: string
                                                     readOnlyRootFilesystem:
@@ -7671,8 +7676,8 @@ spec:
                                               will be made available to those containers which consume them
                                               by name.
 
-                                              This is an alpha field and requires enabling the
-                                              DynamicResourceAllocation feature gate.
+                                              This is a stable field but requires that the
+                                              DynamicResourceAllocation feature gate is enabled.
 
                                               This field is immutable.
                                             type: array
@@ -7684,6 +7689,14 @@ spec:
 
                                                 It adds a name to it that uniquely identifies the ResourceClaim inside the Pod.
                                                 Containers that need access to the ResourceClaim reference it with this name.
+
+                                                When the DRAWorkloadResourceClaims feature gate is enabled and this Pod
+                                                belongs to a PodGroup, a PodResourceClaim is matched to a
+                                                PodGroupResourceClaim if all of their fields are equal (Name,
+                                                ResourceClaimName, and ResourceClaimTemplateName). A matched claim references
+                                                a single ResourceClaim shared across all Pods in the PodGroup, reserved for
+                                                the PodGroup in ResourceClaimStatus.ReservedFor rather than for individual
+                                                Pods.
                                               type: object
                                               required:
                                                 - name
@@ -7711,6 +7724,16 @@ spec:
                                                     will also be deleted. The pod name and resource name, along with a
                                                     generated component, will be used to form a unique name for the
                                                     ResourceClaim, which will be recorded in pod.status.resourceClaimStatuses.
+
+                                                    When the DRAWorkloadResourceClaims feature gate is enabled and the pod
+                                                    belongs to a PodGroup that defines a PodGroupResourceClaim with the same
+                                                    Name and ResourceClaimTemplateName, this PodResourceClaim resolves to the
+                                                    ResourceClaim generated for the PodGroup. All pods in the group that
+                                                    define an equivalent PodResourceClaim matching the
+                                                    PodGroupResourceClaim's Name and ResourceClaimTemplateName share the same
+                                                    generated ResourceClaim. ResourceClaims generated for a PodGroup are
+                                                    owned by the PodGroup and their lifecycles are tied to the PodGroup
+                                                    instead of any individual pod.
 
                                                     This field is immutable and no changes will be made to the
                                                     corresponding ResourceClaim by the control plane after creating the
@@ -7832,6 +7855,28 @@ spec:
                                             x-kubernetes-list-map-keys:
                                               - name
                                             x-kubernetes-list-type: map
+                                          schedulingGroup:
+                                            description: |-
+                                              SchedulingGroup provides a reference to the immediate scheduling runtime
+                                              grouping object that this Pod belongs to.
+                                              This field is used by the scheduler to identify the group and apply the
+                                              correct group scheduling policies. The association with a group also
+                                              impacts other lifecycle aspects of a Pod that are relevant in a wider context
+                                              of scheduling like preemption, resource attachment, etc. If not specified,
+                                              the Pod is treated as a single unit in all of these aspects.
+                                              The group object referenced by this field may not exist at the time the
+                                              Pod is created.
+                                              This field is immutable, but a group object with the same name may be
+                                              recreated with different policies. Doing this during pod scheduling
+                                              may result in the placement not conforming to the expected policies.
+                                            type: object
+                                            properties:
+                                              podGroupName:
+                                                description: |-
+                                                  PodGroupName specifies the name of the standalone PodGroup object
+                                                  that represents the runtime instance of this group.
+                                                  Must be a DNS subdomain.
+                                                type: string
                                           securityContext:
                                             description: |-
                                               SecurityContext holds pod-level security attributes and common container settings.
@@ -8126,9 +8171,10 @@ spec:
                                                 operator:
                                                   description: |-
                                                     Operator represents a key's relationship to the value.
-                                                    Valid operators are Exists and Equal. Defaults to Equal.
+                                                    Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
                                                     Exists is equivalent to wildcard for value, so that a pod can
                                                     tolerate all taints of a particular category.
+                                                    Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
                                                   type: string
                                                 tolerationSeconds:
                                                   description: |-
@@ -8893,7 +8939,7 @@ spec:
                                                             resources:
                                                               description: |-
                                                                 resources represents the minimum resources the volume should have.
-                                                                If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+                                                                Users are allowed to specify resource requirements
                                                                 that are lower than previous value but must still be higher than capacity recorded in the
                                                                 status field of the claim.
                                                                 More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -9213,7 +9259,7 @@ spec:
                                                     A failure to resolve or pull the image during pod startup will block containers from starting and may add significant latency. Failures will be retried using normal volume backoff and will be reported on the pod reason and message.
                                                     The types of objects that may be mounted by this volume are defined by the container runtime implementation on a host machine and at minimum must include all valid types supported by the container image field.
                                                     The OCI object gets mounted in a single directory (spec.containers[*].volumeMounts.mountPath) by merging the manifest layers in the same way as for container images.
-                                                    The volume will be mounted read-only (ro) and non-executable files (noexec).
+                                                    The volume will be mounted read-only (ro).
                                                     Sub path mounts for containers are not supported (spec.containers[*].volumeMounts.subpath) before 1.33.
                                                     The field spec.securityContext.fsGroupChangePolicy has no effect on this volume type.
                                                   type: object
@@ -9381,8 +9427,7 @@ spec:
                                                   description: |-
                                                     portworxVolume represents a portworx volume attached and mounted on kubelets host machine.
                                                     Deprecated: PortworxVolume is deprecated. All operations for the in-tree portworxVolume type
-                                                    are redirected to the pxd.portworx.com CSI driver when the CSIMigrationPortworx feature-gate
-                                                    is on.
+                                                    are redirected to the pxd.portworx.com CSI driver.
                                                   type: object
                                                   required:
                                                     - volumeID
@@ -9744,6 +9789,24 @@ spec:
                                                               signerName:
                                                                 description: Kubelet's generated CSRs will be addressed to this signer.
                                                                 type: string
+                                                              userAnnotations:
+                                                                description: |-
+                                                                  userAnnotations allow pod authors to pass additional information to
+                                                                  the signer implementation.  Kubernetes does not restrict or validate this
+                                                                  metadata in any way.
+
+                                                                  These values are copied verbatim into the `spec.unverifiedUserAnnotations` field of
+                                                                  the PodCertificateRequest objects that Kubelet creates.
+
+                                                                  Entries are subject to the same validation as object metadata annotations,
+                                                                  with the addition that all keys must be domain-prefixed. No restrictions
+                                                                  are placed on values, except an overall size limitation on the entire field.
+
+                                                                  Signers should document the keys and values they support. Signers should
+                                                                  deny requests that contain keys they do not recognize.
+                                                                type: object
+                                                                additionalProperties:
+                                                                  type: string
                                                           secret:
                                                             description: secret information about the secret data to project
                                                             type: object
@@ -10295,6 +10358,30 @@ spec:
                         type: string
                       name:
                         type: string
+                release:
+                  description: |-
+                    release specifies the packaging version of the operator, defaulting to empty
+                    release is optional
+
+                    A ClusterServiceVersion's release field is used to distinguish between different builds of the same operator version
+                    This is useful for operators that need to make changes to the CSV which don't affect their functionality,
+                    for example:
+                    - to fix a typo in their description
+                    - to add/amend annotations or labels
+                    - to amend examples or documentation
+                    - to produce different builds for different environments
+
+                    It is up to operator authors to determine the semantics of release versions they use
+                    for their operator.  All release versions must conform to the semver prerelease format
+                    (dot-separated identifiers containing only alphanumerics and hyphens) and are limited
+                    to a maximum length of 20 characters.
+                  type: string
+                  maxLength: 20
+                  x-kubernetes-validations:
+                    - rule: self.matches('^[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*$')
+                      message: release version must be composed of dot-separated identifiers containing only alphanumerics and hyphens
+                    - rule: "!self.split('.').exists(x, x.matches('^0[0-9]+$'))"
+                      message: numeric identifiers in release version must not have leading zeros
                 replaces:
                   description: The name of a CSV this one replaces. Should match the `metadata.Name` field of the old CSV.
                   type: string
@@ -10435,7 +10522,9 @@ spec:
                               type: string
                         x-kubernetes-map-type: atomic
                       reinvocationPolicy:
-                        description: ReinvocationPolicyType specifies what type of policy the admission hook uses.
+                        description: |-
+                          ReinvocationPolicyType specifies what type of policy is used when other admission plugins also perform
+                          modifications.
                         type: string
                       rules:
                         type: array
@@ -10447,7 +10536,7 @@ spec:
                           properties:
                             apiGroups:
                               description: |-
-                                APIGroups is the API groups the resources belong to. '*' is all groups.
+                                apiGroups is the API groups the resources belong to. '*' is all groups.
                                 If '*' is present, the length of the slice must be one.
                                 Required.
                               type: array
@@ -10456,7 +10545,7 @@ spec:
                               x-kubernetes-list-type: atomic
                             apiVersions:
                               description: |-
-                                APIVersions is the API versions the resources belong to. '*' is all versions.
+                                apiVersions is the API versions the resources belong to. '*' is all versions.
                                 If '*' is present, the length of the slice must be one.
                                 Required.
                               type: array
@@ -10465,7 +10554,7 @@ spec:
                               x-kubernetes-list-type: atomic
                             operations:
                               description: |-
-                                Operations is the operations the admission hook cares about - CREATE, UPDATE, DELETE, CONNECT or *
+                                operations is the operations the admission hook cares about - CREATE, UPDATE, DELETE, CONNECT or *
                                 for all of those operations and any future admission operations that are added.
                                 If '*' is present, the length of the slice must be one.
                                 Required.
@@ -10476,7 +10565,7 @@ spec:
                               x-kubernetes-list-type: atomic
                             resources:
                               description: |-
-                                Resources is a list of resources this rule applies to.
+                                resources is a list of resources this rule applies to.
 
                                 For example:
                                 'pods' means pods.
@@ -10681,7 +10770,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.18.0
+    controller-gen.kubebuilder.io/version: v0.20.0
   name: installplans.operators.coreos.com
 spec:
   group: operators.coreos.com
@@ -11013,7 +11102,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.18.0
+    controller-gen.kubebuilder.io/version: v0.20.0
   name: olmconfigs.operators.coreos.com
 spec:
   group: operators.coreos.com
@@ -11148,7 +11237,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.18.0
+    controller-gen.kubebuilder.io/version: v0.20.0
   name: operatorconditions.operators.coreos.com
 spec:
   group: operators.coreos.com
@@ -11537,7 +11626,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.18.0
+    controller-gen.kubebuilder.io/version: v0.20.0
   name: operatorgroups.operators.coreos.com
 spec:
   group: operators.coreos.com
@@ -11947,7 +12036,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.18.0
+    controller-gen.kubebuilder.io/version: v0.20.0
   name: operators.operators.coreos.com
 spec:
   group: operators.coreos.com
@@ -12127,7 +12216,7 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.18.0
+    controller-gen.kubebuilder.io/version: v0.20.0
   name: subscriptions.operators.coreos.com
 spec:
   group: operators.coreos.com
@@ -13422,9 +13511,10 @@ spec:
                           operator:
                             description: |-
                               Operator represents a key's relationship to the value.
-                              Valid operators are Exists and Equal. Defaults to Equal.
+                              Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
                               Exists is equivalent to wildcard for value, so that a pod can
                               tolerate all taints of a particular category.
+                              Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
                             type: string
                           tolerationSeconds:
                             description: |-
@@ -14068,7 +14158,7 @@ spec:
                                       resources:
                                         description: |-
                                           resources represents the minimum resources the volume should have.
-                                          If RecoverVolumeExpansionFailure feature is enabled users are allowed to specify resource requirements
+                                          Users are allowed to specify resource requirements
                                           that are lower than previous value but must still be higher than capacity recorded in the
                                           status field of the claim.
                                           More info: https://kubernetes.io/docs/concepts/storage/persistent-volumes#resources
@@ -14382,7 +14472,7 @@ spec:
                               A failure to resolve or pull the image during pod startup will block containers from starting and may add significant latency. Failures will be retried using normal volume backoff and will be reported on the pod reason and message.
                               The types of objects that may be mounted by this volume are defined by the container runtime implementation on a host machine and at minimum must include all valid types supported by the container image field.
                               The OCI object gets mounted in a single directory (spec.containers[*].volumeMounts.mountPath) by merging the manifest layers in the same way as for container images.
-                              The volume will be mounted read-only (ro) and non-executable files (noexec).
+                              The volume will be mounted read-only (ro).
                               Sub path mounts for containers are not supported (spec.containers[*].volumeMounts.subpath) before 1.33.
                               The field spec.securityContext.fsGroupChangePolicy has no effect on this volume type.
                             type: object
@@ -14550,8 +14640,7 @@ spec:
                             description: |-
                               portworxVolume represents a portworx volume attached and mounted on kubelets host machine.
                               Deprecated: PortworxVolume is deprecated. All operations for the in-tree portworxVolume type
-                              are redirected to the pxd.portworx.com CSI driver when the CSIMigrationPortworx feature-gate
-                              is on.
+                              are redirected to the pxd.portworx.com CSI driver.
                             type: object
                             required:
                               - volumeID
@@ -14905,6 +14994,24 @@ spec:
                                         signerName:
                                           description: Kubelet's generated CSRs will be addressed to this signer.
                                           type: string
+                                        userAnnotations:
+                                          description: |-
+                                            userAnnotations allow pod authors to pass additional information to
+                                            the signer implementation.  Kubernetes does not restrict or validate this
+                                            metadata in any way.
+
+                                            These values are copied verbatim into the `spec.unverifiedUserAnnotations` field of
+                                            the PodCertificateRequest objects that Kubelet creates.
+
+                                            Entries are subject to the same validation as object metadata annotations,
+                                            with the addition that all keys must be domain-prefixed. No restrictions
+                                            are placed on values, except an overall size limitation on the entire field.
+
+                                            Signers should document the keys and values they support. Signers should
+                                            deny requests that contain keys they do not recognize.
+                                          type: object
+                                          additionalProperties:
+                                            type: string
                                     secret:
                                       description: secret information about the secret data to project
                                       type: object
