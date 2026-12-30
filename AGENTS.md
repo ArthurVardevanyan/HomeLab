@@ -156,11 +156,12 @@ load the `openshift-patterns` CRR reference when touching them.
   `k8s-gitops-ci test --app kubernetes/<app> --cluster <cluster> --assume-openshift --disable-checks avp`
   (repeatable flags; `--app` alone validates every overlay of that app,
   `--cluster` alone validates every app targeting that cluster).
-- Before pushing, run `k8s-gitops-ci test` to validate your working-tree changes.
-  This matches what CI checks (changed files only, no full repo scan needed).
+- Before pushing, run `k8s-gitops-ci test --assume-openshift --disable-checks avp`
+  to validate your working-tree changes. This matches what CI checks (changed files
+  only, no full repo scan needed).
 - Avoid `test --all` for full-repo scans that include ansible/,
-  machineConfigs/, notes/, sandbox/ — these are outside CI's actual
-  `--dirs` scope and produce irrelevant noise.
+  machineConfigs/, notes/, sandbox/ — these are outside CI's scope and
+  produce irrelevant noise.
 - After changing `../k8s-gitops-ci` source, rebuild before testing:
   `cd ../k8s-gitops-ci && task build`.
 - Some fixes require changes in **both** repos (e.g., adjusting a check's
