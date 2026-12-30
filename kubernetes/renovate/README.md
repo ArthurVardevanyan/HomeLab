@@ -38,7 +38,7 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | --------------------------------------------- | ----- |
 | MANAGED                                       | 197   |
 | INVISIBLE                                     | 0     |
-| UNMANAGED-INTENTIONAL                         | 99    |
+| UNMANAGED-INTENTIONAL                         | 97    |
 | UNMANAGED                                     | 20    |
 | Policy violations (comment on manual-CRD pin) | 0     |
 
@@ -309,8 +309,6 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/cloudnative-pg/components/pg_dump/cronjob.yaml:43`                              | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/deployment-validation/base/installplan-approver.yaml:60`                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/external-secrets-management-console-operator/base/installplan-approver.yaml:66` | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/external-secrets-operator/base/installplan-approver.yaml:65`                    | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/external-secrets-operator/components/operator/installplan-approver.yaml:66`     | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/gitea/components/backup/cronjob.yaml:43`                                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/imagepuller/base/installplan-approver.yaml:66`                                  | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/immich/components/immich-nextcloud-sync/cronjob.yaml:48`                        | floating tag |
