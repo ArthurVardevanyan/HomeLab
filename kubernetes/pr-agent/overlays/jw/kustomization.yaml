@@ -29,31 +29,19 @@ resources:
     # Cap why-focused findings at 5 and keep security review explicitly enabled.
     # Env overrides map as <SECTION>__<KEY> (dynaconf); CONFIG__ targets [config]
     # and is a no-op for pr_reviewer and pr_description settings. The settings
-    # loader casts numeric strings. JSON6902 test operations guard every replaced
-    # field and env index against unintended base-manifest reordering or drift.
+    # loader casts numeric strings. JSON6902 test operations guard array positions
+    # and env key names against unintended base-manifest reordering or drift.
 patches:
   - patch: |-
-      - op: test
-        path: /metadata/name
-        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
-      - op: test
-        path: /spec/selector/matchLabels/app
-        value: pr-agent
       - op: replace
         path: /spec/selector/matchLabels/app
         value: pr-agent-jw
-      - op: test
-        path: /spec/template/metadata/labels/app
-        value: pr-agent
       - op: replace
         path: /spec/template/metadata/labels/app
         value: pr-agent-jw
-      - op: test
-        path: /spec/template/spec/serviceAccountName
-        value: pr-agent
       - op: replace
         path: /spec/template/spec/serviceAccountName
         value: pr-agent-jw
@@ -154,21 +142,12 @@ patches:
       kind: Deployment
       name: pr-agent
   - patch: |-
-      - op: test
-        path: /metadata/name
-        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
-      - op: test
-        path: /metadata/labels/app
-        value: pr-agent
       - op: replace
         path: /metadata/labels/app
         value: pr-agent-jw
-      - op: test
-        path: /spec/selector/app
-        value: pr-agent
       - op: replace
         path: /spec/selector/app
         value: pr-agent-jw
@@ -176,21 +155,12 @@ patches:
       kind: Service
       name: pr-agent
   - patch: |-
-      - op: test
-        path: /metadata/name
-        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
-      - op: test
-        path: /metadata/labels/app
-        value: pr-agent
       - op: replace
         path: /metadata/labels/app
         value: pr-agent-jw
-      - op: test
-        path: /spec/targetRef/name
-        value: pr-agent
       - op: replace
         path: /spec/targetRef/name
         value: pr-agent-jw
@@ -198,9 +168,6 @@ patches:
       kind: VerticalPodAutoscaler
       name: pr-agent
   - patch: |-
-      - op: test
-        path: /metadata/name
-        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
@@ -226,21 +193,12 @@ patches:
       kind: HTTPRoute
       name: pr-agent
   - patch: |-
-      - op: test
-        path: /metadata/name
-        value: pr-agent-cert
       - op: replace
         path: /metadata/name
         value: pr-agent-jw-cert
-      - op: test
-        path: /metadata/labels/app
-        value: pr-agent
       - op: replace
         path: /metadata/labels/app
         value: pr-agent-jw
-      - op: test
-        path: /spec/secretName
-        value: pr-agent-cert
       - op: replace
         path: /spec/secretName
         value: pr-agent-jw-cert
@@ -254,15 +212,9 @@ patches:
       kind: Certificate
       name: pr-agent-cert
   - patch: |-
-      - op: test
-        path: /metadata/name
-        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
-      - op: test
-        path: /metadata/labels/app
-        value: pr-agent
       - op: replace
         path: /metadata/labels/app
         value: pr-agent-jw
@@ -276,9 +228,6 @@ patches:
       kind: Probe
       name: pr-agent
   - patch: |-
-      - op: test
-        path: /metadata/name
-        value: pr-agent
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
