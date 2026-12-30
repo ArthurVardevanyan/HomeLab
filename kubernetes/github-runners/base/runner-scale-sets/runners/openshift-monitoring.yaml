@@ -28,8 +28,12 @@ spec:
     spec:
       restartPolicy: Never
       serviceAccountName: arc-runner-set-gha-rs-no-permission
-      # Prefer the GPU node; its NoSchedule taint is tolerated via the
-      # github-arc-runners namespace defaultTolerations annotation.
+      # Prefer the GPU node; tolerate its NoSchedule taint explicitly so
+      # scheduling does not depend on namespace defaultTolerations.
+      tolerations:
+        - key: node-role.kubernetes.io/gpu
+          operator: Exists
+          effect: NoSchedule
       affinity:
         nodeAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
