@@ -522,6 +522,17 @@ def _yaml_pins(rel, lines, i, line, manual, pins):
         if pin is not None:
             pins.append(pin)
         return
+    # Tekton task param defaults: 'default: <image-ref>' under tekton/tasks
+    # is an image pin (steps consume it via $(params.NAME); the param default
+    # is the effective pin). The generic *.yaml manager anchors to it through
+    # the '# renovate:' comment above (task image-param class).
+    if (key == "default" and rel.startswith("tekton/tasks/")
+            and looks_like_image_ref(value)):
+        quoted = (value.startswith(('"', "'")) and value.endswith(('"', "'"))
+                  and len(value) >= 2)
+        pins.append(make_image_pin(rel, lineno, value, key, "image",
+                                   manual_marker=manual, quoted=quoted))
+        return
     # 'value:' keys holding image references (ODS RELATED_IMAGE_* subs)
     if key == "value" and looks_like_image_ref(value):
         pins.append(make_image_pin(rel, lineno, value, key, "image",
@@ -756,7 +767,7 @@ def _anchored_comment(rel, bare, content, comment_lineno, here,
     explained = False
     for mgr, m in here:
         cv_line = line_of(content, m.start("currentValue"))
-        key, key_line_ok = anchored_key_valid(bare, cv_line, mgr)
+        key, key_line_ok = anchored_key_valid(rel, bare, cv_line, mgr)
         if not key_line_ok:
             continue
         pin = pins_by_line.get(cv_line)
@@ -912,13 +923,14 @@ def guess_kind(text, containerfile=False):
     return None
 
 
-def anchored_key_valid(bare_lines, cv_lineno, mgr):
+def anchored_key_valid(rel_path, bare_lines, cv_lineno, mgr):
     """Check the key the regex anchored to is a legitimate pin key for mgr."""
     if cv_lineno < 1 or cv_lineno > len(bare_lines):
         return None, False
     line = bare_lines[cv_lineno - 1]
     m = YAML_KEY_RE.match(line)
     key = m.group("key") if m else None
+    value = m.group("value") if m else ""
 
     name = mgr.name
     if "config.json#1" in name or "generic" in name.lower():
@@ -929,6 +941,11 @@ def anchored_key_valid(bare_lines, cv_lineno, mgr):
         if key and (is_image_key(key) or
                     key in ("version", "rev", "value", "clusterVersion") or
                     key.endswith("_version")):
+            return key, True
+        # tekton task param defaults: 'default: <image-ref>' under
+        # tekton/tasks is the image pin the generic manager anchors to.
+        if (key == "default" and rel_path.startswith("tekton/tasks/")
+                and looks_like_image_ref(value)):
             return key, True
         return key, False
     if "Ansible get_url" in name or "ansible" in name.lower():

@@ -36,9 +36,9 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 
 | Class                                         | Count |
 | --------------------------------------------- | ----- |
-| MANAGED                                       | 195   |
+| MANAGED                                       | 197   |
 | INVISIBLE                                     | 0     |
-| UNMANAGED-INTENTIONAL                         | 98    |
+| UNMANAGED-INTENTIONAL                         | 99    |
 | UNMANAGED                                     | 20    |
 | Policy violations (comment on manual-CRD pin) | 0     |
 
@@ -206,48 +206,50 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 
 Each of these carries at least one REVIEW flag (see the audit output for the reason).
 
-| depName                                             | File                                                                        | Update class |
-| --------------------------------------------------- | --------------------------------------------------------------------------- | ------------ |
-| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:47`                                  | review       |
-| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:80`                                  | review       |
-| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:122`                                 | review       |
-| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:171`                                 | review       |
-| `docker.io/library/nginx`                           | `kubernetes/nextcloud-fpm/components/nginx/deployment.yaml:46`              | review       |
-| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-cron.yaml:56`        | review       |
-| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-preview.yaml:56`     | review       |
-| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:79`          | review       |
-| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:106`         | review       |
-| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:137`         | review       |
-| `docker.io/nginxinc/nginx-unprivileged`             | `okd/mcp-server/components/oauth-metadata-rewrite/deployment-patch.yaml:21` | review       |
-| `docker.io/pragent/pr-agent`                        | `kubernetes/pr-agent/instance/deployment.yaml:42`                           | review       |
-| `docker.io/renovate/renovate`                       | `kubernetes/renovate/base/cronjob.yaml:118`                                 | review       |
-| `ghcr.io/berriai/litellm`                           | `kubernetes/llm/components/litellm/deployment.yaml:49`                      | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/gitea/components/cnpg/cluster.yaml:15`                          | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/grafana/components/cnpg/cluster.yaml:15`                        | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/homeassistant/components/cnpg/cluster.yaml:15`                  | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/immich/components/cnpg/cluster.yaml:15`                         | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/llm/components/cnpg-litellm/cluster.yaml:15`                    | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/llm/components/cnpg-open-webui/cluster.yaml:15`                 | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/nextcloud-fpm/components/cnpg/cluster.yaml:15`                  | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/quay/components/cnpg-clair/cluster.yaml:18`                     | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/quay/components/cnpg-quay/cluster.yaml:15`                      | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/stackrox/components/cnpg/cluster.yaml:15`                       | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/zitadel/components/cnpg/cluster.yaml:15`                        | review       |
-| `ghcr.io/mostlygeek/llama-swap`                     | `containers/llama-swap/containerfile:24`                                    | review       |
-| `mikefarah/yq`                                      | `ansible/playbooks/laptop/laptopPackages.yaml:107`                          | review       |
-| `mikefarah/yq`                                      | `ansible/playbooks/vscode-server/desktopPackages.yaml:101`                  | review       |
-| `node`                                              | `containers/toolbox/containerfile:6`                                        | review       |
-| `okd-project/okd`                                   | `ansible/playbooks/laptop/okd-client.yaml:11`                               | review       |
-| `okd-project/okd`                                   | `ansible/playbooks/vscode-server/okd-client.yaml:11`                        | review       |
-| `okd-project/okd`                                   | `containers/toolbox/containerfile:134`                                      | review       |
-| `quay.io/centos/centos`                             | `containers/toolbox/containerfile:15`                                       | review       |
-| `quay.io/ceph/ceph`                                 | `kubernetes/ceph/base/ceph-cluster.yaml:28`                                 | review       |
-| `quay.io/ceph/ceph`                                 | `kubernetes/ceph/base/toolbox.yaml:31`                                      | review       |
-| `quay.io/observatorium/api`                         | `kubernetes/loki-operator/base/subscription.yaml:25`                        | review       |
-| `quay.io/observatorium/opa-openshift`               | `kubernetes/loki-operator/base/subscription.yaml:28`                        | review       |
-| `registry.arthurvardevanyan.com/homelab/llama-swap` | `kubernetes/llm/components/llama-swap/deployment.yaml:56`                   | review       |
-| `registry.arthurvardevanyan.com/homelab/ntp`        | `kubernetes/ntp/components/rootless/deployment.yaml:54`                     | review       |
-| `VictoriaMetrics/VictoriaMetrics`                   | `kubernetes/homeassistant/base/vm-cluster.yaml:11`                          | review       |
+| depName                                                      | File                                                                        | Update class |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------- | ------------ |
+| `docker.io/gitea/gitea`                                      | `kubernetes/gitea/base/deployment.yaml:47`                                  | review       |
+| `docker.io/gitea/gitea`                                      | `kubernetes/gitea/base/deployment.yaml:80`                                  | review       |
+| `docker.io/gitea/gitea`                                      | `kubernetes/gitea/base/deployment.yaml:122`                                 | review       |
+| `docker.io/gitea/gitea`                                      | `kubernetes/gitea/base/deployment.yaml:171`                                 | review       |
+| `docker.io/library/nginx`                                    | `kubernetes/nextcloud-fpm/components/nginx/deployment.yaml:46`              | review       |
+| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-cron.yaml:56`        | review       |
+| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-preview.yaml:56`     | review       |
+| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:79`          | review       |
+| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:106`         | review       |
+| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:137`         | review       |
+| `docker.io/nginxinc/nginx-unprivileged`                      | `okd/mcp-server/components/oauth-metadata-rewrite/deployment-patch.yaml:21` | review       |
+| `docker.io/pragent/pr-agent`                                 | `kubernetes/pr-agent/instance/deployment.yaml:42`                           | review       |
+| `docker.io/renovate/renovate`                                | `kubernetes/renovate/base/cronjob.yaml:118`                                 | review       |
+| `ghcr.io/berriai/litellm`                                    | `kubernetes/llm/components/litellm/deployment.yaml:49`                      | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/gitea/components/cnpg/cluster.yaml:15`                          | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/grafana/components/cnpg/cluster.yaml:15`                        | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/homeassistant/components/cnpg/cluster.yaml:15`                  | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/immich/components/cnpg/cluster.yaml:15`                         | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/llm/components/cnpg-litellm/cluster.yaml:15`                    | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/llm/components/cnpg-open-webui/cluster.yaml:15`                 | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/nextcloud-fpm/components/cnpg/cluster.yaml:15`                  | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/quay/components/cnpg-clair/cluster.yaml:18`                     | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/quay/components/cnpg-quay/cluster.yaml:15`                      | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/stackrox/components/cnpg/cluster.yaml:15`                       | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/zitadel/components/cnpg/cluster.yaml:15`                        | review       |
+| `ghcr.io/mostlygeek/llama-swap`                              | `containers/llama-swap/containerfile:24`                                    | review       |
+| `ghcr.io/tektoncd/github.com/tektoncd/pipeline/cmd/git-init` | `tekton/tasks/git-clone/0.9.1/git-clone.yaml:111`                           | review       |
+| `mikefarah/yq`                                               | `ansible/playbooks/laptop/laptopPackages.yaml:107`                          | review       |
+| `mikefarah/yq`                                               | `ansible/playbooks/vscode-server/desktopPackages.yaml:101`                  | review       |
+| `node`                                                       | `containers/toolbox/containerfile:6`                                        | review       |
+| `okd-project/okd`                                            | `ansible/playbooks/laptop/okd-client.yaml:11`                               | review       |
+| `okd-project/okd`                                            | `ansible/playbooks/vscode-server/okd-client.yaml:11`                        | review       |
+| `okd-project/okd`                                            | `containers/toolbox/containerfile:134`                                      | review       |
+| `quay.io/buildah/stable`                                     | `tekton/tasks/buildah/0.7.1/buildah.yaml:34`                                | review       |
+| `quay.io/centos/centos`                                      | `containers/toolbox/containerfile:15`                                       | review       |
+| `quay.io/ceph/ceph`                                          | `kubernetes/ceph/base/ceph-cluster.yaml:28`                                 | review       |
+| `quay.io/ceph/ceph`                                          | `kubernetes/ceph/base/toolbox.yaml:31`                                      | review       |
+| `quay.io/observatorium/api`                                  | `kubernetes/loki-operator/base/subscription.yaml:25`                        | review       |
+| `quay.io/observatorium/opa-openshift`                        | `kubernetes/loki-operator/base/subscription.yaml:28`                        | review       |
+| `registry.arthurvardevanyan.com/homelab/llama-swap`          | `kubernetes/llm/components/llama-swap/deployment.yaml:56`                   | review       |
+| `registry.arthurvardevanyan.com/homelab/ntp`                 | `kubernetes/ntp/components/rootless/deployment.yaml:54`                     | review       |
+| `VictoriaMetrics/VictoriaMetrics`                            | `kubernetes/homeassistant/base/vm-cluster.yaml:11`                          | review       |
 
 ### Unmanaged (intentional)
 
@@ -259,8 +261,8 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `—`                                                                     | `ansible/playbooks/servers/server/x86/serverPackages.yaml:87`                               | out of scope |
 | `—`                                                                     | `ansible/playbooks/vscode-server/desktopPackages.yaml:108`                                  | out of scope |
 | `—`                                                                     | `ansible/playbooks/vscode-server/oc-agentic.yaml:8`                                         | out of scope |
-| `$(params.BUILDER_IMAGE)`                                               | `tekton/tasks/buildah/0.7.1/buildah.yaml:100`                                               | repo-only    |
-| `$(params.gitInitImage)`                                                | `tekton/tasks/git-clone/0.9.1/git-clone.yaml:125`                                           | repo-only    |
+| `$(params.BUILDER_IMAGE)`                                               | `tekton/tasks/buildah/0.7.1/buildah.yaml:101`                                               | repo-only    |
+| `$(params.gitInitImage)`                                                | `tekton/tasks/git-clone/0.9.1/git-clone.yaml:126`                                           | repo-only    |
 | `$(params.image)`                                                       | `tekton/base/ansible-task.yaml:28`                                                          | repo-only    |
 | `$(params.image)`                                                       | `tekton/base/gitops-ci.yaml:34`                                                             | repo-only    |
 | `$(params.image)`                                                       | `tekton/tasks/terraform/0.1.0/terraform.yaml:66`                                            | repo-only    |
@@ -344,6 +346,7 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/base/clair-action/cronjob-update.yaml:32`                                           | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/base/sbom/sbom-task.yaml:36`                                                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/tasks/k8s-deploy/0.3.0/k8s-deploy.yaml:53`                                          | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/tasks/terraform/0.1.0/terraform.yaml:55`                                            | floating tag |
 | `registry.arthurvardevanyan.com/homelab/udi`                            | `.devfile.yaml:14`                                                                          | floating tag |
 | `registry.redhat.io/openshift-pipelines/pipelines-console-plugin-rhel9` | `kubernetes/tekton/overlays/operator/operator.yaml:1068`                                    | digest-only  |
 | `registry.redhat.io/openshift-serverless-1/kn-client-kn-rhel9`          | `kubernetes/tekton/overlays/operator/operator.yaml:1056`                                    | digest-only  |
@@ -379,6 +382,6 @@ No `# renovate:` comment; adding one (with a resolvable depName) makes the pin r
 | `quay.io/operator-framework/olm`                                           | `kubernetes/olm/base/deployment.yaml:57`                                   | review       |
 | `quay.io/operator-framework/olm`                                           | `kubernetes/olm/base/deployment.yaml:154`                                  | review       |
 | `registry.developers.crunchydata.com/crunchydata/crunchy-pgadmin4`         | `kubernetes/postgres/components/pg_admin/pg_admin.yaml:24`                 | auto-safe    |
-| `registry.redhat.io/openshift4/ose-node-feature-discovery-rhel9`           | `kubernetes/node-feature-discovery-operator/base/nfd.yaml:14`              | auto-safe    |
+| `registry.redhat.io/openshift5/ose-node-feature-discovery-rhel9`           | `kubernetes/node-feature-discovery-operator/base/nfd.yaml:14`              | auto-safe    |
 
 <!-- END AUTO-GENERATED PIN INVENTORY (kubernetes/renovate/scripts/audit_renovate_images.py) -->
