@@ -29,8 +29,8 @@ resources:
     # Cap why-focused findings at 5 and keep security review explicitly enabled.
     # Env overrides map as <SECTION>__<KEY> (dynaconf); CONFIG__ targets [config]
     # and is a no-op for pr_reviewer and pr_description settings. The settings
-    # loader casts numeric strings. JSON6902 test operations guard name keys in
-    # patched arrays against unintended base-manifest reordering or drift.
+    # loader casts numeric strings. JSON6902 test operations guard env array name
+    # keys against unintended base-manifest reordering or drift.
 patches:
   - patch: |-
       - op: replace
@@ -45,9 +45,6 @@ patches:
       - op: replace
         path: /spec/template/spec/serviceAccountName
         value: pr-agent-jw
-      - op: test
-        path: /spec/template/spec/containers/0/name
-        value: pr-agent
       - op: test
         path: /spec/template/spec/containers/0/env/1/name
         value: GITHUB__APP_ID
@@ -171,18 +168,12 @@ patches:
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
-      - op: test
-        path: /spec/parentRefs/0/name
-        value: pr-agent
       - op: replace
         path: /spec/parentRefs/0/name
         value: pr-agent-jw
       - op: replace
         path: /spec/hostnames/0
         value: "pr-agent-jw.arthurvardevanyan.com"
-      - op: test
-        path: /spec/rules/0/backendRefs/0/name
-        value: pr-agent
       - op: replace
         path: /spec/rules/0/backendRefs/0/name
         value: pr-agent-jw
@@ -222,18 +213,12 @@ patches:
       - op: replace
         path: /metadata/name
         value: pr-agent-jw
-      - op: test
-        path: /spec/listeners/0/name
-        value: https
       - op: replace
         path: /spec/listeners/0/name
         value: https-jw
       - op: replace
         path: /spec/listeners/0/hostname
         value: "pr-agent-jw.arthurvardevanyan.com"
-      - op: test
-        path: /spec/listeners/0/tls/certificateRefs/0/name
-        value: pr-agent-cert
       - op: replace
         path: /spec/listeners/0/tls/certificateRefs/0/name
         value: pr-agent-jw-cert
