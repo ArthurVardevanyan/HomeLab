@@ -23,6 +23,15 @@ resources:
     # (the main instance's ListenerSet already claims "https").
     # HTTPRoute parentRefs target the per-instance ListenerSet (which attaches
     # to the shared https-gateway-external Gateway), so the -jw rename is correct.
+    # jw review tuning: run /review when a PR is marked ready, allow manual
+    # /review and /improve, and disable push-triggered reviews. Leave PR descriptions
+    # untouched and suppress diagrams, effort/security labels, estimation,
+    # test/ticket boilerplate, empty-review comments, coverage/update footers,
+    # and run details. Cap actionable findings at 5 and keep security findings.
+    # Env overrides map as <SECTION>__<KEY> (dynaconf); CONFIG__ targets [config]
+    # and is a no-op for pr_reviewer and pr_description settings. The settings
+    # loader casts numeric strings. The base declares upstream defaults; JSON6902
+    # tests guard env array name keys before replacing their values.
 patches:
   - patch: |-
       - op: replace
@@ -37,18 +46,143 @@ patches:
       - op: replace
         path: /spec/template/spec/serviceAccountName
         value: pr-agent-jw
+      - op: test
+        path: /spec/template/spec/containers/0/env/1/name
+        value: GITHUB__APP_ID
       - op: replace
         path: /spec/template/spec/containers/0/env/1/valueFrom/secretKeyRef/name
         value: pr-agent-jw-secret
+      - op: test
+        path: /spec/template/spec/containers/0/env/2/name
+        value: GITHUB__PRIVATE_KEY
       - op: replace
         path: /spec/template/spec/containers/0/env/2/valueFrom/secretKeyRef/name
         value: pr-agent-jw-secret
+      - op: test
+        path: /spec/template/spec/containers/0/env/3/name
+        value: GITHUB__WEBHOOK_SECRET
       - op: replace
         path: /spec/template/spec/containers/0/env/3/valueFrom/secretKeyRef/name
         value: pr-agent-jw-secret
+      - op: test
+        path: /spec/template/spec/containers/0/env/4/name
+        value: OPENAI_API_KEY
       - op: replace
         path: /spec/template/spec/containers/0/env/4/valueFrom/secretKeyRef/name
         value: pr-agent-jw-llm-secret
+      - op: test
+        path: /spec/template/spec/containers/0/env/12/name
+        value: GITHUB_APP__HANDLE_PR_ACTIONS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/12/value
+        value: '["ready_for_review"]'
+      - op: test
+        path: /spec/template/spec/containers/0/env/13/name
+        value: GITHUB_APP__PR_COMMANDS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/13/value
+        value: '["/review", "/improve"]'
+      - op: test
+        path: /spec/template/spec/containers/0/env/14/name
+        value: GITHUB_APP__HANDLE_PUSH_TRIGGER
+      - op: replace
+        path: /spec/template/spec/containers/0/env/14/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/15/name
+        value: GITHUB_APP__PUSH_COMMANDS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/15/value
+        value: "[]"
+      - op: test
+        path: /spec/template/spec/containers/0/env/19/name
+        value: CONFIG__OUTPUT_RUN_DETAILS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/19/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/28/name
+        value: PR_DESCRIPTION__ENABLE_PR_DESCRIPTION
+      - op: replace
+        path: /spec/template/spec/containers/0/env/28/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/29/name
+        value: PR_DESCRIPTION__ENABLE_PR_DIAGRAM
+      - op: replace
+        path: /spec/template/spec/containers/0/env/29/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/30/name
+        value: PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT
+      - op: replace
+        path: /spec/template/spec/containers/0/env/30/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/31/name
+        value: PR_REVIEWER__REQUIRE_ESTIMATE_EFFORT_TO_REVIEW
+      - op: replace
+        path: /spec/template/spec/containers/0/env/31/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/32/name
+        value: PR_REVIEWER__EXTRA_INSTRUCTIONS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/32/value
+        value: >-
+          Report only clear, actionable correctness, security, data-integrity, or
+          rollback/upgrade regressions supported by the diff. Maximum two sentences per
+          finding: why it matters and the concrete change required. Ignore style, naming,
+          documentation, tests, and speculative refactors. If uncertain or merely
+          optional, omit it.
+      - op: test
+        path: /spec/template/spec/containers/0/env/33/name
+        value: PR_REVIEWER__NUM_MAX_FINDINGS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/33/value
+        value: "5"
+      - op: test
+        path: /spec/template/spec/containers/0/env/34/name
+        value: PR_REVIEWER__REQUIRE_TESTS_REVIEW
+      - op: replace
+        path: /spec/template/spec/containers/0/env/34/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/35/name
+        value: PR_REVIEWER__REQUIRE_TICKET_ANALYSIS_REVIEW
+      - op: replace
+        path: /spec/template/spec/containers/0/env/35/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/36/name
+        value: PR_REVIEWER__REQUIRE_SECURITY_REVIEW
+      - op: replace
+        path: /spec/template/spec/containers/0/env/36/value
+        value: "true"
+      - op: test
+        path: /spec/template/spec/containers/0/env/37/name
+        value: PR_REVIEWER__PUBLISH_OUTPUT_NO_SUGGESTIONS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/37/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/38/name
+        value: PR_REVIEWER__FINAL_UPDATE_MESSAGE
+      - op: replace
+        path: /spec/template/spec/containers/0/env/38/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/39/name
+        value: PR_REVIEWER__ENABLE_REVIEW_COVERAGE_FOOTER
+      - op: replace
+        path: /spec/template/spec/containers/0/env/39/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/40/name
+        value: PR_REVIEWER__ENABLE_REVIEW_LABELS_SECURITY
+      - op: replace
+        path: /spec/template/spec/containers/0/env/40/value
+        value: "false"
     target:
       kind: Deployment
       name: pr-agent
