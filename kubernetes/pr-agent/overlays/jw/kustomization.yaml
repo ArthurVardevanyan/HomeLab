@@ -23,6 +23,10 @@ resources:
     # (the main instance's ListenerSet already claims "https").
     # HTTPRoute parentRefs target the per-instance ListenerSet (which attaches
     # to the shared https-gateway-external Gateway), so the -jw rename is correct.
+    # Cap review findings per review (toml default: 6). Env overrides map as
+    # <SECTION>__<KEY> (dynaconf); CONFIG__ targets the [config] section and
+    # is a no-op for pr_reviewer settings. The settings loader casts the
+    # string value to int.
 patches:
   - patch: |-
       - op: replace
@@ -49,6 +53,11 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/env/4/valueFrom/secretKeyRef/name
         value: pr-agent-jw-llm-secret
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: PR_REVIEWER__NUM_MAX_FINDINGS
+          value: "5"
     target:
       kind: Deployment
       name: pr-agent
