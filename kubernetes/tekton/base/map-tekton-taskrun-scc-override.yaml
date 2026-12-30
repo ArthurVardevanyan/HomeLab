@@ -10,12 +10,14 @@ metadata:
   # and then rejected by the kubelet when a step sets runAsNonRoot with a
   # root-based image and no explicit runAsUser ("container has runAsNonRoot
   # and image will run as root"). Force the UID-injecting restricted-v2 SCC
-  # on TaskRun pods whose containers ALL set runAsNonRoot — the posture
-  # every non-buildah task in these repos already uses. Tasks that need
-  # root or added capabilities (buildah: SETFCAP) do not set runAsNonRoot,
-  # so they fall through to the operator's default SCC selection and keep
-  # pipelines-scc. The scc.default knob that would fix this at the source
-  # is blocked by an operator validation-webhook panic (reported upstream).
+  # on TaskRun pods whose containers ALL set runAsNonRoot without pinning an
+  # explicit runAsUser. Tasks that need root or added capabilities (buildah:
+  # SETFCAP) do not set runAsNonRoot, and tasks that pin a UID (e.g. 65532)
+  # cannot use restricted-v2 — it only admits UIDs from the namespace's
+  # assigned range — so both fall through to the operator's default SCC
+  # selection and keep pipelines-scc, which admits them as before. The
+  # scc.default knob that would fix this at the source is blocked by an
+  # operator validation-webhook panic (reported upstream).
 spec:
   reinvocationPolicy: Never
   failurePolicy: Fail
@@ -28,7 +30,8 @@ spec:
         size(object.spec.containers) > 0 &&
         object.spec.containers.all(c, has(c.securityContext) &&
         has(c.securityContext.runAsNonRoot) &&
-        c.securityContext.runAsNonRoot == true)
+        c.securityContext.runAsNonRoot == true &&
+        !has(c.securityContext.runAsUser))
   matchConstraints:
     matchPolicy: Equivalent
     namespaceSelector: {}
