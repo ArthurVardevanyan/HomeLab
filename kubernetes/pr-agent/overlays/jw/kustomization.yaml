@@ -29,8 +29,8 @@ resources:
     # Cap why-focused findings at 5 and keep security review explicitly enabled.
     # Env overrides map as <SECTION>__<KEY> (dynaconf); CONFIG__ targets [config]
     # and is a no-op for pr_reviewer and pr_description settings. The settings
-    # loader casts numeric strings. JSON6902 test operations guard env array name
-    # keys against unintended base-manifest reordering or drift.
+    # loader casts numeric strings. The base declares upstream defaults; JSON6902
+    # tests guard env array name keys before replacing their values.
 patches:
   - patch: |-
       - op: replace
@@ -87,54 +87,63 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/env/19/value
         value: "false"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: PR_DESCRIPTION__ENABLE_PR_DESCRIPTION
-          value: "false"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: PR_DESCRIPTION__ENABLE_PR_DIAGRAM
-          value: "false"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT
-          value: "false"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: PR_REVIEWER__REQUIRE_ESTIMATE_EFFORT_TO_REVIEW
-          value: "false"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: PR_REVIEWER__EXTRA_INSTRUCTIONS
-          value: >-
-            Focus on why: intent, risk, regressions, missed edge cases. Be terse —
-            1–2 sentences per finding. Do not restate or describe what the code does;
-            the author knows their own diff.
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: PR_REVIEWER__NUM_MAX_FINDINGS
-          value: "5"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: PR_REVIEWER__REQUIRE_TESTS_REVIEW
-          value: "false"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: PR_REVIEWER__REQUIRE_TICKET_ANALYSIS_REVIEW
-          value: "false"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: PR_REVIEWER__REQUIRE_SECURITY_REVIEW
-          value: "true"
+      - op: test
+        path: /spec/template/spec/containers/0/env/28/name
+        value: PR_DESCRIPTION__ENABLE_PR_DESCRIPTION
+      - op: replace
+        path: /spec/template/spec/containers/0/env/28/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/29/name
+        value: PR_DESCRIPTION__ENABLE_PR_DIAGRAM
+      - op: replace
+        path: /spec/template/spec/containers/0/env/29/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/30/name
+        value: PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT
+      - op: replace
+        path: /spec/template/spec/containers/0/env/30/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/31/name
+        value: PR_REVIEWER__REQUIRE_ESTIMATE_EFFORT_TO_REVIEW
+      - op: replace
+        path: /spec/template/spec/containers/0/env/31/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/32/name
+        value: PR_REVIEWER__EXTRA_INSTRUCTIONS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/32/value
+        value: >-
+          Focus on why: intent, risk, regressions, missed edge cases. Be terse —
+          1–2 sentences per finding. Do not restate or describe what the code does;
+          the author knows their own diff.
+      - op: test
+        path: /spec/template/spec/containers/0/env/33/name
+        value: PR_REVIEWER__NUM_MAX_FINDINGS
+      - op: replace
+        path: /spec/template/spec/containers/0/env/33/value
+        value: "5"
+      - op: test
+        path: /spec/template/spec/containers/0/env/34/name
+        value: PR_REVIEWER__REQUIRE_TESTS_REVIEW
+      - op: replace
+        path: /spec/template/spec/containers/0/env/34/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/35/name
+        value: PR_REVIEWER__REQUIRE_TICKET_ANALYSIS_REVIEW
+      - op: replace
+        path: /spec/template/spec/containers/0/env/35/value
+        value: "false"
+      - op: test
+        path: /spec/template/spec/containers/0/env/36/name
+        value: PR_REVIEWER__REQUIRE_SECURITY_REVIEW
+      - op: replace
+        path: /spec/template/spec/containers/0/env/36/value
+        value: "true"
     target:
       kind: Deployment
       name: pr-agent

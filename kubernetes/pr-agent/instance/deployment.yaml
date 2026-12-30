@@ -134,6 +134,26 @@ spec:
               value: "120"
             - name: GUNICORN_WORKERS
               value: "3"
+            # Explicit upstream defaults for settings tuned by overlays. Keep
+            # these append-only to preserve existing env indices for JSON6902.
+            - name: PR_DESCRIPTION__ENABLE_PR_DESCRIPTION
+              value: "true"
+            - name: PR_DESCRIPTION__ENABLE_PR_DIAGRAM
+              value: "true"
+            - name: PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT
+              value: "true"
+            - name: PR_REVIEWER__REQUIRE_ESTIMATE_EFFORT_TO_REVIEW
+              value: "true"
+            - name: PR_REVIEWER__EXTRA_INSTRUCTIONS
+              value: ""
+            - name: PR_REVIEWER__NUM_MAX_FINDINGS
+              value: "6"
+            - name: PR_REVIEWER__REQUIRE_TESTS_REVIEW
+              value: "true"
+            - name: PR_REVIEWER__REQUIRE_TICKET_ANALYSIS_REVIEW
+              value: "true"
+            - name: PR_REVIEWER__REQUIRE_SECURITY_REVIEW
+              value: "true"
           # The Docker image's CMD runs gunicorn directly with no graceful
           # shutdown — gunicorn defaults to killing workers 3s after SIGTERM,
           # which silently drops any in-flight BackgroundTasks (the PR review
