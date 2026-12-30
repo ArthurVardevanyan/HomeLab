@@ -1,0 +1,60 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: map-tekton-taskrun-scc-override
+  # The operator's pipelines-scc-rolebinding binds the `pipeline` SA to
+  # pipelines-scc (priority 10, RunAsAny, no UID injection) in every
+  # reconciled namespace. SCC admission evaluates higher-priority SCCs
+  # first, so TaskRun pods using that SA are admitted with pipelines-scc
+  # and then rejected by the kubelet when a step sets runAsNonRoot with a
+  # root-based image and no explicit runAsUser ("container has runAsNonRoot
+  # and image will run as root"). Force the UID-injecting restricted-v2 SCC
+  # on TaskRun pods whose containers ALL set runAsNonRoot — the posture
+  # every non-buildah task in these repos already uses. Tasks that need
+  # root or added capabilities (buildah: SETFCAP) do not set runAsNonRoot,
+  # so they fall through to the operator's default SCC selection and keep
+  # pipelines-scc. The scc.default knob that would fix this at the source
+  # is blocked by an operator validation-webhook panic (reported upstream).
+spec:
+  reinvocationPolicy: Never
+  failurePolicy: Fail
+  matchConditions:
+    - name: tekton-taskrun-pod
+      expression: >-
+        'tekton.dev/taskRun' in object.metadata.labels
+    - name: all-containers-run-as-non-root
+      expression: >-
+        size(object.spec.containers) > 0 &&
+        object.spec.containers.all(c, has(c.securityContext) &&
+        has(c.securityContext.runAsNonRoot) &&
+        c.securityContext.runAsNonRoot == true)
+  matchConstraints:
+    matchPolicy: Equivalent
+    namespaceSelector: {}
+    objectSelector: {}
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+        scope: Namespaced
+  mutations:
+    - jsonPatch:
+        expression: >-
+          has(object.metadata.annotations)
+          ? [
+              JSONPatch{op: 'add', path: '/metadata/annotations/openshift.io~1required-scc', value: 'restricted-v2'},
+              JSONPatch{op: 'add', path: '/metadata/annotations/openshift.io~1scc', value: 'restricted-v2'}
+            ]
+          : [
+              JSONPatch{op: 'add', path: '/metadata/annotations', value: {}},
+              JSONPatch{op: 'add', path: '/metadata/annotations/openshift.io~1required-scc', value: 'restricted-v2'},
+              JSONPatch{op: 'add', path: '/metadata/annotations/openshift.io~1scc', value: 'restricted-v2'}
+            ]
+      patchType: JSONPatch

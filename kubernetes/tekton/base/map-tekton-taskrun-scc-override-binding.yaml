@@ -1,0 +1,14 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: map-tekton-taskrun-scc-override-binding
+spec:
+  # Cluster-wide: every namespace the operator reconciles gets the
+  # pipelines-scc-rolebinding, so TaskRun pods in any of them (homelab
+  # gitops-ci, k8s-gitops-ci lint/build, future repo CIs) need the same
+  # override. The MAP's matchConditions keep it scoped to restricted-posture
+  # TaskRun pods only.
+  matchResources:
+    namespaceSelector: {}
+  policyName: map-tekton-taskrun-scc-override
