@@ -61,6 +61,22 @@ spec:
   pipeline:
     await-sidecar-readiness: true
     coschedule: disabled
+    # Prefer the GPU node for all TaskRun/PipelineRun pods and tolerate its
+    # NoSchedule taint explicitly so scheduling does not depend on namespace
+    # defaultTolerations annotations.
+    default-pod-template: |
+      tolerations:
+        - key: node-role.kubernetes.io/gpu
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/gpu
+                    operator: Exists
     default-service-account: pipeline
     disable-creds-init: false
     embedded-status: full
