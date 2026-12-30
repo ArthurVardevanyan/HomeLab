@@ -6,8 +6,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: manualapprovalgates.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -53,6 +53,9 @@ spec:
               type: object
             spec:
               properties:
+                disabled:
+                  description: enable or disable manual approval gate feature
+                  type: boolean
                 networkPolicy:
                   description: |-
                     NetworkPolicy configures NetworkPolicy creation for the controller
@@ -632,8 +635,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: openshiftpipelinesascodes.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -1329,10 +1332,1368 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
+  name: sharedresources.operator.tekton.dev
+  labels:
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
+spec:
+  group: operator.tekton.dev
+  names:
+    kind: SharedResource
+    listKind: SharedResourceList
+    plural: sharedresources
+    singular: sharedresource
+  scope: Cluster
+  versions:
+    - additionalPrinterColumns:
+        - jsonPath: .status.version
+          name: Version
+          type: string
+        - jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+        - jsonPath: .status.conditions[?(@.type=="Ready")].message
+          name: Reason
+          type: string
+      name: v1alpha1
+      schema:
+        openAPIV3Schema:
+          description: SharedResource is the Schema for the SharedResource API
+          properties:
+            apiVersion:
+              description: |-
+                APIVersion defines the versioned schema of this representation of an object.
+                Servers should convert recognized schemas to the latest internal value, and
+                may reject unrecognized values.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+              type: string
+            kind:
+              description: |-
+                Kind is a string value representing the REST resource this object represents.
+                Servers may infer this from the endpoint the client submits requests to.
+                Cannot be updated.
+                In CamelCase.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+              type: string
+            metadata:
+              type: object
+            spec:
+              description: SharedResourceSpec defines the desired state of Shared Resource component
+              properties:
+                config:
+                  description: Config holds the configuration for resources created by SharedResource
+                  properties:
+                    nodeSelector:
+                      additionalProperties:
+                        type: string
+                      type: object
+                    priorityClassName:
+                      description: PriorityClassName holds the priority class to be set to pod template
+                      type: string
+                    tolerations:
+                      items:
+                        description: |-
+                          The pod this Toleration is attached to tolerates any taint that matches
+                          the triple <key,value,effect> using the matching operator <operator>.
+                        properties:
+                          effect:
+                            description: |-
+                              Effect indicates the taint effect to match. Empty means match all taint effects.
+                              When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.
+                            type: string
+                          key:
+                            description: |-
+                              Key is the taint key that the toleration applies to. Empty means match all taint keys.
+                              If the key is empty, operator must be Exists; this combination means to match all values and all keys.
+                            type: string
+                          operator:
+                            description: |-
+                              Operator represents a key's relationship to the value.
+                              Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
+                              Exists is equivalent to wildcard for value, so that a pod can
+                              tolerate all taints of a particular category.
+                              Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
+                            type: string
+                          tolerationSeconds:
+                            description: |-
+                              TolerationSeconds represents the period of time the toleration (which must be
+                              of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,
+                              it is not set, which means tolerate the taint forever (do not evict). Zero and
+                              negative values will be treated as 0 (evict immediately) by the system.
+                            format: int64
+                            type: integer
+                          value:
+                            description: |-
+                              Value is the taint value the toleration matches to.
+                              If the operator is Exists, the value should be empty, otherwise just a regular string.
+                            type: string
+                        type: object
+                      type: array
+                  type: object
+                enabled:
+                  default: false
+                  description: enable or disable SharedResource Component
+                  type: boolean
+                networkPolicy:
+                  description: |-
+                    NetworkPolicy configures NetworkPolicy creation for the controller,
+                    watcher and webhook workloads deployed by SharedResource.
+                  properties:
+                    disabled:
+                      description: |-
+                        Disabled disables all NetworkPolicy creation for this component.
+                        Existing policies are removed on the next reconcile.
+                      type: boolean
+                    policies:
+                      additionalProperties:
+                        description: NetworkPolicySpec provides the specification of a NetworkPolicy
+                        properties:
+                          egress:
+                            description: |-
+                              egress is a list of egress rules to be applied to the selected pods. Outgoing traffic
+                              is allowed if there are no NetworkPolicies selecting the pod (and cluster policy
+                              otherwise allows the traffic), OR if the traffic matches at least one egress rule
+                              across all of the NetworkPolicy objects whose podSelector matches the pod. If
+                              this field is empty then this NetworkPolicy limits all outgoing traffic (and serves
+                              solely to ensure that the pods it selects are isolated by default).
+                              This field is beta-level in 1.8
+                            items:
+                              description: |-
+                                NetworkPolicyEgressRule describes a particular set of traffic that is allowed out of pods
+                                matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and to.
+                                This type is beta-level in 1.8
+                              properties:
+                                ports:
+                                  description: |-
+                                    ports is a list of destination ports for outgoing traffic.
+                                    Each item in this list is combined using a logical OR. If this field is
+                                    empty or missing, this rule matches all ports (traffic not restricted by port).
+                                    If this field is present and contains at least one item, then this rule allows
+                                    traffic only if the traffic matches at least one port in the list.
+                                  items:
+                                    description: NetworkPolicyPort describes a port to allow traffic on
+                                    properties:
+                                      endPort:
+                                        description: |-
+                                          endPort indicates that the range of ports from port to endPort if set, inclusive,
+                                          should be allowed by the policy. This field cannot be defined if the port field
+                                          is not defined or if the port field is defined as a named (string) port.
+                                          The endPort must be equal or greater than port.
+                                        format: int32
+                                        type: integer
+                                      port:
+                                        anyOf:
+                                          - type: integer
+                                          - type: string
+                                        description: |-
+                                          port represents the port on the given protocol. This can either be a numerical or named
+                                          port on a pod. If this field is not provided, this matches all port names and
+                                          numbers.
+                                          If present, only traffic on the specified protocol AND port will be matched.
+                                        x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          protocol represents the protocol (TCP, UDP, or SCTP) which traffic must match.
+                                          If not specified, this field defaults to TCP.
+                                        type: string
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                                to:
+                                  description: |-
+                                    to is a list of destinations for outgoing traffic of pods selected for this rule.
+                                    Items in this list are combined using a logical OR operation. If this field is
+                                    empty or missing, this rule matches all destinations (traffic not restricted by
+                                    destination). If this field is present and contains at least one item, this rule
+                                    allows traffic only if the traffic matches at least one item in the to list.
+                                  items:
+                                    description: |-
+                                      NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                                      fields are allowed
+                                    properties:
+                                      ipBlock:
+                                        description: |-
+                                          ipBlock defines policy on a particular IPBlock. If this field is set then
+                                          neither of the other fields can be.
+                                        properties:
+                                          cidr:
+                                            description: |-
+                                              cidr is a string representing the IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                            type: string
+                                          except:
+                                            description: |-
+                                              except is a slice of CIDRs that should not be included within an IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                              Except values will be rejected if they are outside the cidr range
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                          - cidr
+                                        type: object
+                                      namespaceSelector:
+                                        description: |-
+                                          namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                                          standard label selector semantics; if present but empty, it selects all namespaces.
+
+                                          If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the namespaces selected by namespaceSelector.
+                                          Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                      podSelector:
+                                        description: |-
+                                          podSelector is a label selector which selects pods. This field follows standard label
+                                          selector semantics; if present but empty, it selects all pods.
+
+                                          If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                                          Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          ingress:
+                            description: |-
+                              ingress is a list of ingress rules to be applied to the selected pods.
+                              Traffic is allowed to a pod if there are no NetworkPolicies selecting the pod
+                              (and cluster policy otherwise allows the traffic), OR if the traffic source is
+                              the pod's local node, OR if the traffic matches at least one ingress rule
+                              across all of the NetworkPolicy objects whose podSelector matches the pod. If
+                              this field is empty then this NetworkPolicy does not allow any traffic (and serves
+                              solely to ensure that the pods it selects are isolated by default)
+                            items:
+                              description: |-
+                                NetworkPolicyIngressRule describes a particular set of traffic that is allowed to the pods
+                                matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and from.
+                              properties:
+                                from:
+                                  description: |-
+                                    from is a list of sources which should be able to access the pods selected for this rule.
+                                    Items in this list are combined using a logical OR operation. If this field is
+                                    empty or missing, this rule matches all sources (traffic not restricted by
+                                    source). If this field is present and contains at least one item, this rule
+                                    allows traffic only if the traffic matches at least one item in the from list.
+                                  items:
+                                    description: |-
+                                      NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                                      fields are allowed
+                                    properties:
+                                      ipBlock:
+                                        description: |-
+                                          ipBlock defines policy on a particular IPBlock. If this field is set then
+                                          neither of the other fields can be.
+                                        properties:
+                                          cidr:
+                                            description: |-
+                                              cidr is a string representing the IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                            type: string
+                                          except:
+                                            description: |-
+                                              except is a slice of CIDRs that should not be included within an IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                              Except values will be rejected if they are outside the cidr range
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                          - cidr
+                                        type: object
+                                      namespaceSelector:
+                                        description: |-
+                                          namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                                          standard label selector semantics; if present but empty, it selects all namespaces.
+
+                                          If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the namespaces selected by namespaceSelector.
+                                          Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                      podSelector:
+                                        description: |-
+                                          podSelector is a label selector which selects pods. This field follows standard label
+                                          selector semantics; if present but empty, it selects all pods.
+
+                                          If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                                          Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                                ports:
+                                  description: |-
+                                    ports is a list of ports which should be made accessible on the pods selected for
+                                    this rule. Each item in this list is combined using a logical OR. If this field is
+                                    empty or missing, this rule matches all ports (traffic not restricted by port).
+                                    If this field is present and contains at least one item, then this rule allows
+                                    traffic only if the traffic matches at least one port in the list.
+                                  items:
+                                    description: NetworkPolicyPort describes a port to allow traffic on
+                                    properties:
+                                      endPort:
+                                        description: |-
+                                          endPort indicates that the range of ports from port to endPort if set, inclusive,
+                                          should be allowed by the policy. This field cannot be defined if the port field
+                                          is not defined or if the port field is defined as a named (string) port.
+                                          The endPort must be equal or greater than port.
+                                        format: int32
+                                        type: integer
+                                      port:
+                                        anyOf:
+                                          - type: integer
+                                          - type: string
+                                        description: |-
+                                          port represents the port on the given protocol. This can either be a numerical or named
+                                          port on a pod. If this field is not provided, this matches all port names and
+                                          numbers.
+                                          If present, only traffic on the specified protocol AND port will be matched.
+                                        x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          protocol represents the protocol (TCP, UDP, or SCTP) which traffic must match.
+                                          If not specified, this field defaults to TCP.
+                                        type: string
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          podSelector:
+                            description: |-
+                              podSelector selects the pods to which this NetworkPolicy object applies.
+                              The array of rules is applied to any pods selected by this field. An empty
+                              selector matches all pods in the policy's namespace.
+                              Multiple network policies can select the same set of pods. In this case,
+                              the ingress rules for each are combined additively.
+                              This field is optional. If it is not specified, it defaults to an empty selector.
+                            properties:
+                              matchExpressions:
+                                description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                items:
+                                  description: |-
+                                    A label selector requirement is a selector that contains values, a key, and an operator that
+                                    relates the key and values.
+                                  properties:
+                                    key:
+                                      description: key is the label key that the selector applies to.
+                                      type: string
+                                    operator:
+                                      description: |-
+                                        operator represents a key's relationship to a set of values.
+                                        Valid operators are In, NotIn, Exists and DoesNotExist.
+                                      type: string
+                                    values:
+                                      description: |-
+                                        values is an array of string values. If the operator is In or NotIn,
+                                        the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                        the values array must be empty. This array is replaced during a strategic
+                                        merge patch.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  required:
+                                    - key
+                                    - operator
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              matchLabels:
+                                additionalProperties:
+                                  type: string
+                                description: |-
+                                  matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                  map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                  operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                type: object
+                            type: object
+                            x-kubernetes-map-type: atomic
+                          policyTypes:
+                            description: |-
+                              policyTypes is a list of rule types that the NetworkPolicy relates to.
+                              Valid options are ["Ingress"], ["Egress"], or ["Ingress", "Egress"].
+                              If this field is not specified, it will default based on the existence of ingress or egress rules;
+                              policies that contain an egress section are assumed to affect egress, and all policies
+                              (whether or not they contain an ingress section) are assumed to affect ingress.
+                              If you want to write an egress-only policy, you must explicitly specify policyTypes [ "Egress" ].
+                              Likewise, if you want to write a policy that specifies that no egress is allowed,
+                              you must specify a policyTypes value that include "Egress" (since such a policy would not include
+                              an egress section and would otherwise default to just [ "Ingress" ]).
+                              This field is beta-level in 1.8
+                            items:
+                              description: |-
+                                PolicyType string describes the NetworkPolicy type
+                                This type is beta-level in 1.8
+                              type: string
+                            type: array
+                            x-kubernetes-list-type: atomic
+                        type: object
+                      description: |-
+                        Policies merges with the operator's default NetworkPolicies by name.
+                        A key matching a default policy name replaces that default entirely.
+                        A key not matching any default is added alongside the defaults.
+                        If nil or empty, all operator defaults are applied unchanged.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                  type: object
+                options:
+                  description: options holds additions fields and these fields will be updated on the manifests
+                  properties:
+                    configMaps:
+                      x-kubernetes-preserve-unknown-fields: true
+                    deployments:
+                      x-kubernetes-preserve-unknown-fields: true
+                    disabled:
+                      type: boolean
+                    horizontalPodAutoscalers:
+                      x-kubernetes-preserve-unknown-fields: true
+                    statefulSets:
+                      x-kubernetes-preserve-unknown-fields: true
+                    webhookConfigurationOptions:
+                      additionalProperties:
+                        description: WebhookOptions defines options for webhooks
+                        properties:
+                          failurePolicy:
+                            description: FailurePolicyType specifies a failure policy that defines how unrecognized errors from the admission endpoint are handled.
+                            type: string
+                          sideEffects:
+                            description: SideEffectClass specifies the types of side effects a webhook may have.
+                            type: string
+                          timeoutSeconds:
+                            format: int32
+                            type: integer
+                        type: object
+                      type: object
+                  type: object
+                targetNamespace:
+                  description: TargetNamespace is where resources will be installed
+                  type: string
+              type: object
+            status:
+              description: SharedResourceStatus defines the observed state of SharedResource.
+              properties:
+                annotations:
+                  additionalProperties:
+                    type: string
+                  description: |-
+                    Annotations is additional Status fields for the Resource to save some
+                    additional State as well as convey more information to the user. This is
+                    roughly akin to Annotations on any k8s resource, just the reconciler conveying
+                    richer information outwards.
+                  type: object
+                conditions:
+                  description: Conditions the latest available observations of a resource's current state.
+                  items:
+                    description: |-
+                      Condition defines a readiness condition for a Knative resource.
+                      See: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
+                    properties:
+                      lastTransitionTime:
+                        description: |-
+                          LastTransitionTime is the last time the condition transitioned from one status to another.
+                          We use VolatileTime in place of metav1.Time to exclude this from creating equality.Semantic
+                          differences (all other things held constant).
+                        type: string
+                      message:
+                        description: A human readable message indicating details about the transition.
+                        type: string
+                      reason:
+                        description: The reason for the condition's last transition.
+                        type: string
+                      severity:
+                        description: |-
+                          Severity with which to treat failures of this type of condition.
+                          When this is not specified, it defaults to Error.
+                        type: string
+                      status:
+                        description: Status of the condition, one of True, False, Unknown.
+                        type: string
+                      type:
+                        description: Type of condition.
+                        type: string
+                    required:
+                      - status
+                      - type
+                    type: object
+                  type: array
+                observedGeneration:
+                  description: |-
+                    ObservedGeneration is the 'Generation' of the Service that
+                    was last processed by the controller.
+                  format: int64
+                  type: integer
+                tektonInstallerSet:
+                  description: The current installer set name for SharedResource
+                  type: string
+                version:
+                  description: The version of the installed release
+                  type: string
+              type: object
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.18.0
+  name: shipwrightbuilds.operator.tekton.dev
+  labels:
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
+spec:
+  group: operator.tekton.dev
+  names:
+    kind: ShipwrightBuild
+    listKind: ShipwrightBuildList
+    plural: shipwrightbuilds
+    singular: shipwrightbuild
+  scope: Cluster
+  versions:
+    - additionalPrinterColumns:
+        - jsonPath: .status.version
+          name: Version
+          type: string
+        - jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+        - jsonPath: .status.conditions[?(@.type=="Ready")].message
+          name: Reason
+          type: string
+      name: v1alpha1
+      schema:
+        openAPIV3Schema:
+          description: ShipwrightBuild is the Schema for the ShipwrightBuild API
+          properties:
+            apiVersion:
+              description: |-
+                APIVersion defines the versioned schema of this representation of an object.
+                Servers should convert recognized schemas to the latest internal value, and
+                may reject unrecognized values.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+              type: string
+            kind:
+              description: |-
+                Kind is a string value representing the REST resource this object represents.
+                Servers may infer this from the endpoint the client submits requests to.
+                Cannot be updated.
+                In CamelCase.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+              type: string
+            metadata:
+              type: object
+            spec:
+              description: ShipwrightBuildSpec defines the desired state of Shipwright ShipwrightBuildConfig component
+              properties:
+                config:
+                  description: Config holds the configuration for resources created by ShipwrightBuild
+                  properties:
+                    nodeSelector:
+                      additionalProperties:
+                        type: string
+                      type: object
+                    priorityClassName:
+                      description: PriorityClassName holds the priority class to be set to pod template
+                      type: string
+                    tolerations:
+                      items:
+                        description: |-
+                          The pod this Toleration is attached to tolerates any taint that matches
+                          the triple <key,value,effect> using the matching operator <operator>.
+                        properties:
+                          effect:
+                            description: |-
+                              Effect indicates the taint effect to match. Empty means match all taint effects.
+                              When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.
+                            type: string
+                          key:
+                            description: |-
+                              Key is the taint key that the toleration applies to. Empty means match all taint keys.
+                              If the key is empty, operator must be Exists; this combination means to match all values and all keys.
+                            type: string
+                          operator:
+                            description: |-
+                              Operator represents a key's relationship to the value.
+                              Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
+                              Exists is equivalent to wildcard for value, so that a pod can
+                              tolerate all taints of a particular category.
+                              Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
+                            type: string
+                          tolerationSeconds:
+                            description: |-
+                              TolerationSeconds represents the period of time the toleration (which must be
+                              of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,
+                              it is not set, which means tolerate the taint forever (do not evict). Zero and
+                              negative values will be treated as 0 (evict immediately) by the system.
+                            format: int64
+                            type: integer
+                          value:
+                            description: |-
+                              Value is the taint value the toleration matches to.
+                              If the operator is Exists, the value should be empty, otherwise just a regular string.
+                            type: string
+                        type: object
+                      type: array
+                  type: object
+                enabled:
+                  default: false
+                  description: enable or disable ShipwrightBuild Component
+                  type: boolean
+                networkPolicy:
+                  description: |-
+                    NetworkPolicy configures NetworkPolicy creation for the controller,
+                    watcher and webhook workloads deployed by ShipwrightBuild.
+                  properties:
+                    disabled:
+                      description: |-
+                        Disabled disables all NetworkPolicy creation for this component.
+                        Existing policies are removed on the next reconcile.
+                      type: boolean
+                    policies:
+                      additionalProperties:
+                        description: NetworkPolicySpec provides the specification of a NetworkPolicy
+                        properties:
+                          egress:
+                            description: |-
+                              egress is a list of egress rules to be applied to the selected pods. Outgoing traffic
+                              is allowed if there are no NetworkPolicies selecting the pod (and cluster policy
+                              otherwise allows the traffic), OR if the traffic matches at least one egress rule
+                              across all of the NetworkPolicy objects whose podSelector matches the pod. If
+                              this field is empty then this NetworkPolicy limits all outgoing traffic (and serves
+                              solely to ensure that the pods it selects are isolated by default).
+                              This field is beta-level in 1.8
+                            items:
+                              description: |-
+                                NetworkPolicyEgressRule describes a particular set of traffic that is allowed out of pods
+                                matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and to.
+                                This type is beta-level in 1.8
+                              properties:
+                                ports:
+                                  description: |-
+                                    ports is a list of destination ports for outgoing traffic.
+                                    Each item in this list is combined using a logical OR. If this field is
+                                    empty or missing, this rule matches all ports (traffic not restricted by port).
+                                    If this field is present and contains at least one item, then this rule allows
+                                    traffic only if the traffic matches at least one port in the list.
+                                  items:
+                                    description: NetworkPolicyPort describes a port to allow traffic on
+                                    properties:
+                                      endPort:
+                                        description: |-
+                                          endPort indicates that the range of ports from port to endPort if set, inclusive,
+                                          should be allowed by the policy. This field cannot be defined if the port field
+                                          is not defined or if the port field is defined as a named (string) port.
+                                          The endPort must be equal or greater than port.
+                                        format: int32
+                                        type: integer
+                                      port:
+                                        anyOf:
+                                          - type: integer
+                                          - type: string
+                                        description: |-
+                                          port represents the port on the given protocol. This can either be a numerical or named
+                                          port on a pod. If this field is not provided, this matches all port names and
+                                          numbers.
+                                          If present, only traffic on the specified protocol AND port will be matched.
+                                        x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          protocol represents the protocol (TCP, UDP, or SCTP) which traffic must match.
+                                          If not specified, this field defaults to TCP.
+                                        type: string
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                                to:
+                                  description: |-
+                                    to is a list of destinations for outgoing traffic of pods selected for this rule.
+                                    Items in this list are combined using a logical OR operation. If this field is
+                                    empty or missing, this rule matches all destinations (traffic not restricted by
+                                    destination). If this field is present and contains at least one item, this rule
+                                    allows traffic only if the traffic matches at least one item in the to list.
+                                  items:
+                                    description: |-
+                                      NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                                      fields are allowed
+                                    properties:
+                                      ipBlock:
+                                        description: |-
+                                          ipBlock defines policy on a particular IPBlock. If this field is set then
+                                          neither of the other fields can be.
+                                        properties:
+                                          cidr:
+                                            description: |-
+                                              cidr is a string representing the IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                            type: string
+                                          except:
+                                            description: |-
+                                              except is a slice of CIDRs that should not be included within an IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                              Except values will be rejected if they are outside the cidr range
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                          - cidr
+                                        type: object
+                                      namespaceSelector:
+                                        description: |-
+                                          namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                                          standard label selector semantics; if present but empty, it selects all namespaces.
+
+                                          If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the namespaces selected by namespaceSelector.
+                                          Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                      podSelector:
+                                        description: |-
+                                          podSelector is a label selector which selects pods. This field follows standard label
+                                          selector semantics; if present but empty, it selects all pods.
+
+                                          If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                                          Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          ingress:
+                            description: |-
+                              ingress is a list of ingress rules to be applied to the selected pods.
+                              Traffic is allowed to a pod if there are no NetworkPolicies selecting the pod
+                              (and cluster policy otherwise allows the traffic), OR if the traffic source is
+                              the pod's local node, OR if the traffic matches at least one ingress rule
+                              across all of the NetworkPolicy objects whose podSelector matches the pod. If
+                              this field is empty then this NetworkPolicy does not allow any traffic (and serves
+                              solely to ensure that the pods it selects are isolated by default)
+                            items:
+                              description: |-
+                                NetworkPolicyIngressRule describes a particular set of traffic that is allowed to the pods
+                                matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and from.
+                              properties:
+                                from:
+                                  description: |-
+                                    from is a list of sources which should be able to access the pods selected for this rule.
+                                    Items in this list are combined using a logical OR operation. If this field is
+                                    empty or missing, this rule matches all sources (traffic not restricted by
+                                    source). If this field is present and contains at least one item, this rule
+                                    allows traffic only if the traffic matches at least one item in the from list.
+                                  items:
+                                    description: |-
+                                      NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                                      fields are allowed
+                                    properties:
+                                      ipBlock:
+                                        description: |-
+                                          ipBlock defines policy on a particular IPBlock. If this field is set then
+                                          neither of the other fields can be.
+                                        properties:
+                                          cidr:
+                                            description: |-
+                                              cidr is a string representing the IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                            type: string
+                                          except:
+                                            description: |-
+                                              except is a slice of CIDRs that should not be included within an IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                              Except values will be rejected if they are outside the cidr range
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                          - cidr
+                                        type: object
+                                      namespaceSelector:
+                                        description: |-
+                                          namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                                          standard label selector semantics; if present but empty, it selects all namespaces.
+
+                                          If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the namespaces selected by namespaceSelector.
+                                          Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                      podSelector:
+                                        description: |-
+                                          podSelector is a label selector which selects pods. This field follows standard label
+                                          selector semantics; if present but empty, it selects all pods.
+
+                                          If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                                          Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                                ports:
+                                  description: |-
+                                    ports is a list of ports which should be made accessible on the pods selected for
+                                    this rule. Each item in this list is combined using a logical OR. If this field is
+                                    empty or missing, this rule matches all ports (traffic not restricted by port).
+                                    If this field is present and contains at least one item, then this rule allows
+                                    traffic only if the traffic matches at least one port in the list.
+                                  items:
+                                    description: NetworkPolicyPort describes a port to allow traffic on
+                                    properties:
+                                      endPort:
+                                        description: |-
+                                          endPort indicates that the range of ports from port to endPort if set, inclusive,
+                                          should be allowed by the policy. This field cannot be defined if the port field
+                                          is not defined or if the port field is defined as a named (string) port.
+                                          The endPort must be equal or greater than port.
+                                        format: int32
+                                        type: integer
+                                      port:
+                                        anyOf:
+                                          - type: integer
+                                          - type: string
+                                        description: |-
+                                          port represents the port on the given protocol. This can either be a numerical or named
+                                          port on a pod. If this field is not provided, this matches all port names and
+                                          numbers.
+                                          If present, only traffic on the specified protocol AND port will be matched.
+                                        x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          protocol represents the protocol (TCP, UDP, or SCTP) which traffic must match.
+                                          If not specified, this field defaults to TCP.
+                                        type: string
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          podSelector:
+                            description: |-
+                              podSelector selects the pods to which this NetworkPolicy object applies.
+                              The array of rules is applied to any pods selected by this field. An empty
+                              selector matches all pods in the policy's namespace.
+                              Multiple network policies can select the same set of pods. In this case,
+                              the ingress rules for each are combined additively.
+                              This field is optional. If it is not specified, it defaults to an empty selector.
+                            properties:
+                              matchExpressions:
+                                description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                items:
+                                  description: |-
+                                    A label selector requirement is a selector that contains values, a key, and an operator that
+                                    relates the key and values.
+                                  properties:
+                                    key:
+                                      description: key is the label key that the selector applies to.
+                                      type: string
+                                    operator:
+                                      description: |-
+                                        operator represents a key's relationship to a set of values.
+                                        Valid operators are In, NotIn, Exists and DoesNotExist.
+                                      type: string
+                                    values:
+                                      description: |-
+                                        values is an array of string values. If the operator is In or NotIn,
+                                        the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                        the values array must be empty. This array is replaced during a strategic
+                                        merge patch.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  required:
+                                    - key
+                                    - operator
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              matchLabels:
+                                additionalProperties:
+                                  type: string
+                                description: |-
+                                  matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                  map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                  operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                type: object
+                            type: object
+                            x-kubernetes-map-type: atomic
+                          policyTypes:
+                            description: |-
+                              policyTypes is a list of rule types that the NetworkPolicy relates to.
+                              Valid options are ["Ingress"], ["Egress"], or ["Ingress", "Egress"].
+                              If this field is not specified, it will default based on the existence of ingress or egress rules;
+                              policies that contain an egress section are assumed to affect egress, and all policies
+                              (whether or not they contain an ingress section) are assumed to affect ingress.
+                              If you want to write an egress-only policy, you must explicitly specify policyTypes [ "Egress" ].
+                              Likewise, if you want to write a policy that specifies that no egress is allowed,
+                              you must specify a policyTypes value that include "Egress" (since such a policy would not include
+                              an egress section and would otherwise default to just [ "Ingress" ]).
+                              This field is beta-level in 1.8
+                            items:
+                              description: |-
+                                PolicyType string describes the NetworkPolicy type
+                                This type is beta-level in 1.8
+                              type: string
+                            type: array
+                            x-kubernetes-list-type: atomic
+                        type: object
+                      description: |-
+                        Policies merges with the operator's default NetworkPolicies by name.
+                        A key matching a default policy name replaces that default entirely.
+                        A key not matching any default is added alongside the defaults.
+                        If nil or empty, all operator defaults are applied unchanged.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                  type: object
+                options:
+                  description: options holds additions fields and these fields will be updated on the manifests
+                  properties:
+                    configMaps:
+                      x-kubernetes-preserve-unknown-fields: true
+                    deployments:
+                      x-kubernetes-preserve-unknown-fields: true
+                    disabled:
+                      type: boolean
+                    horizontalPodAutoscalers:
+                      x-kubernetes-preserve-unknown-fields: true
+                    statefulSets:
+                      x-kubernetes-preserve-unknown-fields: true
+                    webhookConfigurationOptions:
+                      additionalProperties:
+                        description: WebhookOptions defines options for webhooks
+                        properties:
+                          failurePolicy:
+                            description: FailurePolicyType specifies a failure policy that defines how unrecognized errors from the admission endpoint are handled.
+                            type: string
+                          sideEffects:
+                            description: SideEffectClass specifies the types of side effects a webhook may have.
+                            type: string
+                          timeoutSeconds:
+                            format: int32
+                            type: integer
+                        type: object
+                      type: object
+                  type: object
+                targetNamespace:
+                  description: TargetNamespace is where resources will be installed
+                  type: string
+              type: object
+            status:
+              description: ShipwrightBuildStatus defines the observed state of ShipwrightBuild
+              properties:
+                annotations:
+                  additionalProperties:
+                    type: string
+                  description: |-
+                    Annotations is additional Status fields for the Resource to save some
+                    additional State as well as convey more information to the user. This is
+                    roughly akin to Annotations on any k8s resource, just the reconciler conveying
+                    richer information outwards.
+                  type: object
+                conditions:
+                  description: Conditions the latest available observations of a resource's current state.
+                  items:
+                    description: |-
+                      Condition defines a readiness condition for a Knative resource.
+                      See: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
+                    properties:
+                      lastTransitionTime:
+                        description: |-
+                          LastTransitionTime is the last time the condition transitioned from one status to another.
+                          We use VolatileTime in place of metav1.Time to exclude this from creating equality.Semantic
+                          differences (all other things held constant).
+                        type: string
+                      message:
+                        description: A human readable message indicating details about the transition.
+                        type: string
+                      reason:
+                        description: The reason for the condition's last transition.
+                        type: string
+                      severity:
+                        description: |-
+                          Severity with which to treat failures of this type of condition.
+                          When this is not specified, it defaults to Error.
+                        type: string
+                      status:
+                        description: Status of the condition, one of True, False, Unknown.
+                        type: string
+                      type:
+                        description: Type of condition.
+                        type: string
+                    required:
+                      - status
+                      - type
+                    type: object
+                  type: array
+                observedGeneration:
+                  description: |-
+                    ObservedGeneration is the 'Generation' of the Service that
+                    was last processed by the controller.
+                  format: int64
+                  type: integer
+                tektonInstallerSet:
+                  description: The current installer set name for ShipwrightBuild
+                  type: string
+                version:
+                  description: The version of the installed release
+                  type: string
+              type: object
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.18.0
   name: syncerservices.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -2004,8 +3365,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: tektonaddons.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -2195,8 +3556,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: tektonchains.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -2347,7 +3708,9 @@ spec:
                             description: Selects a key of a ConfigMap.
                             properties:
                               key:
-                                description: The key to select.
+                                description: |-
+                                  The key to select from the ConfigMap's Data field.
+                                  Keys in the BinaryData field are not currently propagated to container env vars.
                                 type: string
                               name:
                                 default: ""
@@ -3136,8 +4499,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: tektonconfigs.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -3261,7 +4624,9 @@ spec:
                                 description: Selects a key of a ConfigMap.
                                 properties:
                                   key:
-                                    description: The key to select.
+                                    description: |-
+                                      The key to select from the ConfigMap's Data field.
+                                      Keys in the BinaryData field are not currently propagated to container env vars.
                                     type: string
                                   name:
                                     default: ""
@@ -3637,6 +5002,123 @@ spec:
                         type: object
                       type: array
                   type: object
+                kueue:
+                  description: To enable Pipeline queueing on Single Cluster or Multiple Clusters
+                  properties:
+                    config.yaml:
+                      description: |-
+                        This holds the config data from tekton-kueue. ConfigMap in tekton-kueue is loaded as config.yaml so we need to
+                        match the key here.
+                      properties:
+                        cel:
+                          description: CEL contains optional CEL expressions for dynamic PipelineRun mutation.
+                          properties:
+                            expressions:
+                              items:
+                                type: string
+                              type: array
+                          type: object
+                        multiKueueOverride:
+                          description: |-
+                            MultiKueueOverride, when true, sets the PipelineRun's managedBy field
+                            to "kueue.x-k8s.io/multikueue", enabling Kueue to dispatch the
+                            PipelineRun to a remote worker cluster.
+                          type: boolean
+                        queueName:
+                          description: |-
+                            QueueName is the Kueue LocalQueue that PipelineRuns are assigned to.
+                            This is set as the "kueue.x-k8s.io/queue-name" label on each PipelineRun.
+                          type: string
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    disabled:
+                      description: enable or disable TektonKueue Component
+                      type: boolean
+                    fleet-manager:
+                      default: manual
+                      description: FleetManager selects how worker clusters are connected to MultiKueue.
+                      enum:
+                        - manual
+                        - acm
+                      type: string
+                    multi-cluster-disabled:
+                      type: boolean
+                    multi-cluster-role:
+                      description: |-
+                        MultiClusterRole Define the role of current cluster in multi-cluster environment. The MultiClusterRole
+                        can be one of Hub or Spoke
+                      type: string
+                    options:
+                      description: options holds additions fields and these fields will be updated on the manifests
+                      properties:
+                        configMaps:
+                          x-kubernetes-preserve-unknown-fields: true
+                        deployments:
+                          x-kubernetes-preserve-unknown-fields: true
+                        disabled:
+                          type: boolean
+                        horizontalPodAutoscalers:
+                          x-kubernetes-preserve-unknown-fields: true
+                        statefulSets:
+                          x-kubernetes-preserve-unknown-fields: true
+                        webhookConfigurationOptions:
+                          additionalProperties:
+                            description: WebhookOptions defines options for webhooks
+                            properties:
+                              failurePolicy:
+                                description: FailurePolicyType specifies a failure policy that defines how unrecognized errors from the admission endpoint are handled.
+                                type: string
+                              sideEffects:
+                                description: SideEffectClass specifies the types of side effects a webhook may have.
+                                type: string
+                              timeoutSeconds:
+                                format: int32
+                                type: integer
+                            type: object
+                          type: object
+                      type: object
+                  required:
+                    - config.yaml
+                    - disabled
+                    - multi-cluster-disabled
+                    - multi-cluster-role
+                  type: object
+                manualApproval:
+                  description: ManualApproval holds the customizable options for the ManualApprovalGate component
+                  properties:
+                    disabled:
+                      description: enable or disable manual approval gate feature
+                      type: boolean
+                    options:
+                      description: options holds additions fields and these fields will be updated on the manifests
+                      properties:
+                        configMaps:
+                          x-kubernetes-preserve-unknown-fields: true
+                        deployments:
+                          x-kubernetes-preserve-unknown-fields: true
+                        disabled:
+                          type: boolean
+                        horizontalPodAutoscalers:
+                          x-kubernetes-preserve-unknown-fields: true
+                        statefulSets:
+                          x-kubernetes-preserve-unknown-fields: true
+                        webhookConfigurationOptions:
+                          additionalProperties:
+                            description: WebhookOptions defines options for webhooks
+                            properties:
+                              failurePolicy:
+                                description: FailurePolicyType specifies a failure policy that defines how unrecognized errors from the admission endpoint are handled.
+                                type: string
+                              sideEffects:
+                                description: SideEffectClass specifies the types of side effects a webhook may have.
+                                type: string
+                              timeoutSeconds:
+                                format: int32
+                                type: integer
+                            type: object
+                          type: object
+                      type: object
+                  type: object
                 multiclusterProxyAAE:
                   description: MulticlusterProxyAAE holds the customizable options for the multicluster-proxy-aae component
                   properties:
@@ -3675,7 +5157,7 @@ spec:
                     NetworkPolicy configures NetworkPolicy resources for the operand namespace.
                     This field is propagated to TektonPipeline, TektonTrigger, TektonChain,
                     TektonPruner, TektonResult, Pipelines-as-Code, and MultiCluster components
-                    (TektonScheduler, TektonMulticlusterProxyAAE, SyncerService).
+                    (TektonKueue, TektonMulticlusterProxyAAE, SyncerService).
                     Other components (Dashboard) do not yet act on this field.
                   properties:
                     disabled:
@@ -4427,6 +5909,14 @@ spec:
                                 type: string
                               type: object
                           type: object
+                        shipwrightBuild:
+                          description: ShipwrightBuild holds the customizable options for Shipwright Build component
+                          properties:
+                            enabled:
+                              default: false
+                              description: enable or disable ShipwrightBuild Component
+                              type: boolean
+                          type: object
                       type: object
                     openshift:
                       description: OpenShift allows configuring openshift specific components and configurations
@@ -4441,6 +5931,181 @@ spec:
                             Set to false to opt out and manage TLS settings manually.
                             Default: true (opt-out)
                           type: boolean
+                        enableMetricsMTLS:
+                          description: |-
+                            EnableMetricsMTLS controls whether Prometheus metrics endpoints use mTLS.
+                            When enabled the operator:
+                              - annotates metric Services for automatic TLS certificate provisioning
+                                via the OpenShift service-serving-cert controller
+                              - renames the metrics port from "http-metrics" to "https-metrics"
+                              - mounts the serving-cert Secret and client-CA ConfigMap into Tekton pods
+                              - enforces client certificate verification (RequireAndVerifyClientCert)
+
+                            Requires the OpenShift Cluster Monitoring Operator (CMO) to be present,
+                            because the client CA bundle is read from
+                            kube-system/extension-apiserver-authentication.
+
+                            Default: false (opt-in). Set to true to activate metrics mTLS.
+                          type: boolean
+                        namespaceSync:
+                          description: |-
+                            NamespaceSync controls what the Tekton Operator synchronises into each
+                            user namespace on OpenShift (pipeline SA, CA bundles, edit RoleBinding,
+                            and registry secret bindings).
+                          properties:
+                            createCABundles:
+                              description: |-
+                                CreateCABundles controls whether the CA bundle ConfigMaps
+                                (config-trusted-cabundle, config-service-cabundle) are injected into
+                                each namespace for TLS trust.
+                                Replaces the legacy spec.params entry createCABundleConfigMaps.
+                                Default: true
+                              type: boolean
+                            createEditRoleBinding:
+                              description: |-
+                                CreateEditRoleBinding controls whether a RoleBinding named
+                                openshift-pipelines-edit is created in each namespace, binding the
+                                pipeline SA to the built-in edit ClusterRole. Set to false for
+                                least-privilege environments where PipelineRuns should not have
+                                broad write permissions in their namespace.
+                                Replaces the legacy spec.params entry legacyPipelineRbac.
+                                Default: true
+                              type: boolean
+                            createPipelineSA:
+                              description: |-
+                                CreatePipelineSA controls whether the pipeline ServiceAccount is created
+                                in each namespace. Disable only if you manage the pipeline SA externally.
+                                Replaces the legacy spec.params entry createRbacResource.
+                                Default: true
+                              type: boolean
+                            createSCCRoleBinding:
+                              description: |-
+                                CreateSCCRoleBinding controls whether the pipelines-scc-rolebinding
+                                RoleBinding (and, when a namespace-level SCC is requested via the
+                                operator.tekton.dev/scc annotation, the pipelines-scc-role Role) is
+                                managed in each namespace. When enabled, the pipeline SA is granted
+                                permission to use the cluster-wide default SCC (pipelines-scc by
+                                default) or a namespace-specific SCC when the annotation is present.
+                                Default: true
+                              type: boolean
+                            namespaceSelector:
+                              description: |-
+                                NamespaceSelector is an optional label selector that restricts which
+                                namespaces are synced. Follows standard Kubernetes label-selector
+                                semantics: when absent (nil) every non-system namespace is synced;
+                                an empty selector ({}) also matches every namespace; use
+                                matchLabels/matchExpressions to restrict sync to a subset of namespaces.
+                                To disable namespace sync entirely, set namespaceSync to null or set all
+                                individual feature flags (createPipelineSA, createCABundles, etc.) to false.
+                              properties:
+                                matchExpressions:
+                                  description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                  items:
+                                    description: |-
+                                      A label selector requirement is a selector that contains values, a key, and an operator that
+                                      relates the key and values.
+                                    properties:
+                                      key:
+                                        description: key is the label key that the selector applies to.
+                                        type: string
+                                      operator:
+                                        description: |-
+                                          operator represents a key's relationship to a set of values.
+                                          Valid operators are In, NotIn, Exists and DoesNotExist.
+                                        type: string
+                                      values:
+                                        description: |-
+                                          values is an array of string values. If the operator is In or NotIn,
+                                          the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                          the values array must be empty. This array is replaced during a strategic
+                                          merge patch.
+                                        items:
+                                          type: string
+                                        type: array
+                                        x-kubernetes-list-type: atomic
+                                    required:
+                                      - key
+                                      - operator
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                                matchLabels:
+                                  additionalProperties:
+                                    type: string
+                                  description: |-
+                                    matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                    map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                    operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                  type: object
+                              type: object
+                              x-kubernetes-map-type: atomic
+                            secretBindings:
+                              description: |-
+                                SecretBindings declares secrets that should be automatically bound to
+                                the pipeline SA in every namespace. When a secret matching a binding
+                                appears in a namespace it is added to both imagePullSecrets and secrets
+                                on the pipeline SA. When the secret is deleted the reference is removed.
+                                Each entry must set exactly one of labelSelector or secretName.
+                              items:
+                                description: |-
+                                  SecretBinding describes a secret (or class of secrets by label) that the
+                                  NamespaceSyncController should bind to the pipeline SA in every namespace.
+                                  Exactly one of LabelSelector or SecretName must be set.
+                                properties:
+                                  labelSelector:
+                                    description: |-
+                                      LabelSelector selects secrets by label. All secrets matching this
+                                      selector in a given namespace are bound to the pipeline SA.
+                                    properties:
+                                      matchExpressions:
+                                        description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                        items:
+                                          description: |-
+                                            A label selector requirement is a selector that contains values, a key, and an operator that
+                                            relates the key and values.
+                                          properties:
+                                            key:
+                                              description: key is the label key that the selector applies to.
+                                              type: string
+                                            operator:
+                                              description: |-
+                                                operator represents a key's relationship to a set of values.
+                                                Valid operators are In, NotIn, Exists and DoesNotExist.
+                                              type: string
+                                            values:
+                                              description: |-
+                                                values is an array of string values. If the operator is In or NotIn,
+                                                the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                the values array must be empty. This array is replaced during a strategic
+                                                merge patch.
+                                              items:
+                                                type: string
+                                              type: array
+                                              x-kubernetes-list-type: atomic
+                                          required:
+                                            - key
+                                            - operator
+                                          type: object
+                                        type: array
+                                        x-kubernetes-list-type: atomic
+                                      matchLabels:
+                                        additionalProperties:
+                                          type: string
+                                        description: |-
+                                          matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                          map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                          operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                        type: object
+                                    type: object
+                                    x-kubernetes-map-type: atomic
+                                  secretName:
+                                    description: |-
+                                      SecretName binds a specific named secret in each namespace to the
+                                      pipeline SA. The secret is bound when it exists and unbound when deleted.
+                                    type: string
+                                type: object
+                              type: array
+                          type: object
                         pipelinesAsCode:
                           description: PipelinesAsCode allows configuring PipelinesAsCode configurations
                           properties:
@@ -4517,6 +6182,22 @@ spec:
                                 namespace or in the Default field.
                               type: string
                           type: object
+                        sharedResource:
+                          description: SharedResource holds the customizable options for Shared Resource component
+                          properties:
+                            enabled:
+                              default: false
+                              description: enable or disable SharedResource Component
+                              type: boolean
+                          type: object
+                        shipwrightBuild:
+                          description: ShipwrightBuild holds the customizable options for Shipwright Build component
+                          properties:
+                            enabled:
+                              default: false
+                              description: enable or disable ShipwrightBuild Component
+                              type: boolean
+                          type: object
                       type: object
                   type: object
                 profile:
@@ -4564,10 +6245,21 @@ spec:
                       type: boolean
                     auth_impersonate:
                       type: boolean
+                    converter_db_limit:
+                      format: int64
+                      type: integer
+                    converter_enable:
+                      type: boolean
                     db_enable_auto_migration:
                       type: boolean
                     db_host:
                       type: string
+                    db_max_idle_connections:
+                      format: int64
+                      type: integer
+                    db_max_open_connections:
+                      format: int64
+                      type: integer
                     db_name:
                       type: string
                     db_port:
@@ -4586,12 +6278,17 @@ spec:
                     disabled:
                       description: enable or disable Result Component
                       type: boolean
+                    feature_gates:
+                      type: string
                     gcs_bucket_name:
                       type: string
                     gcs_creds_secret_key:
                       type: string
                     gcs_creds_secret_name:
                       type: string
+                    grpc_worker_pool:
+                      format: int64
+                      type: integer
                     is_external_db:
                       type: boolean
                     log_level:
@@ -4599,6 +6296,8 @@ spec:
                     logging_plugin_api_url:
                       type: string
                     logging_plugin_ca_cert:
+                      type: string
+                    logging_plugin_container_key:
                       type: string
                     logging_plugin_forwarder_delay_duration:
                       type: integer
@@ -4627,6 +6326,8 @@ spec:
                       type: integer
                     logs_path:
                       type: string
+                    logs_timestamps:
+                      type: boolean
                     logs_type:
                       type: string
                     loki_stack_name:
@@ -4693,6 +6394,11 @@ spec:
                       required:
                         - disable-ha
                       type: object
+                    profiling:
+                      type: boolean
+                    profiling_port:
+                      format: int64
+                      type: integer
                     prometheus_histogram:
                       type: boolean
                     prometheus_port:
@@ -4715,9 +6421,17 @@ spec:
                     server_port:
                       format: int64
                       type: integer
+                    sql_log_level:
+                      type: string
                     storage_emulator_host:
                       type: string
+                    tls_cipher_suites:
+                      type: string
+                    tls_curve_preferences:
+                      type: string
                     tls_hostname_override:
+                      type: string
+                    tls_min_version:
                       type: string
                     watcher:
                       description: Watcher holds configuration for the Tekton Results Watcher controller.
@@ -4782,14 +6496,15 @@ spec:
                     - is_external_db
                   type: object
                 scheduler:
-                  description: To enable Pipeline Scheduling on Single Cluster or Multiple Clusters
+                  description: |-
+                    Scheduler is the deprecated predecessor of Kueue. Pre-upgrade migration
+                    copies this configuration to Kueue and clears the field.
                   properties:
                     config.yaml:
-                      description: |-
-                        This hold the config data from tekton-kueue. ConfigMap in tekton kueue is loaded as config.yaml so we need to
-                        match the key here
+                      description: This holds the config data loaded by tekton-kueue as config.yaml.
                       properties:
                         cel:
+                          description: CEL contains optional CEL expressions for dynamic PipelineRun mutation.
                           properties:
                             expressions:
                               items:
@@ -4797,8 +6512,15 @@ spec:
                               type: array
                           type: object
                         multiKueueOverride:
+                          description: |-
+                            MultiKueueOverride, when true, sets the PipelineRun's managedBy field
+                            to "kueue.x-k8s.io/multikueue", enabling Kueue to dispatch the
+                            PipelineRun to a remote worker cluster.
                           type: boolean
                         queueName:
+                          description: |-
+                            QueueName is the Kueue LocalQueue that PipelineRuns are assigned to.
+                            This is set as the "kueue.x-k8s.io/queue-name" label on each PipelineRun.
                           type: string
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
@@ -5151,219 +6873,10 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
-  name: tektondashboards.operator.tekton.dev
-  labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
-spec:
-  group: operator.tekton.dev
-  names:
-    kind: TektonDashboard
-    listKind: TektonDashboardList
-    plural: tektondashboards
-    singular: tektondashboard
-  scope: Cluster
-  versions:
-    - additionalPrinterColumns:
-        - jsonPath: .status.version
-          name: Version
-          type: string
-        - jsonPath: .status.conditions[?(@.type=="Ready")].status
-          name: Ready
-          type: string
-        - jsonPath: .status.conditions[?(@.type=="Ready")].message
-          name: Reason
-          type: string
-      name: v1alpha1
-      schema:
-        openAPIV3Schema:
-          description: TektonDashboard is the Schema for the tektondashboards API
-          properties:
-            apiVersion:
-              description: |-
-                APIVersion defines the versioned schema of this representation of an object.
-                Servers should convert recognized schemas to the latest internal value, and
-                may reject unrecognized values.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-              type: string
-            kind:
-              description: |-
-                Kind is a string value representing the REST resource this object represents.
-                Servers may infer this from the endpoint the client submits requests to.
-                Cannot be updated.
-                In CamelCase.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-              type: string
-            metadata:
-              type: object
-            spec:
-              description: TektonDashboardSpec defines the desired state of TektonDashboard
-              properties:
-                config:
-                  description: Config holds the configuration for resources created by TektonDashboard
-                  properties:
-                    nodeSelector:
-                      additionalProperties:
-                        type: string
-                      type: object
-                    priorityClassName:
-                      description: PriorityClassName holds the priority class to be set to pod template
-                      type: string
-                    tolerations:
-                      items:
-                        description: |-
-                          The pod this Toleration is attached to tolerates any taint that matches
-                          the triple <key,value,effect> using the matching operator <operator>.
-                        properties:
-                          effect:
-                            description: |-
-                              Effect indicates the taint effect to match. Empty means match all taint effects.
-                              When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.
-                            type: string
-                          key:
-                            description: |-
-                              Key is the taint key that the toleration applies to. Empty means match all taint keys.
-                              If the key is empty, operator must be Exists; this combination means to match all values and all keys.
-                            type: string
-                          operator:
-                            description: |-
-                              Operator represents a key's relationship to the value.
-                              Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
-                              Exists is equivalent to wildcard for value, so that a pod can
-                              tolerate all taints of a particular category.
-                              Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
-                            type: string
-                          tolerationSeconds:
-                            description: |-
-                              TolerationSeconds represents the period of time the toleration (which must be
-                              of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,
-                              it is not set, which means tolerate the taint forever (do not evict). Zero and
-                              negative values will be treated as 0 (evict immediately) by the system.
-                            format: int64
-                            type: integer
-                          value:
-                            description: |-
-                              Value is the taint value the toleration matches to.
-                              If the operator is Exists, the value should be empty, otherwise just a regular string.
-                            type: string
-                        type: object
-                      type: array
-                  type: object
-                external-logs:
-                  type: string
-                options:
-                  description: options holds additions fields and these fields will be updated on the manifests
-                  properties:
-                    configMaps:
-                      x-kubernetes-preserve-unknown-fields: true
-                    deployments:
-                      x-kubernetes-preserve-unknown-fields: true
-                    disabled:
-                      type: boolean
-                    horizontalPodAutoscalers:
-                      x-kubernetes-preserve-unknown-fields: true
-                    statefulSets:
-                      x-kubernetes-preserve-unknown-fields: true
-                    webhookConfigurationOptions:
-                      additionalProperties:
-                        description: WebhookOptions defines options for webhooks
-                        properties:
-                          failurePolicy:
-                            description: FailurePolicyType specifies a failure policy that defines how unrecognized errors from the admission endpoint are handled.
-                            type: string
-                          sideEffects:
-                            description: SideEffectClass specifies the types of side effects a webhook may have.
-                            type: string
-                          timeoutSeconds:
-                            format: int32
-                            type: integer
-                        type: object
-                      type: object
-                  type: object
-                readonly:
-                  description: Readonly when set to true configures the Tekton dashboard in read-only mode
-                  type: boolean
-                targetNamespace:
-                  description: TargetNamespace is where resources will be installed
-                  type: string
-              required:
-                - readonly
-              type: object
-            status:
-              description: TektonDashboardStatus defines the observed state of TektonDashboard
-              properties:
-                annotations:
-                  additionalProperties:
-                    type: string
-                  description: |-
-                    Annotations is additional Status fields for the Resource to save some
-                    additional State as well as convey more information to the user. This is
-                    roughly akin to Annotations on any k8s resource, just the reconciler conveying
-                    richer information outwards.
-                  type: object
-                conditions:
-                  description: Conditions the latest available observations of a resource's current state.
-                  items:
-                    description: |-
-                      Condition defines a readiness condition for a Knative resource.
-                      See: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
-                    properties:
-                      lastTransitionTime:
-                        description: |-
-                          LastTransitionTime is the last time the condition transitioned from one status to another.
-                          We use VolatileTime in place of metav1.Time to exclude this from creating equality.Semantic
-                          differences (all other things held constant).
-                        type: string
-                      message:
-                        description: A human readable message indicating details about the transition.
-                        type: string
-                      reason:
-                        description: The reason for the condition's last transition.
-                        type: string
-                      severity:
-                        description: |-
-                          Severity with which to treat failures of this type of condition.
-                          When this is not specified, it defaults to Error.
-                        type: string
-                      status:
-                        description: Status of the condition, one of True, False, Unknown.
-                        type: string
-                      type:
-                        description: Type of condition.
-                        type: string
-                    required:
-                      - status
-                      - type
-                    type: object
-                  type: array
-                observedGeneration:
-                  description: |-
-                    ObservedGeneration is the 'Generation' of the Service that
-                    was last processed by the controller.
-                  format: int64
-                  type: integer
-                tektonInstallerSet:
-                  description: The current installer set name for TektonDashboard
-                  type: string
-                version:
-                  description: The version of the installed release
-                  type: string
-              type: object
-          type: object
-      served: true
-      storage: true
-      subresources:
-        status: {}
----
-apiVersion: apiextensions.k8s.io/v1
-kind: CustomResourceDefinition
-metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.18.0
   name: tektoninstallersets.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -5473,10 +6986,680 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.18.0
+  name: tektonkueues.operator.tekton.dev
+  labels:
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
+spec:
+  group: operator.tekton.dev
+  names:
+    kind: TektonKueue
+    listKind: TektonKueueList
+    plural: tektonkueues
+    singular: tektonkueue
+  scope: Cluster
+  versions:
+    - additionalPrinterColumns:
+        - jsonPath: .status.version
+          name: Version
+          type: string
+        - jsonPath: .status.conditions[?(@.type=="Ready")].status
+          name: Ready
+          type: string
+        - jsonPath: .status.conditions[?(@.type=="Ready")].message
+          name: Reason
+          type: string
+      name: v1alpha1
+      schema:
+        openAPIV3Schema:
+          description: TektonKueue is the Schema for the TektonKueue API
+          properties:
+            apiVersion:
+              description: |-
+                APIVersion defines the versioned schema of this representation of an object.
+                Servers should convert recognized schemas to the latest internal value, and
+                may reject unrecognized values.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+              type: string
+            kind:
+              description: |-
+                Kind is a string value representing the REST resource this object represents.
+                Servers may infer this from the endpoint the client submits requests to.
+                Cannot be updated.
+                In CamelCase.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+              type: string
+            metadata:
+              type: object
+            spec:
+              properties:
+                config.yaml:
+                  description: |-
+                    This holds the config data from tekton-kueue. ConfigMap in tekton-kueue is loaded as config.yaml so we need to
+                    match the key here.
+                  properties:
+                    cel:
+                      description: CEL contains optional CEL expressions for dynamic PipelineRun mutation.
+                      properties:
+                        expressions:
+                          items:
+                            type: string
+                          type: array
+                      type: object
+                    multiKueueOverride:
+                      description: |-
+                        MultiKueueOverride, when true, sets the PipelineRun's managedBy field
+                        to "kueue.x-k8s.io/multikueue", enabling Kueue to dispatch the
+                        PipelineRun to a remote worker cluster.
+                      type: boolean
+                    queueName:
+                      description: |-
+                        QueueName is the Kueue LocalQueue that PipelineRuns are assigned to.
+                        This is set as the "kueue.x-k8s.io/queue-name" label on each PipelineRun.
+                      type: string
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+                disabled:
+                  description: enable or disable TektonKueue Component
+                  type: boolean
+                fleet-manager:
+                  default: manual
+                  description: FleetManager selects how worker clusters are connected to MultiKueue.
+                  enum:
+                    - manual
+                    - acm
+                  type: string
+                multi-cluster-disabled:
+                  type: boolean
+                multi-cluster-role:
+                  description: |-
+                    MultiClusterRole Define the role of current cluster in multi-cluster environment. The MultiClusterRole
+                    can be one of Hub or Spoke
+                  type: string
+                networkPolicy:
+                  description: NetworkPolicyConfig configures NetworkPolicy creation for a Tekton component.
+                  properties:
+                    disabled:
+                      description: |-
+                        Disabled disables all NetworkPolicy creation for this component.
+                        Existing policies are removed on the next reconcile.
+                      type: boolean
+                    policies:
+                      additionalProperties:
+                        description: NetworkPolicySpec provides the specification of a NetworkPolicy
+                        properties:
+                          egress:
+                            description: |-
+                              egress is a list of egress rules to be applied to the selected pods. Outgoing traffic
+                              is allowed if there are no NetworkPolicies selecting the pod (and cluster policy
+                              otherwise allows the traffic), OR if the traffic matches at least one egress rule
+                              across all of the NetworkPolicy objects whose podSelector matches the pod. If
+                              this field is empty then this NetworkPolicy limits all outgoing traffic (and serves
+                              solely to ensure that the pods it selects are isolated by default).
+                              This field is beta-level in 1.8
+                            items:
+                              description: |-
+                                NetworkPolicyEgressRule describes a particular set of traffic that is allowed out of pods
+                                matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and to.
+                                This type is beta-level in 1.8
+                              properties:
+                                ports:
+                                  description: |-
+                                    ports is a list of destination ports for outgoing traffic.
+                                    Each item in this list is combined using a logical OR. If this field is
+                                    empty or missing, this rule matches all ports (traffic not restricted by port).
+                                    If this field is present and contains at least one item, then this rule allows
+                                    traffic only if the traffic matches at least one port in the list.
+                                  items:
+                                    description: NetworkPolicyPort describes a port to allow traffic on
+                                    properties:
+                                      endPort:
+                                        description: |-
+                                          endPort indicates that the range of ports from port to endPort if set, inclusive,
+                                          should be allowed by the policy. This field cannot be defined if the port field
+                                          is not defined or if the port field is defined as a named (string) port.
+                                          The endPort must be equal or greater than port.
+                                        format: int32
+                                        type: integer
+                                      port:
+                                        anyOf:
+                                          - type: integer
+                                          - type: string
+                                        description: |-
+                                          port represents the port on the given protocol. This can either be a numerical or named
+                                          port on a pod. If this field is not provided, this matches all port names and
+                                          numbers.
+                                          If present, only traffic on the specified protocol AND port will be matched.
+                                        x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          protocol represents the protocol (TCP, UDP, or SCTP) which traffic must match.
+                                          If not specified, this field defaults to TCP.
+                                        type: string
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                                to:
+                                  description: |-
+                                    to is a list of destinations for outgoing traffic of pods selected for this rule.
+                                    Items in this list are combined using a logical OR operation. If this field is
+                                    empty or missing, this rule matches all destinations (traffic not restricted by
+                                    destination). If this field is present and contains at least one item, this rule
+                                    allows traffic only if the traffic matches at least one item in the to list.
+                                  items:
+                                    description: |-
+                                      NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                                      fields are allowed
+                                    properties:
+                                      ipBlock:
+                                        description: |-
+                                          ipBlock defines policy on a particular IPBlock. If this field is set then
+                                          neither of the other fields can be.
+                                        properties:
+                                          cidr:
+                                            description: |-
+                                              cidr is a string representing the IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                            type: string
+                                          except:
+                                            description: |-
+                                              except is a slice of CIDRs that should not be included within an IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                              Except values will be rejected if they are outside the cidr range
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                          - cidr
+                                        type: object
+                                      namespaceSelector:
+                                        description: |-
+                                          namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                                          standard label selector semantics; if present but empty, it selects all namespaces.
+
+                                          If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the namespaces selected by namespaceSelector.
+                                          Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                      podSelector:
+                                        description: |-
+                                          podSelector is a label selector which selects pods. This field follows standard label
+                                          selector semantics; if present but empty, it selects all pods.
+
+                                          If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                                          Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          ingress:
+                            description: |-
+                              ingress is a list of ingress rules to be applied to the selected pods.
+                              Traffic is allowed to a pod if there are no NetworkPolicies selecting the pod
+                              (and cluster policy otherwise allows the traffic), OR if the traffic source is
+                              the pod's local node, OR if the traffic matches at least one ingress rule
+                              across all of the NetworkPolicy objects whose podSelector matches the pod. If
+                              this field is empty then this NetworkPolicy does not allow any traffic (and serves
+                              solely to ensure that the pods it selects are isolated by default)
+                            items:
+                              description: |-
+                                NetworkPolicyIngressRule describes a particular set of traffic that is allowed to the pods
+                                matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and from.
+                              properties:
+                                from:
+                                  description: |-
+                                    from is a list of sources which should be able to access the pods selected for this rule.
+                                    Items in this list are combined using a logical OR operation. If this field is
+                                    empty or missing, this rule matches all sources (traffic not restricted by
+                                    source). If this field is present and contains at least one item, this rule
+                                    allows traffic only if the traffic matches at least one item in the from list.
+                                  items:
+                                    description: |-
+                                      NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                                      fields are allowed
+                                    properties:
+                                      ipBlock:
+                                        description: |-
+                                          ipBlock defines policy on a particular IPBlock. If this field is set then
+                                          neither of the other fields can be.
+                                        properties:
+                                          cidr:
+                                            description: |-
+                                              cidr is a string representing the IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                            type: string
+                                          except:
+                                            description: |-
+                                              except is a slice of CIDRs that should not be included within an IPBlock
+                                              Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                              Except values will be rejected if they are outside the cidr range
+                                            items:
+                                              type: string
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                        required:
+                                          - cidr
+                                        type: object
+                                      namespaceSelector:
+                                        description: |-
+                                          namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                                          standard label selector semantics; if present but empty, it selects all namespaces.
+
+                                          If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the namespaces selected by namespaceSelector.
+                                          Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                      podSelector:
+                                        description: |-
+                                          podSelector is a label selector which selects pods. This field follows standard label
+                                          selector semantics; if present but empty, it selects all pods.
+
+                                          If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                          the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                                          Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                                        properties:
+                                          matchExpressions:
+                                            description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                            items:
+                                              description: |-
+                                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                                relates the key and values.
+                                              properties:
+                                                key:
+                                                  description: key is the label key that the selector applies to.
+                                                  type: string
+                                                operator:
+                                                  description: |-
+                                                    operator represents a key's relationship to a set of values.
+                                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                  type: string
+                                                values:
+                                                  description: |-
+                                                    values is an array of string values. If the operator is In or NotIn,
+                                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                    the values array must be empty. This array is replaced during a strategic
+                                                    merge patch.
+                                                  items:
+                                                    type: string
+                                                  type: array
+                                                  x-kubernetes-list-type: atomic
+                                              required:
+                                                - key
+                                                - operator
+                                              type: object
+                                            type: array
+                                            x-kubernetes-list-type: atomic
+                                          matchLabels:
+                                            additionalProperties:
+                                              type: string
+                                            description: |-
+                                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                            type: object
+                                        type: object
+                                        x-kubernetes-map-type: atomic
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                                ports:
+                                  description: |-
+                                    ports is a list of ports which should be made accessible on the pods selected for
+                                    this rule. Each item in this list is combined using a logical OR. If this field is
+                                    empty or missing, this rule matches all ports (traffic not restricted by port).
+                                    If this field is present and contains at least one item, then this rule allows
+                                    traffic only if the traffic matches at least one port in the list.
+                                  items:
+                                    description: NetworkPolicyPort describes a port to allow traffic on
+                                    properties:
+                                      endPort:
+                                        description: |-
+                                          endPort indicates that the range of ports from port to endPort if set, inclusive,
+                                          should be allowed by the policy. This field cannot be defined if the port field
+                                          is not defined or if the port field is defined as a named (string) port.
+                                          The endPort must be equal or greater than port.
+                                        format: int32
+                                        type: integer
+                                      port:
+                                        anyOf:
+                                          - type: integer
+                                          - type: string
+                                        description: |-
+                                          port represents the port on the given protocol. This can either be a numerical or named
+                                          port on a pod. If this field is not provided, this matches all port names and
+                                          numbers.
+                                          If present, only traffic on the specified protocol AND port will be matched.
+                                        x-kubernetes-int-or-string: true
+                                      protocol:
+                                        description: |-
+                                          protocol represents the protocol (TCP, UDP, or SCTP) which traffic must match.
+                                          If not specified, this field defaults to TCP.
+                                        type: string
+                                    type: object
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          podSelector:
+                            description: |-
+                              podSelector selects the pods to which this NetworkPolicy object applies.
+                              The array of rules is applied to any pods selected by this field. An empty
+                              selector matches all pods in the policy's namespace.
+                              Multiple network policies can select the same set of pods. In this case,
+                              the ingress rules for each are combined additively.
+                              This field is optional. If it is not specified, it defaults to an empty selector.
+                            properties:
+                              matchExpressions:
+                                description: matchExpressions is a list of label selector requirements. The requirements are ANDed.
+                                items:
+                                  description: |-
+                                    A label selector requirement is a selector that contains values, a key, and an operator that
+                                    relates the key and values.
+                                  properties:
+                                    key:
+                                      description: key is the label key that the selector applies to.
+                                      type: string
+                                    operator:
+                                      description: |-
+                                        operator represents a key's relationship to a set of values.
+                                        Valid operators are In, NotIn, Exists and DoesNotExist.
+                                      type: string
+                                    values:
+                                      description: |-
+                                        values is an array of string values. If the operator is In or NotIn,
+                                        the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                        the values array must be empty. This array is replaced during a strategic
+                                        merge patch.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  required:
+                                    - key
+                                    - operator
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              matchLabels:
+                                additionalProperties:
+                                  type: string
+                                description: |-
+                                  matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                  map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                  operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                type: object
+                            type: object
+                            x-kubernetes-map-type: atomic
+                          policyTypes:
+                            description: |-
+                              policyTypes is a list of rule types that the NetworkPolicy relates to.
+                              Valid options are ["Ingress"], ["Egress"], or ["Ingress", "Egress"].
+                              If this field is not specified, it will default based on the existence of ingress or egress rules;
+                              policies that contain an egress section are assumed to affect egress, and all policies
+                              (whether or not they contain an ingress section) are assumed to affect ingress.
+                              If you want to write an egress-only policy, you must explicitly specify policyTypes [ "Egress" ].
+                              Likewise, if you want to write a policy that specifies that no egress is allowed,
+                              you must specify a policyTypes value that include "Egress" (since such a policy would not include
+                              an egress section and would otherwise default to just [ "Ingress" ]).
+                              This field is beta-level in 1.8
+                            items:
+                              description: |-
+                                PolicyType string describes the NetworkPolicy type
+                                This type is beta-level in 1.8
+                              type: string
+                            type: array
+                            x-kubernetes-list-type: atomic
+                        type: object
+                      description: |-
+                        Policies merges with the operator's default NetworkPolicies by name.
+                        A key matching a default policy name replaces that default entirely.
+                        A key not matching any default is added alongside the defaults.
+                        If nil or empty, all operator defaults are applied unchanged.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                  type: object
+                options:
+                  description: options holds additions fields and these fields will be updated on the manifests
+                  properties:
+                    configMaps:
+                      x-kubernetes-preserve-unknown-fields: true
+                    deployments:
+                      x-kubernetes-preserve-unknown-fields: true
+                    disabled:
+                      type: boolean
+                    horizontalPodAutoscalers:
+                      x-kubernetes-preserve-unknown-fields: true
+                    statefulSets:
+                      x-kubernetes-preserve-unknown-fields: true
+                    webhookConfigurationOptions:
+                      additionalProperties:
+                        description: WebhookOptions defines options for webhooks
+                        properties:
+                          failurePolicy:
+                            description: FailurePolicyType specifies a failure policy that defines how unrecognized errors from the admission endpoint are handled.
+                            type: string
+                          sideEffects:
+                            description: SideEffectClass specifies the types of side effects a webhook may have.
+                            type: string
+                          timeoutSeconds:
+                            format: int32
+                            type: integer
+                        type: object
+                      type: object
+                  type: object
+                targetNamespace:
+                  description: TargetNamespace is where resources will be installed
+                  type: string
+              required:
+                - config.yaml
+                - disabled
+                - multi-cluster-disabled
+                - multi-cluster-role
+              type: object
+            status:
+              description: TektonKueueStatus defines the observed state of TektonKueue
+              properties:
+                annotations:
+                  additionalProperties:
+                    type: string
+                  description: |-
+                    Annotations is additional Status fields for the Resource to save some
+                    additional State as well as convey more information to the user. This is
+                    roughly akin to Annotations on any k8s resource, just the reconciler conveying
+                    richer information outwards.
+                  type: object
+                conditions:
+                  description: Conditions the latest available observations of a resource's current state.
+                  items:
+                    description: |-
+                      Condition defines a readiness condition for a Knative resource.
+                      See: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
+                    properties:
+                      lastTransitionTime:
+                        description: |-
+                          LastTransitionTime is the last time the condition transitioned from one status to another.
+                          We use VolatileTime in place of metav1.Time to exclude this from creating equality.Semantic
+                          differences (all other things held constant).
+                        type: string
+                      message:
+                        description: A human readable message indicating details about the transition.
+                        type: string
+                      reason:
+                        description: The reason for the condition's last transition.
+                        type: string
+                      severity:
+                        description: |-
+                          Severity with which to treat failures of this type of condition.
+                          When this is not specified, it defaults to Error.
+                        type: string
+                      status:
+                        description: Status of the condition, one of True, False, Unknown.
+                        type: string
+                      type:
+                        description: Type of condition.
+                        type: string
+                    required:
+                      - status
+                      - type
+                    type: object
+                  type: array
+                observedGeneration:
+                  description: |-
+                    ObservedGeneration is the 'Generation' of the Service that
+                    was last processed by the controller.
+                  format: int64
+                  type: integer
+                tekton-kueue:
+                  description: The current installer set name for TektonKueue
+                  type: string
+                version:
+                  description: The version of the installed release
+                  type: string
+              type: object
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.18.0
   name: tektonmulticlusterproxyaaes.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -6097,8 +8280,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: tektonpipelines.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -6947,8 +9130,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: tektonpruners.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -7758,8 +9941,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: tektonresults.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -7858,10 +10041,21 @@ spec:
                         type: object
                       type: array
                   type: object
+                converter_db_limit:
+                  format: int64
+                  type: integer
+                converter_enable:
+                  type: boolean
                 db_enable_auto_migration:
                   type: boolean
                 db_host:
                   type: string
+                db_max_idle_connections:
+                  format: int64
+                  type: integer
+                db_max_open_connections:
+                  format: int64
+                  type: integer
                 db_name:
                   type: string
                 db_port:
@@ -7880,12 +10074,17 @@ spec:
                 disabled:
                   description: enable or disable Result Component
                   type: boolean
+                feature_gates:
+                  type: string
                 gcs_bucket_name:
                   type: string
                 gcs_creds_secret_key:
                   type: string
                 gcs_creds_secret_name:
                   type: string
+                grpc_worker_pool:
+                  format: int64
+                  type: integer
                 is_external_db:
                   type: boolean
                 log_level:
@@ -7893,6 +10092,8 @@ spec:
                 logging_plugin_api_url:
                   type: string
                 logging_plugin_ca_cert:
+                  type: string
+                logging_plugin_container_key:
                   type: string
                 logging_plugin_forwarder_delay_duration:
                   type: integer
@@ -7921,6 +10122,8 @@ spec:
                   type: integer
                 logs_path:
                   type: string
+                logs_timestamps:
+                  type: boolean
                 logs_type:
                   type: string
                 loki_stack_name:
@@ -8458,6 +10661,11 @@ spec:
                   required:
                     - disable-ha
                   type: object
+                profiling:
+                  type: boolean
+                profiling_port:
+                  format: int64
+                  type: integer
                 prometheus_histogram:
                   type: boolean
                 prometheus_port:
@@ -8480,12 +10688,20 @@ spec:
                 server_port:
                   format: int64
                   type: integer
+                sql_log_level:
+                  type: string
                 storage_emulator_host:
                   type: string
                 targetNamespace:
                   description: TargetNamespace is where resources will be installed
                   type: string
+                tls_cipher_suites:
+                  type: string
+                tls_curve_preferences:
+                  type: string
                 tls_hostname_override:
+                  type: string
+                tls_min_version:
                   type: string
                 watcher:
                   description: Watcher holds configuration for the Tekton Results Watcher controller.
@@ -8622,8 +10838,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: tektonschedulers.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
@@ -8646,7 +10862,10 @@ spec:
       name: v1alpha1
       schema:
         openAPIV3Schema:
-          description: TektonScheduler is the Schema for the TektonScheduler API
+          description: |-
+            TektonScheduler is the deprecated predecessor of TektonKueue. It is retained
+            temporarily so existing resources remain readable while pre-upgrade migration
+            copies their configuration to TektonKueue.
           properties:
             apiVersion:
               description: |-
@@ -8666,13 +10885,13 @@ spec:
             metadata:
               type: object
             spec:
+              description: TektonSchedulerSpec defines the desired state of the deprecated TektonScheduler API.
               properties:
                 config.yaml:
-                  description: |-
-                    This hold the config data from tekton-kueue. ConfigMap in tekton kueue is loaded as config.yaml so we need to
-                    match the key here
+                  description: This holds the config data loaded by tekton-kueue as config.yaml.
                   properties:
                     cel:
+                      description: CEL contains optional CEL expressions for dynamic PipelineRun mutation.
                       properties:
                         expressions:
                           items:
@@ -8680,8 +10899,15 @@ spec:
                           type: array
                       type: object
                     multiKueueOverride:
+                      description: |-
+                        MultiKueueOverride, when true, sets the PipelineRun's managedBy field
+                        to "kueue.x-k8s.io/multikueue", enabling Kueue to dispatch the
+                        PipelineRun to a remote worker cluster.
                       type: boolean
                     queueName:
+                      description: |-
+                        QueueName is the Kueue LocalQueue that PipelineRuns are assigned to.
+                        This is set as the "kueue.x-k8s.io/queue-name" label on each PipelineRun.
                       type: string
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
@@ -9205,7 +11431,7 @@ spec:
                 - multi-cluster-role
               type: object
             status:
-              description: TektonSchedulerStatus defines the observed state of TektonScheduler
+              description: TektonSchedulerStatus defines the observed state of the deprecated TektonScheduler API.
               properties:
                 annotations:
                   additionalProperties:
@@ -9277,8 +11503,8 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.18.0
   name: tektontriggers.operator.tekton.dev
   labels:
-    operator.tekton.dev/release: v0.81.0
-    version: v0.81.0
+    operator.tekton.dev/release: v0.82.2
+    version: v0.82.2
 spec:
   group: operator.tekton.dev
   names:
