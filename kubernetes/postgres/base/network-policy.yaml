@@ -17,49 +17,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-openshift-monitoring
-  namespace: postgres
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-  labels:
-    app.kubernetes.io/instance: postgres
-spec:
-  policyTypes:
-    - Ingress
-  podSelector: {}
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              name: openshift-monitoring
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: prometheus
-        - namespaceSelector:
-            matchLabels:
-              name: openshift-user-workload-monitoring
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: prometheus
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: prometheus
-          podSelector:
-            matchLabels:
-              app: prometheus-server
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: prometheus
-          podSelector:
-            matchLabels:
-              app: prometheus-truenas
-      ports:
-        - protocol: TCP
-          port: 9187
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: allow-dns-traffic
   namespace: postgres
   annotations:
@@ -108,27 +65,3 @@ spec:
       ports:
         - protocol: TCP
           port: 6443
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: allow-internet-egress
-  namespace: postgres
-  annotations:
-    argocd.argoproj.io/sync-wave: "0"
-  labels:
-    app.kubernetes.io/instance: postgres
-spec:
-  policyTypes:
-    - Egress
-  podSelector:
-    matchLabels:
-      postgres-operator.crunchydata.com/control-plane: postgres-operator
-  egress:
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-            except:
-              - 10.0.0.0/8
-              - 172.16.0.0/12
-              - 192.168.0.0/16

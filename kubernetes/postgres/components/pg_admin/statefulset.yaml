@@ -1,0 +1,115 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pgadmin
+  namespace: postgres
+  labels:
+    app: pgadmin
+    app.kubernetes.io/instance: pgadmin
+spec:
+  replicas: 1
+  serviceName: pgadmin-svc
+  # pgAdmin runs forward-only Alembic schema migrations on startup, so an
+  # old/new pod overlap against the shared sqlite database is unsafe.
+  # StatefulSets do not support the Recreate strategy (Deployment-only);
+  # with replicas: 1 the ordered RollingUpdate strategy deletes the old pod
+  # before creating the replacement, which provides the same guarantee.
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: pgadmin
+  template:
+    metadata:
+      labels:
+        app: pgadmin
+        # Retained for compatibility: CNPG-cluster ingress NetworkPolicies in
+        # other app namespaces (gitea, grafana, immich, ...) select this label
+        # to allow pgadmin -> CNPG connections on 5432. A follow-up can migrate
+        # those policies to `app: pgadmin` and drop this legacy label.
+        postgres-operator.crunchydata.com/pgadmin: pgadmin
+    spec:
+      schedulerName: default-scheduler
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      automountServiceAccountToken: false
+      serviceAccountName: pgadmin-sa
+      enableServiceLinks: false
+      containers:
+        # renovate: datasource=docker depName=docker.io/dpage/pgadmin4
+        - image: docker.io/dpage/pgadmin4:9.20.0@sha256:be5b963a2c81bef121e88d0258842b9594f096d83eb95ab6b11f071e1077
+          imagePullPolicy: IfNotPresent
+          name: pgadmin
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            privileged: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+          env:
+            # Initial-admin bootstrap only: ignored once pgadmin4.db exists
+            # (i.e. after the data migration from the retired PGO deployment).
+            - name: PGADMIN_DEFAULT_EMAIL
+              value: pgadmin@pgadmin.com
+            - name: PGADMIN_DEFAULT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pgadmin
+                  key: password
+            # No mail server: disable Postfix and turn password recovery off.
+            - name: PGADMIN_DISABLE_POSTFIX
+              value: "1"
+            - name: PGADMIN_CONFIG_MAIL_SERVER
+              value: "None"
+            # Read-only rootfs: keep the generated config_distro.py on the
+            # writable data volume instead of the image default path.
+            - name: PGADMIN_CUSTOM_CONFIG_DISTRO_FILE
+              value: /var/lib/pgadmin/config_distro.py
+            # Non-privileged port honored under restricted-v2 (cap-drop ALL).
+            - name: PGADMIN_LISTEN_PORT
+              value: "5050"
+          ports:
+            - name: http
+              containerPort: 5050
+              protocol: TCP
+          resizePolicy:
+            - resourceName: cpu
+              restartPolicy: NotRequired
+            - resourceName: memory
+              restartPolicy: NotRequired
+          resources:
+            requests:
+              cpu: "5m"
+              memory: "192Mi"
+            limits:
+              cpu: "250m"
+              memory: "576Mi"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/pgadmin
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /misc/ping
+              port: http
+              scheme: HTTP
+            failureThreshold: 3
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 1
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pgadmin
+        - name: tmp
+          emptyDir: {}
