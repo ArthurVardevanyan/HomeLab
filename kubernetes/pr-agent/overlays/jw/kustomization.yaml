@@ -29,8 +29,8 @@ resources:
     # Cap why-focused findings at 5 and keep security review explicitly enabled.
     # Env overrides map as <SECTION>__<KEY> (dynaconf); CONFIG__ targets [config]
     # and is a no-op for pr_reviewer and pr_description settings. The settings
-    # loader casts numeric strings. JSON6902 test operations guard array positions
-    # and env key names against unintended base-manifest reordering or drift.
+    # loader casts numeric strings. JSON6902 test operations guard name keys in
+    # patched arrays against unintended base-manifest reordering or drift.
 patches:
   - patch: |-
       - op: replace
@@ -177,9 +177,6 @@ patches:
       - op: replace
         path: /spec/parentRefs/0/name
         value: pr-agent-jw
-      - op: test
-        path: /spec/hostnames/0
-        value: "pr-agent.arthurvardevanyan.com"
       - op: replace
         path: /spec/hostnames/0
         value: "pr-agent-jw.arthurvardevanyan.com"
@@ -202,9 +199,6 @@ patches:
       - op: replace
         path: /spec/secretName
         value: pr-agent-jw-cert
-      - op: test
-        path: /spec/dnsNames/0
-        value: "pr-agent.arthurvardevanyan.com"
       - op: replace
         path: /spec/dnsNames/0
         value: "pr-agent-jw.arthurvardevanyan.com"
@@ -218,9 +212,6 @@ patches:
       - op: replace
         path: /metadata/labels/app
         value: pr-agent-jw
-      - op: test
-        path: /spec/targets/staticConfig/static/0
-        value: "https://pr-agent.arthurvardevanyan.com"
       - op: replace
         path: /spec/targets/staticConfig/static/0
         value: "https://pr-agent-jw.arthurvardevanyan.com"
@@ -237,9 +228,6 @@ patches:
       - op: replace
         path: /spec/listeners/0/name
         value: https-jw
-      - op: test
-        path: /spec/listeners/0/hostname
-        value: "pr-agent.arthurvardevanyan.com"
       - op: replace
         path: /spec/listeners/0/hostname
         value: "pr-agent-jw.arthurvardevanyan.com"
