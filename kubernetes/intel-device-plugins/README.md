@@ -301,17 +301,24 @@ After changing `values.yaml`, regenerate the manifest files:
 
 ```bash
 helm template xpumd oci://ghcr.io/intel/xpumanager/charts/xpumd \
-  --version 2.0.1 --namespace intel-device-plugins-operator \
+  --version 2.4.0 --namespace intel-device-plugins-operator \
   -f kubernetes/intel-device-plugins/values.yaml \
   > /tmp/xpumd-rendered.yaml
 ```
+
+Chart 2.4.0 is the latest published chart version (there is no 2.4.1 chart
+yet; image and chart versions are tracked independently). Note that chart
+≥ 2.1.0 renamed the xpumd config modules (`intelxpu` → `intel_xpu`,
+`intelxpustatus` → `intel_xpu_status`, `intelxpuinfo` → `intel_xpu_info`);
+xpumd ≥ v2.1.0 rejects the old module names at startup, so `values.yaml`
+and `base/xpumd/` use the new names.
 
 Then apply post-render edits (namespace, sync-waves, PodSpec defaults,
 renovate annotations) to the individual YAML files under
 `base/xpumd/` and remove any resources not rendered for the active
 `gpuAccess` mode (e.g. `ResourceClaimTemplate` when `gpuAccess: plugin`).
 
-The `intelxpuinfo` exporter, `intel_crashlog` receiver, and both hostPath
+The `intel_xpu_info` exporter, `intel_crashlog` receiver, and both hostPath
 volumes (`/run/xpumd`, `/var/log/crashlog`) are deleted post-render because
 the chart hard-codes them in the daemonset template. After any ConfigMap
 change, restart the DaemonSet so the rolling update picks up the new values:
