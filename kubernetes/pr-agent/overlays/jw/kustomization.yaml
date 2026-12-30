@@ -23,8 +23,8 @@ resources:
     # (the main instance's ListenerSet already claims "https").
     # HTTPRoute parentRefs target the per-instance ListenerSet (which attaches
     # to the shared https-gateway-external Gateway), so the -jw rename is correct.
-    # jw review tuning: run /review when a PR is marked ready or on manual
-    # request; disable push-triggered reviews and /improve. Leave PR descriptions
+    # jw review tuning: run /review when a PR is marked ready, allow manual
+    # /review and /improve, and disable push-triggered reviews. Leave PR descriptions
     # untouched and suppress diagrams, effort/security labels, estimation,
     # test/ticket boilerplate, empty-review comments, coverage/update footers,
     # and run details. Cap actionable findings at 5 and keep security findings.
@@ -81,7 +81,7 @@ patches:
         value: GITHUB_APP__PR_COMMANDS
       - op: replace
         path: /spec/template/spec/containers/0/env/13/value
-        value: '["/review"]'
+        value: '["/review", "/improve"]'
       - op: test
         path: /spec/template/spec/containers/0/env/14/name
         value: GITHUB_APP__HANDLE_PUSH_TRIGGER
