@@ -224,6 +224,25 @@ Helm/Kustomize inputs are kept up to date by Renovate. Preserve the
 - The default git remote for development/testing is the `gitea` remote, but
   all final PRs go to GitHub.
 
+### Upstream contributions and AI attribution
+
+- Before opening an upstream PR, read that project's contribution and AI
+  policies. Project rules take precedence over this guidance.
+- The human contributor remains responsible for all submitted content and
+  must review, understand, and test it.
+- Disclose material AI assistance. Follow the project's established
+  attribution mechanism and inspect recent commits for its exact pattern.
+- When a project uses commit trailers, add one `Assisted-by` trailer per AI
+  tool, following the project's established model/tool naming convention, for
+  example:
+  `Assisted-by: <model name> (via <tooling>)`.
+- Do not use `Co-authored-by` for AI unless the project explicitly requires
+  it; reserve co-author trailers for human joint authors.
+- If a project does not prescribe commit trailers, state the tool and extent
+  of assistance in the PR description instead.
+- Preserve any required DCO or sign-off trailer. AI attribution does not
+  transfer responsibility from the human contributor.
+
 ## Before Committing
 
 - Validate changed files — see [CI Validation](#ci-validation-k8s-gitops-ci).
