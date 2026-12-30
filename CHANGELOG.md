@@ -75,7 +75,7 @@ This document analyzes the git history of the HomeLab project, grouping changes 
 | **Accel**           | Late 2025  | OKD IPI            | Agent Installer                     | Tekton, Gitea          | Ceph, LVM              | VictoriaMetrics, Dragonfly                     | Gateway API, Service Mesh     | NetworkPolicy                     |
 | **Resilience**      | Early 2026 | OKD IPI            | ~~Renovate~~ (GitHub App)           | Tekton, Gitea          | Ceph, CNPG             | Wire-Tap                                       | BGP, Gateway API              | Coraza WAF                        |
 | **AI, LLM & GPU**   | Mid 2026   | OKD IPI            | Renovate + gitops-ci                | Tekton, Gitea          | Ceph, CNPG             | VictoriaMetrics, Dragonfly                     | BGP, Gateway API              | NetworkPolicy, WAF                |
-| **OKD 5.0**         | Late 2026  | OKD IPI 5.0        | gitops-operator, AI-assisted GitOps | Tekton, Gitea, Chains  | Ceph 1.20 (sole), CNPG | VictoriaMetrics, Dragonfly, Lightspeed, Perses | Gateway ListenerSets, BGP     | NetworkPolicy, MAP, cosign + SBOM |
+| **OKD 5.0**         | Late 2026  | OKD IPI 5.0        | gitops-operator, AI-assisted GitOps | Tekton, Gitea, Chains  | Ceph 1.21 (sole), CNPG | VictoriaMetrics, Dragonfly, Lightspeed, Perses | Gateway ListenerSets, BGP     | NetworkPolicy, MAP, cosign + SBOM |
 
 ## 1. Windows Server (Early 2016)
 
@@ -387,7 +387,8 @@ The platform crosses into **OKD 5.0** and converges on first-party operators and
 - **GitOps:** ArgoCD migrated to the **Red Hat OpenShift GitOps Operator**.
 - **AI-Assisted GitOps:** **GitOps AI** troubleshooting, **pr-agent** AI code review (dedicated GitHub App instance), **Lightspeed** agentic analyses, and the **OpenShift MCP Server**.
 - **Networking:** Per-app Gateway **ListenerSets**, **Sable DNS** replacing Technitium, **anycast DNS VIP** via BGP.
-- **Storage:** **Ceph 1.20** as the sole backend (Longhorn configs removed).
+- **Storage:** **Ceph 1.21** (rook/ceph v1.21.5, Ceph **v20 Tentacle**) as the sole backend (Longhorn configs removed).
+- **Database:** **CloudNative-PG** as the database of record; **pgAdmin** as a standalone StatefulSet (Crunchy **PGO retired**).
 - **Policy:** **Kyverno retired** in favour of in-tree **MutatingAdmissionPolicy** (42 MAPs and bindings, no third-party admission webhook).
 - **Supply Chain:** **Tekton Chains** SBOM and image signing, **Gitea GPG** commit signing.
 - **Security:** **Advanced Cluster Security (StackRox) 5.0** with the ACS **ConsolePlugin**, run by the **stackrox-operator**; **Coraza WAF v0.6.0** (ECDS + envoy-coraza).
@@ -397,7 +398,7 @@ The platform crosses into **OKD 5.0** and converges on first-party operators and
 - **Workloads:** **media-ingest** (AV1), the **OpenShift Lightspeed** agentic runtime and the **OpenShift MCP Server**.
 - **LLM Stack:** **Qwen4-35B-A3B** chat on standalone **xe-serve** (XeBit4, TP=2) with on-demand **vLLM XPU** models, **vLLM BF16** embeddings, and **Kimi K3.1 Pro** via Cloudflare AI Gateway.
 - **Tuning:** etcd **`controlPlaneHardwareSpeed: Slower`** for DRAM-less master SSDs, **gpu-power-manager** for Intel Arc power capping.
-- **Slimming:** **Eclipse Che**, **UDI**, and the **Container Security (Clair) operator** retired.
+- **Slimming:** **Eclipse Che**, **UDI**, and the **Container Security (Clair) operator** retired; the December 2026 sweep additionally removed **AWX**, **NetBox**, **Traefik**, **Loki**, **Pi-hole**, **Knative**, **Service Mesh**, **MongoDB**, **LVM**, **Power Monitoring**, **Version Checker**, **Kubernetes Dashboard**, **NVIDIA GPU support**, and **Minecraft**.
 
 ### Major Milestones
 
@@ -430,3 +431,11 @@ The platform crosses into **OKD 5.0** and converges on first-party operators and
 - **December 26, 2026**: **Perses** xe-serve dashboard with thanos-querier datasource.
 - **December 27, 2026**: **VPAs** for monitoring workloads; ARC controller updated to 0.15.1.
 - **December 28, 2026**: **pr-agent** gains a dedicated GitHub App instance.
+- **December 28, 2026**: **LLM self-service onboarding** with the **ai-gateway** hostname and SMTP email; **pr-agent** jw instance gets a dedicated **LiteLLM virtual key**.
+- **December 29, 2026**: **Major slimming sweep** — complete removal of **AWX**, **NetBox**, **Traefik**, **Loki** (+ Promtail), **Pi-hole**, **Knative**, **Service Mesh**, **MongoDB Operator**, **LVM Operator**, **Power Monitoring**, **Version Checker**, **Kubernetes Dashboard**, **NVIDIA GPU support**, and **Minecraft**, plus Eclipse Che/UDI/argocd-sa remnants and dead image mirror entries.
+- **December 29, 2026**: **Renovate hardening** — audit tooling pinned, quoted-pin parsing fixed, coverage added for Tekton task image params; dependency wave — **rook/ceph v1.21.5** (Ceph v20.2.6 Tentacle), **OLM v0.46.0**, **CloudNative-PG 1.30.3**, **xpumd v2.4.1**, **Dragonfly Operator v1.9.0**, **External Secrets v3.0.0** with the new **external-secrets-management-console-operator** app, plus app image bumps (Gitea 29, xe-serve v0.20.0, and others).
+- **December 29, 2026**: **Tekton hardening** — TaskRun pods pinned to **restricted-v2** via **MutatingAdmissionPolicy**, unused components disabled, **Pipelines as Code** hub-url aligned with the operator default.
+- **December 29, 2026**: Platform ops — **machineConfigs/desktop → home** rename, **UNAS** dual-homed on infra and openshift-machine-network, **KubeVirt** live-migration IP exhaustion fix and sandbox teardown storage sweep, LLM concurrency caps (agentic turns, **xe-serve** sessions), Gitea memory raised to 1Gi, kubelet image GC thresholds lowered.
+- **December 30, 2026**: **pgAdmin cutover** — standalone **pgAdmin 4 StatefulSet** (digest-pinned `dpage/pgadmin4`) replaces the **Crunchy PGO**-managed CR; PGO operator and **crunchydata** registry retired.
+- **December 30, 2026**: **pr-agent** tuned — whole-PR review context globally, concise review-only output for the jw instance.
+- **December 30, 2026**: Documentation — CI validation instructions aligned with the actual Tekton flow; upstream AI attribution guidance.
