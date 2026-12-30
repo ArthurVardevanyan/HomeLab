@@ -36,10 +36,10 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 
 | Class                                         | Count |
 | --------------------------------------------- | ----- |
-| MANAGED                                       | 191   |
+| MANAGED                                       | 195   |
 | INVISIBLE                                     | 0     |
-| UNMANAGED-INTENTIONAL                         | 103   |
-| UNMANAGED                                     | 27    |
+| UNMANAGED-INTENTIONAL                         | 98    |
+| UNMANAGED                                     | 20    |
 | Policy violations (comment on manual-CRD pin) | 0     |
 
 ### Managed (auto-safe)
@@ -85,6 +85,7 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | `docker.io/vaultwarden/server`                                              | `kubernetes/bitwarden/base/statefulset.yaml:38`                                         | auto-safe    |
 | `docker.io/velero/velero-plugin-for-aws`                                    | `kubernetes/velero/base/deployment.yaml:132`                                            | auto-safe    |
 | `docker.io/vllm/vllm-openai-xpu`                                            | `containers/llama-swap/containerfile:22`                                                | auto-safe    |
+| `docker.io/zwavejs/zwave-js-ui`                                             | `kubernetes/homeassistant/components/zwave/statefulset.yaml:58`                         | auto-safe    |
 | `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/arthurvardevanyan.yaml:57`    | auto-safe    |
 | `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/artifact-registry.yaml:57`    | auto-safe    |
 | `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/bmc-shim.yaml:57`             | auto-safe    |
@@ -113,10 +114,11 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | `ghcr.io/kube-vip/kube-vip`                                                 | `kubernetes/kube-vip/overlays/microshift/vlan3.yaml:74`                                 | auto-safe    |
 | `ghcr.io/kube-vip/kube-vip-cloud-provider`                                  | `kubernetes/kube-vip/base/deployment.yaml:39`                                           | auto-safe    |
 | `ghcr.io/matter-js/matterjs-server`                                         | `kubernetes/homeassistant/components/matter/statefulset.yaml:57`                        | auto-safe    |
+| `ghcr.io/music-assistant/server`                                            | `kubernetes/homeassistant/components/music/statefulset.yaml:56`                         | auto-safe    |
 | `ghcr.io/open-webui/oikb`                                                   | `kubernetes/llm/components/oikb/deployment.yaml:52`                                     | auto-safe    |
 | `ghcr.io/open-webui/open-webui`                                             | `kubernetes/llm/components/open-webui/deployment.yaml:53`                               | auto-safe    |
 | `ghcr.io/sergiiob/xe-serve`                                                 | `kubernetes/llm/components/xe-serve/deployment.yaml:86`                                 | auto-safe    |
-| `ghcr.io/zitadel/zitadel`                                                   | `kubernetes/zitadel/base/deployment.yaml:75`                                            | auto-safe    |
+| `ghcr.io/zitadel/zitadel`                                                   | `kubernetes/zitadel/base/deployment.yaml:73`                                            | auto-safe    |
 | `ghcr.io/zitadel/zitadel`                                                   | `kubernetes/zitadel/base/init-job.yaml:53`                                              | auto-safe    |
 | `ghcr.io/zitadel/zitadel`                                                   | `kubernetes/zitadel/base/setup-job.yaml:54`                                             | auto-safe    |
 | `gitleaks/gitleaks`                                                         | `.pre-commit-config.yaml:5`                                                             | auto-safe    |
@@ -206,9 +208,10 @@ Each of these carries at least one REVIEW flag (see the audit output for the rea
 
 | depName                                             | File                                                                        | Update class |
 | --------------------------------------------------- | --------------------------------------------------------------------------- | ------------ |
-| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:79`                                  | review       |
-| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:121`                                 | review       |
-| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:170`                                 | review       |
+| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:47`                                  | review       |
+| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:80`                                  | review       |
+| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:122`                                 | review       |
+| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:171`                                 | review       |
 | `docker.io/library/nginx`                           | `kubernetes/nextcloud-fpm/components/nginx/deployment.yaml:46`              | review       |
 | `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-cron.yaml:56`        | review       |
 | `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-preview.yaml:56`     | review       |
@@ -218,7 +221,6 @@ Each of these carries at least one REVIEW flag (see the audit output for the rea
 | `docker.io/nginxinc/nginx-unprivileged`             | `okd/mcp-server/components/oauth-metadata-rewrite/deployment-patch.yaml:21` | review       |
 | `docker.io/pragent/pr-agent`                        | `kubernetes/pr-agent/instance/deployment.yaml:42`                           | review       |
 | `docker.io/renovate/renovate`                       | `kubernetes/renovate/base/cronjob.yaml:118`                                 | review       |
-| `docker.io/zwavejs/zwave-js-ui`                     | `kubernetes/homeassistant/components/zwave/statefulset.yaml:58`             | review       |
 | `ghcr.io/berriai/litellm`                           | `kubernetes/llm/components/litellm/deployment.yaml:49`                      | review       |
 | `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/gitea/components/cnpg/cluster.yaml:15`                          | review       |
 | `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/grafana/components/cnpg/cluster.yaml:15`                        | review       |
@@ -239,6 +241,8 @@ Each of these carries at least one REVIEW flag (see the audit output for the rea
 | `okd-project/okd`                                   | `ansible/playbooks/vscode-server/okd-client.yaml:11`                        | review       |
 | `okd-project/okd`                                   | `containers/toolbox/containerfile:134`                                      | review       |
 | `quay.io/centos/centos`                             | `containers/toolbox/containerfile:15`                                       | review       |
+| `quay.io/ceph/ceph`                                 | `kubernetes/ceph/base/ceph-cluster.yaml:28`                                 | review       |
+| `quay.io/ceph/ceph`                                 | `kubernetes/ceph/base/toolbox.yaml:31`                                      | review       |
 | `quay.io/observatorium/api`                         | `kubernetes/loki-operator/base/subscription.yaml:25`                        | review       |
 | `quay.io/observatorium/opa-openshift`               | `kubernetes/loki-operator/base/subscription.yaml:28`                        | review       |
 | `registry.arthurvardevanyan.com/homelab/llama-swap` | `kubernetes/llm/components/llama-swap/deployment.yaml:56`                   | review       |
@@ -271,12 +275,10 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `ghcr.io/cloudnative-pg/cloudnative-pg`                                 | `kubernetes/cloudnative-pg/base/deployment.yaml:50`                                         | manual-CRD   |
 | `ghcr.io/immich-app/immich-machine-learning`                            | `kubernetes/immich/values.yaml:64`                                                          | repo-only    |
 | `ghcr.io/immich-app/immich-server`                                      | `kubernetes/immich/values.yaml:47`                                                          | repo-only    |
-| `ghcr.io/tektoncd/plumbing/tkn`                                         | `kubernetes/tekton/overlays/operator/operator.yaml:998`                                     | digest-only  |
 | `quay.io/argoproj/argocd`                                               | `kubernetes/argocd/components/apps/argocd-apps.yaml:74`                                     | repo-only    |
 | `quay.io/argoproj/argocd`                                               | `kubernetes/argocd/components/apps/argocd-apps.yaml:79`                                     | repo-only    |
 | `quay.io/argoproj/argocd`                                               | `kubernetes/argocd/components/argocd/argocd.yaml:67`                                        | repo-only    |
 | `quay.io/argoproj/argocd`                                               | `kubernetes/argocd/components/argocd/argocd.yaml:72`                                        | repo-only    |
-| `quay.io/frrouting/frr`                                                 | `kubernetes/metallb/components/manual/deployment-manager.yaml:40`                           | digest-only  |
 | `quay.io/jetstack/cert-manager-acmesolver`                              | `kubernetes/cert-manager/components/yaml/deployment.yaml:149`                               | manual-CRD   |
 | `quay.io/jetstack/cert-manager-cainjector`                              | `kubernetes/cert-manager/components/yaml/deployment.yaml:51`                                | manual-CRD   |
 | `quay.io/jetstack/cert-manager-controller`                              | `kubernetes/cert-manager/components/yaml/deployment.yaml:138`                               | manual-CRD   |
@@ -284,9 +286,6 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `quay.io/jetstack/cert-manager-webhook`                                 | `kubernetes/cert-manager/components/yaml/deployment.yaml:247`                               | manual-CRD   |
 | `quay.io/jetstack/trust-manager`                                        | `kubernetes/cert-manager/components/trust-manager/deployment.yaml:68`                       | manual-CRD   |
 | `quay.io/jetstack/trust-manager`                                        | `kubernetes/cert-manager/trust-values.yaml:43`                                              | repo-only    |
-| `quay.io/metallb/controller`                                            | `kubernetes/metallb/components/manual/deployment-manager.yaml:38`                           | digest-only  |
-| `quay.io/metallb/frr-k8s`                                               | `kubernetes/metallb/components/manual/deployment-manager.yaml:46`                           | digest-only  |
-| `quay.io/metallb/speaker`                                               | `kubernetes/metallb/components/manual/deployment-manager.yaml:36`                           | digest-only  |
 | `quay.io/okd/scos-release`                                              | `okd/okd-configuration/overlays/okd/cluster-version.yaml:13`                                | digest-only  |
 | `quay.io/openshift-logging/passthrough-gateway`                         | `kubernetes/loki-operator/base/subscription.yaml:30`                                        | floating tag |
 | `quay.io/openshiftanalytics/agentic-skills`                             | `okd/openshift-lightspeed/base/alerts-adapter-config.yaml:22`                               | floating tag |
@@ -346,14 +345,14 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/base/sbom/sbom-task.yaml:36`                                                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/tasks/k8s-deploy/0.3.0/k8s-deploy.yaml:53`                                          | floating tag |
 | `registry.arthurvardevanyan.com/homelab/udi`                            | `.devfile.yaml:14`                                                                          | floating tag |
-| `registry.redhat.io/openshift-pipelines/pipelines-console-plugin-rhel9` | `kubernetes/tekton/overlays/operator/operator.yaml:1032`                                    | digest-only  |
-| `registry.redhat.io/openshift-serverless-1/kn-client-kn-rhel9`          | `kubernetes/tekton/overlays/operator/operator.yaml:1020`                                    | digest-only  |
-| `registry.redhat.io/rhel9/buildah`                                      | `kubernetes/tekton/overlays/operator/operator.yaml:1018`                                    | digest-only  |
-| `registry.redhat.io/rhel9/skopeo`                                       | `kubernetes/tekton/overlays/operator/operator.yaml:1024`                                    | digest-only  |
-| `registry.redhat.io/source-to-image/source-to-image-rhel9`              | `kubernetes/tekton/overlays/operator/operator.yaml:1026`                                    | digest-only  |
-| `registry.redhat.io/source-to-image/source-to-image-rhel9`              | `kubernetes/tekton/overlays/operator/operator.yaml:1028`                                    | digest-only  |
-| `registry.redhat.io/ubi9/openjdk-17`                                    | `kubernetes/tekton/overlays/operator/operator.yaml:1030`                                    | digest-only  |
-| `registry.redhat.io/ubi9/ubi-minimal`                                   | `kubernetes/tekton/overlays/operator/operator.yaml:1022`                                    | digest-only  |
+| `registry.redhat.io/openshift-pipelines/pipelines-console-plugin-rhel9` | `kubernetes/tekton/overlays/operator/operator.yaml:1068`                                    | digest-only  |
+| `registry.redhat.io/openshift-serverless-1/kn-client-kn-rhel9`          | `kubernetes/tekton/overlays/operator/operator.yaml:1056`                                    | digest-only  |
+| `registry.redhat.io/rhel9/buildah`                                      | `kubernetes/tekton/overlays/operator/operator.yaml:1054`                                    | digest-only  |
+| `registry.redhat.io/rhel9/skopeo`                                       | `kubernetes/tekton/overlays/operator/operator.yaml:1060`                                    | digest-only  |
+| `registry.redhat.io/source-to-image/source-to-image-rhel9`              | `kubernetes/tekton/overlays/operator/operator.yaml:1062`                                    | digest-only  |
+| `registry.redhat.io/source-to-image/source-to-image-rhel9`              | `kubernetes/tekton/overlays/operator/operator.yaml:1064`                                    | digest-only  |
+| `registry.redhat.io/ubi9/openjdk-17`                                    | `kubernetes/tekton/overlays/operator/operator.yaml:1066`                                    | digest-only  |
+| `registry.redhat.io/ubi9/ubi-minimal`                                   | `kubernetes/tekton/overlays/operator/operator.yaml:1058`                                    | digest-only  |
 
 ### Unmanaged (candidates)
 
@@ -363,27 +362,20 @@ No `# renovate:` comment; adding one (with a resolvable depName) makes the pin r
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------ |
 | `containerfile ENV pin`                                                    | `containers/gpu-toolbox/containerfile:13`                                  | auto-safe    |
 | `docker.dragonflydb.io/dragonflydb/operator`                               | `kubernetes/dragonfly-operator/base/deployment.yaml:53`                    | review       |
-| `docker.io/gitea/gitea`                                                    | `kubernetes/gitea/base/deployment.yaml:46`                                 | review       |
 | `docker.io/rook/ceph`                                                      | `kubernetes/ceph/base/deployment.yaml:46`                                  | auto-safe    |
 | `ghcr.io/external-secrets/external-secrets`                                | `kubernetes/external-secrets-operator/components/helm/deployment.yaml:55`  | review       |
 | `ghcr.io/external-secrets/external-secrets`                                | `kubernetes/external-secrets-operator/components/helm/deployment.yaml:148` | review       |
 | `ghcr.io/external-secrets/external-secrets`                                | `kubernetes/external-secrets-operator/components/helm/deployment.yaml:240` | review       |
-| `ghcr.io/music-assistant/server`                                           | `kubernetes/homeassistant/components/music/statefulset.yaml:55`            | auto-safe    |
 | `ghcr.io/networking-incubator/coraza-kubernetes-operator`                  | `kubernetes/coraza/base/deployment.yaml:44`                                | review       |
-| `ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1`      | `kubernetes/tekton/overlays/operator/operator.yaml:1036`                   | review       |
-| `ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1`      | `kubernetes/tekton/overlays/operator/operator.yaml:1090`                   | review       |
-| `ghcr.io/tektoncd/operator/proxy-webhook-f8f95c9cea9508fe8915ae3d012d15fb` | `kubernetes/tekton/overlays/operator/operator.yaml:996`                    | review       |
-| `ghcr.io/tektoncd/operator/webhook-340ad78e88ca5477447aa144fedfe1a1`       | `kubernetes/tekton/overlays/operator/operator.yaml:1177`                   | review       |
-| `quay.io/brancz/kube-rbac-proxy`                                           | `kubernetes/metallb/components/manual/deployment-manager.yaml:42`          | auto-safe    |
-| `quay.io/brancz/kube-rbac-proxy`                                           | `kubernetes/nmstate/components/upstream/operator.yaml:129`                 | auto-safe    |
-| `quay.io/ceph/ceph`                                                        | `kubernetes/ceph/base/ceph-cluster.yaml:27`                                | review       |
-| `quay.io/ceph/ceph`                                                        | `kubernetes/ceph/base/toolbox.yaml:30`                                     | review       |
+| `ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1`      | `kubernetes/tekton/overlays/operator/operator.yaml:1071`                   | review       |
+| `ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1`      | `kubernetes/tekton/overlays/operator/operator.yaml:1125`                   | review       |
+| `ghcr.io/tektoncd/operator/proxy-webhook-f8f95c9cea9508fe8915ae3d012d15fb` | `kubernetes/tekton/overlays/operator/operator.yaml:1030`                   | review       |
+| `ghcr.io/tektoncd/operator/webhook-340ad78e88ca5477447aa144fedfe1a1`       | `kubernetes/tekton/overlays/operator/operator.yaml:1212`                   | review       |
+| `ghcr.io/tektoncd/plumbing/tkn`                                            | `kubernetes/tekton/overlays/operator/operator.yaml:1032`                   | review       |
 | `quay.io/cephcsi/ceph-csi-operator`                                        | `kubernetes/ceph/base/csi/deployment.yaml:44`                              | review       |
-| `quay.io/metallb/controller`                                               | `kubernetes/metallb/components/manual/deployment-webhook.yaml:38`          | auto-safe    |
-| `quay.io/metallb/metallb-operator`                                         | `kubernetes/metallb/components/manual/deployment-manager.yaml:53`          | review       |
-| `quay.io/nmstate/kubernetes-nmstate-handler`                               | `kubernetes/nmstate/components/upstream/operator.yaml:119`                 | auto-safe    |
-| `quay.io/nmstate/kubernetes-nmstate-operator`                              | `kubernetes/nmstate/components/upstream/operator.yaml:60`                  | review       |
-| `quay.io/operator-framework/olm`                                           | `kubernetes/olm/base/csv.yaml:109`                                         | review       |
+| `quay.io/nmstate/kubernetes-nmstate-handler`                               | `kubernetes/nmstate/components/upstream/operator.yaml:115`                 | auto-safe    |
+| `quay.io/nmstate/kubernetes-nmstate-operator`                              | `kubernetes/nmstate/components/upstream/operator.yaml:55`                  | review       |
+| `quay.io/operator-framework/olm`                                           | `kubernetes/olm/base/csv.yaml:117`                                         | review       |
 | `quay.io/operator-framework/olm`                                           | `kubernetes/olm/base/deployment.yaml:57`                                   | review       |
 | `quay.io/operator-framework/olm`                                           | `kubernetes/olm/base/deployment.yaml:154`                                  | review       |
 | `registry.developers.crunchydata.com/crunchydata/crunchy-pgadmin4`         | `kubernetes/postgres/components/pg_admin/pg_admin.yaml:24`                 | auto-safe    |
