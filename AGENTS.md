@@ -134,9 +134,9 @@ load the `openshift-patterns` CRR reference when touching them.
 ### CI Validation (k8s-gitops-ci)
 
 - Real CI runs via `.tekton/gitops-ci.yaml`'s `gitops-ci` Task, invoking
-  `k8s-gitops-ci pipeline --dirs "kubernetes/,tekton/,.tekton/,okd/"
---assume-openshift` from the sibling `../k8s-gitops-ci` repo (see
-  `tekton/base/gitops-ci.yaml`).
+  `k8s-gitops-ci pipeline --url <repo> --pr <n> --revision <sha> --target-branch <branch>
+--assume-openshift --comment` from the sibling `../k8s-gitops-ci` repo (see
+  `tekton/base/gitops-ci.yaml`). CI validates only the PR's changed files.
 - **Local iteration** defaults to the working-tree git diff — only changed
   files are validated. Use `--all` for a full repo scan, or `--dirs` to
   scope to specific paths:
@@ -156,8 +156,8 @@ load the `openshift-patterns` CRR reference when touching them.
   `k8s-gitops-ci test --app kubernetes/<app> --cluster <cluster> --assume-openshift --disable-checks avp`
   (repeatable flags; `--app` alone validates every overlay of that app,
   `--cluster` alone validates every app targeting that cluster).
-- Before pushing, confirm the full CI scope still passes (mirrors real CI;
-  defaults to reading local `test.sh` automatically — no PR needed).
+- Before pushing, run `k8s-gitops-ci test` to validate your working-tree changes.
+  This matches what CI checks (changed files only, no full repo scan needed).
 - Avoid `test --all` for full-repo scans that include ansible/,
   machineConfigs/, notes/, sandbox/ — these are outside CI's actual
   `--dirs` scope and produce irrelevant noise.
