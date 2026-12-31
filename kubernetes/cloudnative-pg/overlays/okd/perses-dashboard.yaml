@@ -1,0 +1,409 @@
+---
+# Net-new Perses dashboard for CloudNativePG. CloudNativePG previously had no
+# dashboard; this covers the cnpg_* series exposed by the operator (which
+# scrapes every managed PostgreSQL cluster) and served by the thanos-querier
+# datasource of the cnpg-system Perses project (overlays/okd/perses-datasource.
+# yaml, the project default — queries omit the datasource ref).
+#
+# Notes:
+# - The series' namespace label is the namespace of the PostgreSQL cluster
+#   (e.g. quay, grafana, homeassistant), not cnpg-system. The $namespace
+#   variable filters on it (multi-select).
+# - cnpg_pg_replication_lag is shown as a raw number (decimal): every replica
+#   currently reports 0, so the unit could not be confirmed against live data.
+# - cnpg_pg_database_xid_age watches transaction-ID wraparound risk (values
+#   climb toward 2^31 before autovacuum freezes them).
+# - Units: sizes in decbytes, LSN diffs in decbytes, rates in ops/sec, counts
+#   and ratios in decimal / percent-decimal.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: cloudnative-pg
+  namespace: cnpg-system
+  annotations:
+    perses.dev/tags: "homelab,database,postgresql"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: cloudnative-pg
+      description: CloudNativePG telemetry — cluster up status, cache hit ratio, replication lag and streaming replicas, backend activity, per-database size and XID age, WAL archiving and last-error state.
+    duration: 1h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: namespace
+          display:
+            name: Namespace
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: true
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: namespace
+              matchers:
+                - cnpg_collector_up
+    panels:
+      clustersUp:
+        kind: Panel
+        spec:
+          display:
+            name: Clusters Up
+            description: Up status per CloudNativePG cluster (1 = up).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Cluster
+                  name: cluster
+                - enableSorting: true
+                  header: Namespace
+                  name: namespace
+                - header: Up
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max by (cluster, namespace) (cnpg_collector_up{namespace=~"$namespace"})
+      cacheHitRatio:
+        kind: Panel
+        spec:
+          display:
+            name: Cache Hit Ratio
+            description: Shared-block cache hit ratio — hits / (hits + misses) (0-1).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent-decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(cnpg_cache_hits{namespace=~"$namespace"}) / (sum(cnpg_cache_hits{namespace=~"$namespace"}) + sum(cnpg_cache_miss{namespace=~"$namespace"}))
+                    seriesNameFormat: Cache Hit Ratio
+      streamingReplicas:
+        kind: Panel
+        spec:
+          display:
+            name: Streaming Replicas
+            description: Number of streaming replicas per namespace.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: cnpg_pg_replication_streaming_replicas{namespace=~"$namespace"}
+                    seriesNameFormat: "{{namespace}}"
+      replicationLag:
+        kind: Panel
+        spec:
+          display:
+            name: Replication Lag
+            description: Replication lag per namespace (raw value; 0 = no lag).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: cnpg_pg_replication_lag{namespace=~"$namespace"}
+                    seriesNameFormat: "{{namespace}}"
+      backendsByState:
+        kind: Panel
+        spec:
+          display:
+            name: Backends by State
+            description: PostgreSQL backends by state (active, idle, idle in transaction).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (state) (cnpg_backends_total{namespace=~"$namespace"})
+                    seriesNameFormat: "{{state}}"
+      backendsWaiting:
+        kind: Panel
+        spec:
+          display:
+            name: Backends Waiting
+            description: Backends waiting on a lock.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(cnpg_backends_waiting_total{namespace=~"$namespace"})
+                    seriesNameFormat: Waiting
+      databaseSize:
+        kind: Panel
+        spec:
+          display:
+            name: Database Size
+            description: Size of each PostgreSQL database.
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Database
+                  name: datname
+                - enableSorting: true
+                  header: Namespace
+                  name: namespace
+                - header: Size
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: cnpg_pg_database_size_bytes{namespace=~"$namespace"}
+      xidAge:
+        kind: Panel
+        spec:
+          display:
+            name: Transaction ID Age
+            description: Oldest transaction ID age per database — wraparound risk grows toward 2^31.
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Database
+                  name: datname
+                - enableSorting: true
+                  header: Namespace
+                  name: namespace
+                - header: XID Age
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: cnpg_pg_database_xid_age{namespace=~"$namespace"}
+      walArchived:
+        kind: Panel
+        spec:
+          display:
+            name: WAL Archiving
+            description: WAL segments archived and archive failures per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(cnpg_pg_stat_archiver_archived_count{namespace=~"$namespace"}[1h]))
+                    seriesNameFormat: Archived
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(cnpg_pg_stat_archiver_failed_count{namespace=~"$namespace"}[1h]))
+                    seriesNameFormat: Failed
+      lastError:
+        kind: Panel
+        spec:
+          display:
+            name: Last Error
+            description: Last collection error state (0 = no error).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#299c46"
+                    value: 0
+                  - color: "#d44a3a"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(cnpg_last_error{namespace=~"$namespace"})
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/clustersUp"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/cacheHitRatio"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/streamingReplicas"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Replication and Backends
+          items:
+            - content:
+                $ref: "#/spec/panels/replicationLag"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/backendsByState"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/backendsWaiting"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Databases
+          items:
+            - content:
+                $ref: "#/spec/panels/databaseSize"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/xidAge"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: WAL and Errors
+          items:
+            - content:
+                $ref: "#/spec/panels/walArchived"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/lastError"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
