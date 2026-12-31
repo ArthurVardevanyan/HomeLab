@@ -1,0 +1,245 @@
+---
+# Net-new Perses dashboard for cert-manager. cert-manager previously had no
+# dashboard; this covers the certmanager_* series scraped from the cert-manager
+# namespace and served by the thanos-querier datasource of the cert-manager
+# Perses project (overlays/okd/perses-datasource.yaml, the project default —
+# queries omit the datasource ref).
+#
+# Notes:
+# - certmanager_certificate_ready_status carries a condition label
+#   (True/False/Unknown); certificatesByReadyStatus counts certificates per
+#   condition. The Certificates table lists each certificate's remaining
+#   validity (expiration timestamp minus now, in seconds; negative = expired).
+# - secondsToNearestExpiry is the smallest remaining-validity across all
+#   certificates — the earliest-approaching expiry.
+# - Units: validity in seconds, conditions/counts in decimal. Perses has no
+#   certificate-specific unit.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: cert-manager
+  namespace: cert-manager
+  annotations:
+    perses.dev/tags: "homelab,security,certificates"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: cert-manager
+      description: cert-manager telemetry — certificate and ClusterIssuer readiness, certificate expiry timeline, and controller sync activity.
+    duration: 24h
+    refreshInterval: 60s
+    panels:
+      certificatesByReadyStatus:
+        kind: Panel
+        spec:
+          display:
+            name: Certificates by Ready Status
+            description: Number of certificates per readiness condition (True, False, Unknown).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (condition) (certmanager_certificate_ready_status)
+                    seriesNameFormat: "{{condition}}"
+      clusterIssuerReady:
+        kind: Panel
+        spec:
+          display:
+            name: ClusterIssuer Ready Status
+            description: Number of ClusterIssuers per readiness condition.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (condition) (certmanager_clusterissuer_ready_status)
+                    seriesNameFormat: "{{condition}}"
+      secondsToNearestExpiry:
+        kind: Panel
+        spec:
+          display:
+            name: Seconds to Nearest Expiry
+            description: Remaining validity (seconds) of the certificate that expires soonest. Negative means already expired.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: seconds
+              thresholds:
+                steps:
+                  - color: "#d44a3a"
+                    value: 0
+                  - color: "#299c46"
+                    value: 604800
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: min(certmanager_certificate_expiration_timestamp_seconds) - time()
+      certificateExpiry:
+        kind: Panel
+        spec:
+          display:
+            name: Certificate Expiry
+            description: Remaining validity per certificate (seconds until expiration; negative = expired).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Certificate
+                  name: name
+                - enableSorting: true
+                  header: Namespace
+                  name: exported_namespace
+                - header: Seconds Until Expiry
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: certmanager_certificate_expiration_timestamp_seconds - time()
+      controllerSyncCalls:
+        kind: Panel
+        spec:
+          display:
+            name: Controller Sync Calls
+            description: Controller sync calls per second by controller.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (controller) (rate(certmanager_controller_sync_call_count[1h]))
+                    seriesNameFormat: "{{controller}}"
+      controllerSyncErrors:
+        kind: Panel
+        spec:
+          display:
+            name: Controller Sync Errors
+            description: Controller sync errors per second by controller.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (controller) (rate(certmanager_controller_sync_error_count[1h]))
+                    seriesNameFormat: "{{controller}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/certificatesByReadyStatus"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/clusterIssuerReady"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/secondsToNearestExpiry"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Certificates
+          items:
+            - content:
+                $ref: "#/spec/panels/certificateExpiry"
+              height: 8
+              width: 24
+              x: 0
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Controllers
+          items:
+            - content:
+                $ref: "#/spec/panels/controllerSyncCalls"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/controllerSyncErrors"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
