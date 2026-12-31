@@ -71,7 +71,6 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | `docker.io/grafana/grafana`                                                 | `kubernetes/grafana/base/deployment.yaml:63`                                            | auto-safe    |
 | `docker.io/grafana/loki`                                                    | `kubernetes/loki-operator/base/subscription.yaml:22`                                    | auto-safe    |
 | `docker.io/hashicorp/vault`                                                 | `kubernetes/vault/components/ha/statefulset.yaml:84`                                    | auto-safe    |
-| `docker.io/hashicorp/vault`                                                 | `kubernetes/vault/components/singleton/statefulset.yaml:33`                             | auto-safe    |
 | `docker.io/homeassistant/home-assistant`                                    | `kubernetes/homeassistant/base/statefulset.yaml:69`                                     | auto-safe    |
 | `docker.io/library/busybox`                                                 | `kubernetes/sable-dns/components/sable-dns/statefulset.yaml:48`                         | auto-safe    |
 | `docker.io/library/registry`                                                | `kubernetes/registry/base/deployment.yaml:38`                                           | auto-safe    |
