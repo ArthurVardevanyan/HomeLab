@@ -41,7 +41,7 @@ spec:
         spec:
           display:
             name: Models
-            description: Number of litellm deployments reporting state.
+            description: Number of distinct LiteLLM deployments reporting state.
           plugin:
             kind: StatChart
             spec:
@@ -55,7 +55,7 @@ spec:
                 plugin:
                   kind: PrometheusTimeSeriesQuery
                   spec:
-                    query: count(litellm_deployment_state)
+                    query: count(max by (litellm_model_name, model_id, api_base) (litellm_deployment_state))
       totalApiCalls:
         kind: Panel
         spec:
@@ -279,7 +279,7 @@ spec:
         spec:
           display:
             name: Model Availability
-            description: litellm deployment state per model.
+            description: LiteLLM deployment state per model endpoint. 0 is healthy, 1 is a partial outage, and 2 is a complete outage.
           plugin:
             kind: TimeSeriesChart
             spec:
@@ -299,8 +299,8 @@ spec:
                 plugin:
                   kind: PrometheusTimeSeriesQuery
                   spec:
-                    query: litellm_deployment_state
-                    seriesNameFormat: "{{litellm_model_name}}"
+                    query: max by (litellm_model_name, model_id, api_base) (litellm_deployment_state)
+                    seriesNameFormat: "{{litellm_model_name}} - {{api_base}}"
       callsPerModel:
         kind: Panel
         spec:
@@ -465,7 +465,7 @@ spec:
         spec:
           display:
             name: Unhealthy Deployments
-            description: litellm deployments reporting unhealthy state right now.
+            description: Distinct LiteLLM deployments reporting a partial or complete outage right now.
           plugin:
             kind: StatChart
             spec:
@@ -487,7 +487,7 @@ spec:
                 plugin:
                   kind: PrometheusTimeSeriesQuery
                   spec:
-                    query: count(litellm_deployment_state==0)
+                    query: count(max by (litellm_model_name, model_id, api_base) (litellm_deployment_state) > 0)
       failedFallbacks:
         kind: Panel
         spec:

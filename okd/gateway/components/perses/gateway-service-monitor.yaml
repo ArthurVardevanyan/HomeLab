@@ -1,0 +1,76 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: https-gateway-openshift-default-metrics
+  namespace: openshift-ingress
+  labels:
+    app.kubernetes.io/name: https-gateway
+    app.kubernetes.io/instance: openshift-default
+    app.kubernetes.io/component: metrics
+spec:
+  type: ClusterIP
+  selector:
+    gateway.networking.k8s.io/gateway-name: https-gateway
+  ports:
+    - name: metrics
+      port: 15090
+      protocol: TCP
+      targetPort: http-envoy-prom
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: https-gateway-external-openshift-default-metrics
+  namespace: openshift-ingress
+  labels:
+    app.kubernetes.io/name: https-gateway
+    app.kubernetes.io/instance: openshift-default-external
+    app.kubernetes.io/component: metrics
+spec:
+  type: ClusterIP
+  selector:
+    gateway.networking.k8s.io/gateway-name: https-gateway-external
+  ports:
+    - name: metrics
+      port: 15090
+      protocol: TCP
+      targetPort: http-envoy-prom
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: https-gateway
+  namespace: openshift-ingress
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: https-gateway
+      app.kubernetes.io/component: metrics
+  namespaceSelector:
+    matchNames:
+      - openshift-ingress
+  endpoints:
+    - port: metrics
+      path: /stats/prometheus
+      scheme: http
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: istiod-openshift-gateway
+  namespace: openshift-ingress
+spec:
+  selector:
+    matchLabels:
+      app: istiod
+      istio.io/rev: openshift-gateway
+  namespaceSelector:
+    matchNames:
+      - openshift-ingress
+  endpoints:
+    - port: http-monitoring
+      path: /metrics
+      scheme: http
+      interval: 30s
