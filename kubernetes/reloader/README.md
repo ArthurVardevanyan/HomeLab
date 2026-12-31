@@ -1,0 +1,203 @@
+# Reloader
+
+[Reloader](https://github.com/stakater/Reloader) watches Secrets and ConfigMaps
+and triggers rollouts of the workloads that reference them. This closes the gap
+where External Secrets Operator (ESO) updates a target Secret in place (fixed
+name, no content hash): pods consuming it via `secretKeyRef`/`envFrom` keep
+stale values until an unrelated restart. ConfigMap content produced by
+`configMapGenerator` is not a gap (content-hashed names, so ArgoCD sync rolls
+out on change).
+
+Implements the installation part of
+[HomeLab issue #1130](https://github.com/ArthurVardevanyan/HomeLab/issues/1130).
+Nothing is opted in yet — workloads are annotated in a follow-up "usage" phase
+(pilot: the `llm` namespace).
+
+## Table of Contents
+
+- [Reloader](#reloader)
+  - [Table of Contents](#table-of-contents)
+  - [Version decision: v1 over v2](#version-decision-v1-over-v2)
+  - [Layout](#layout)
+  - [Rendering the Helm chart](#rendering-the-helm-chart)
+  - [Label hygiene](#label-hygiene)
+  - [OpenShift / restricted-v2 notes](#openshift--restricted-v2-notes)
+  - [RBAC scope](#rbac-scope)
+  - [GitOps drift](#gitops-drift)
+  - [Follow-up: usage phase](#follow-up-usage-phase)
+  - [References](#references)
+
+## Version decision: v1 over v2
+
+**Decision: install Reloader v1 (chart `stakater/reloader` 2.2.21, app
+`v1.4.25`).**
+
+|             | v1 (`master`)                                                                                            | v2 (`v2` branch)                                                                                                                                                         |
+| ----------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Status      | Stable, still released (v1.4.25, Nov 2026)                                                               | Pre-release only (v2.0.0-beta.3, Nov 2026)                                                                                                                               |
+| Maintenance | Feature-frozen, but security/critical fixes continue (e.g. v1.4.24 fixed CVE-2026-78661/97045)           | All new development happens here                                                                                                                                         |
+| Shape       | Single Deployment + RBAC                                                                                 | Operator SDK operator + CRDs + `Reloader` instance CR                                                                                                                    |
+| Packaging   | Helm chart renders plain manifests — vendors cleanly as kustomize manifests like other apps in this repo | More moving parts (operator deployment, CRDs, CR); image pipeline still in flux (moved out of `stakater/hardened-images` in Dec 2026, GHCR rebuild path not settled yet) |
+| Risk        | Low; API surface is stable for the lifetime of v1                                                        | Beta; chart 3.0.0-beta.x requires `--devel`; migration from v1 will need a chart major bump and values review                                                            |
+
+Rationale:
+
+- v2 is still beta. Running a beta operator (with CRDs and an operator
+  Deployment) for a niche "restart pods on Secret change" need is more surface
+  than this repo wants right now.
+- v1 is feature-frozen but actively security-patched and its release cadence is
+  steady (~2 weeks), so the CVE-fix path that matters for a Secret-watching
+  controller remains covered.
+- v1's Deployment+RBAC shape matches this repo's vendored-manifest conventions
+  (see [external-secrets-operator](../external-secrets-operator/)).
+- Re-evaluate when v2 leaves beta (`v2.0.0` stable): the migration path is a
+  separate issue.
+
+## Layout
+
+```text
+kubernetes/reloader/
+├── base/                    # Namespace (restricted PSA) + LimitRange
+├── components/
+│   ├── helm/                # Vendored `helm template` output (Deployment, RBAC)
+│   └── openshift/           # NetworkPolicy (deny-all + explicit allows)
+├── overlays/okd/            # The only target cluster for now
+├── values.yaml              # Inputs used to render the Helm chart
+└── README.md
+```
+
+Registered in
+[kubernetes/argocd/components/applications/okd/reloader.yaml](../argocd/components/applications/okd/reloader.yaml).
+
+## Rendering the Helm chart
+
+`components/helm/` is vendored output of the upstream chart — do not hand-edit
+except for the OpenShift/SCC adjustments noted below (image digest + renovate
+comment). To re-render after a version bump:
+
+```bash
+helm repo add stakater https://stakater.github.io/stakater-charts
+helm repo update stakater
+helm pull stakater/reloader --version <chart-version> --untar --untar-dir /tmp/reloader-chart
+helm template reloader /tmp/reloader-chart/reloader -n reloader \
+  -f kubernetes/reloader/values.yaml > /tmp/reloader-rendered.yaml
+```
+
+Then split the output back into `components/helm/deployment.yaml` and
+`components/helm/rbac.yaml`, and re-apply:
+
+- the `# renovate:` comment + `@sha256:` digest on the image line (Renovate
+  bumps the chart values too; keep `values.yaml`'s `image.tag` in sync),
+- removal of `runAsUser: 65534` from the pod `securityContext` (nulled in
+  `values.yaml`; see below),
+- explicit PodSpec defaults that the chart does not expose (`dnsPolicy`,
+  `enableServiceLinks`, `restartPolicy`, `schedulerName`) — repo
+  PodSpec-defaults compliance baseline. Everything else the compliance check
+  wants (`automountServiceAccountToken`, container `privileged`/`runAsNonRoot`/
+  `seccompProfile`) is set through `values.yaml`,
+- removal of the `meta.helm.sh/release-*` annotations (helm release metadata,
+  meaningless for kustomize-managed resources; same as the ESO vendoring),
+- removal of the version-pinned labels the chart's label helper always renders
+  (`helm.sh/chart`, `chart`, `app.kubernetes.io/version`, `heritage`,
+  `app.kubernetes.io/managed-by`) — not values-configurable, must be stripped
+  post-render (see [Label hygiene](#label-hygiene)).
+
+## Label hygiene
+
+Labels are kept simple and stable so they do not churn on every Reloader
+upgrade. Only these are kept:
+
+- `app: reloader` and `release: reloader` — the Deployment selector labels
+  Reloader actually needs (selector `matchLabels` + pod template),
+- `app.kubernetes.io/name: reloader` and `app.kubernetes.io/instance: reloader`.
+
+Stripped from the vendored manifests:
+
+- `app.kubernetes.io/version`, `helm.sh/chart`, `chart`, and the upstream
+  `version`/`provider`/`group` deployment labels (version-pinned — churn on
+  every upgrade). The `version`/`provider`/`group` labels are nulled via
+  `values.yaml` (`reloader.deployment.labels`); the rest are not
+  values-configurable and are removed post-render (see
+  [Rendering the Helm chart](#rendering-the-helm-chart)).
+- `heritage: Helm` and `app.kubernetes.io/managed-by: Helm` — misleading here:
+  the resources are kustomize/ArgoCD-managed, not helm-managed.
+- `meta.helm.sh/release-*` annotations — helm release metadata.
+
+## OpenShift / restricted-v2 notes
+
+The upstream chart defaults are not restricted-v2 compliant; `values.yaml`
+patches them:
+
+- `reloader.deployment.securityContext.runAsUser: null` removes the chart's
+  `runAsUser: 65534`. OpenShift's restricted-v2 SCC rejects fixed UIDs outside
+  the namespace's allocated range and assigns an arbitrary UID instead. The
+  image is `distroless/static:nonroot` (static Go binary, `USER 65532`, no
+  startup filesystem writes), so it runs fine with an arbitrary UID.
+- `runAsNonRoot: true`, `seccompProfile: RuntimeDefault` (pod level),
+  `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]` (container
+  level) are set explicitly.
+- `reloader.readOnlyRootFileSystem: true` sets
+  `readOnlyRootFilesystem: true` and mounts an `emptyDir` at `/tmp`.
+- No `privileged`, `hostNetwork`, `hostPID`, `hostIPC`, `hostPath`, host ports,
+  or added capabilities.
+
+NetworkPolicy: `deny-all` plus explicit allows for kubelet probes (port 9090,
+from the host-network policy group), egress to the kube-apiserver (6443) and
+DNS (5353, per repo convention). No EgressFirewall: Reloader needs no internet
+egress, and OVNKubernetes leaves egress unrestricted when a namespace defines
+no EgressFirewall object.
+
+## RBAC scope
+
+`watchGlobally: true` (upstream default) means the ClusterRole grants, in all
+namespaces: `get/list/watch` on Secrets and ConfigMaps (the watch that is the
+whole point), `get/list/update/patch` on Deployments/DaemonSets/StatefulSets
+(the rollout trigger), `get/list` on CronJobs and `create/delete/list/get` on
+Jobs (Reloader recreates Jobs to restart them), and `create/patch` on Events.
+Plus namespace-local Roles for the release namespace (metadata Role for
+leader-election ConfigMaps). This is the minimum Reloader can function with —
+there is no namespace-scoped mode that still covers the `llm` pilot plus
+future opt-ins without listing namespaces explicitly (`reloader.namespaces`).
+
+## GitOps drift
+
+`reloader.reloadStrategy: annotations` is set (upstream recommendation for
+GitOps): instead of injecting a dummy `STAKATER_*` env var into containers
+(default strategy), Reloader adds a `reloader.stakater.com/last-reloaded-from`
+annotation to the target workload's **pod template metadata**. The pod template
+diff still triggers a rolling update, but the container spec stays untouched.
+
+ArgoCD will still flag that annotation as drift on the Application that owns
+each opted-in workload. When annotating workloads in the usage phase, add this
+to each affected Application:
+
+```yaml
+spec:
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/template/metadata/annotations/reloader.stakater\.com~1last-reloaded-from
+```
+
+(Repeat for `StatefulSet`/`DaemonSet`/`CronJob` kinds as opted in.) This is
+intentionally NOT pre-configured on the reloader Application itself — Reloader's
+own manifests never carry the annotation; the ignoreDifferences belongs to the
+apps being reloaded, and no app is opted in yet.
+
+## Follow-up: usage phase
+
+- Annotate pilot workloads (llm namespace) with
+  `reloader.stakater.com/auto: "true"` and add the ignoreDifferences above to
+  their Applications.
+- Verify a real ESO Secret rotation triggers exactly one rollout.
+- Optionally expose metrics: enable the chart's `service` + `podMonitor` and
+  extend the NetworkPolicy for openshift-monitoring scraping (port 9090).
+- Re-evaluate v2 when it reaches stable.
+
+## References
+
+- <https://github.com/stakater/Reloader>
+- <https://docs.stakater.com/reloader/latest/>
+- <https://docs.stakater.com/reloader/latest/how-to-guides/use-reloader-with-argocd.html>
+- [HomeLab issue #1130](https://github.com/ArthurVardevanyan/HomeLab/issues/1130)

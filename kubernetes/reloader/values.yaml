@@ -1,0 +1,67 @@
+---
+# Inputs for rendering the upstream Reloader v1 Helm chart
+# (stakater/Reloader, chart stakater/reloader). The rendered output is
+# vendored under components/helm/ — see README.md for the re-render command.
+fullnameOverride: reloader
+
+image:
+  repository: ghcr.io/stakater/reloader
+  # renovate: datasource=docker depName=ghcr.io/stakater/reloader versioning=semver
+  tag: v1.4.25
+
+reloader:
+  # Watch Secrets/ConfigMaps in all namespaces (upstream default). Opt-in is
+  # still per-workload via reloader.stakater.com/auto annotations.
+  watchGlobally: true
+  # GitOps-friendly strategy (upstream recommendation when ArgoCD manages the
+  # workloads): Reloader annotates the target workload instead of restarting
+  # it directly. Requires ignoreDifferences/compare-options for
+  # reloader.stakater.com/last-reloaded-from on the Application that owns each
+  # opted-in workload (see README.md).
+  reloadStrategy: annotations
+  # readOnlyRootFilesystem: true plus an emptyDir /tmp mount, so the pod can
+  # run with an arbitrary UID under the restricted-v2 SCC.
+  readOnlyRootFileSystem: true
+  # Label hygiene: keep labels simple and stable. The chart's default
+  # deployment labels (version/provider/group) churn on every upgrade — drop
+  # them. The version-pinned labels the chart's label helper always renders
+  # (helm.sh/chart, chart, app.kubernetes.io/version, heritage,
+  # app.kubernetes.io/managed-by) are not values-configurable and are stripped
+  # post-render (see README.md).
+  deployment:
+    replicas: 1
+    labels:
+      # Null out the chart's default deployment labels — helm coalesce merges
+      # maps, so an empty map would not remove them.
+      provider: null
+      group: null
+      version: null
+    # Do NOT set runAsUser/runAsGroup/fsGroup: OpenShift's restricted-v2 SCC
+    # assigns an arbitrary UID from the namespace range. The image is
+    # distroless/static:nonroot (static Go binary, no filesystem writes), so
+    # it runs fine with an arbitrary UID. runAsUser must be nulled to remove
+    # the chart default (65534), which helm would otherwise deep-merge in.
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: null
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+      privileged: false
+      runAsNonRoot: true
+      seccompProfile:
+        type: RuntimeDefault
+    # Explicit (repo PodSpec-defaults compliance); Kubernetes would default
+    # this to true anyway.
+    automountServiceAccountToken: true
+    resources:
+      limits:
+        cpu: 150m
+        memory: 512Mi
+      requests:
+        cpu: 10m
+        memory: 128Mi

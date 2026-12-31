@@ -1,0 +1,111 @@
+---
+# Source: reloader/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: reloader
+    release: "reloader"
+    app.kubernetes.io/name: reloader
+    app.kubernetes.io/instance: "reloader"
+  name: reloader
+  namespace: reloader
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: reloader
+      release: "reloader"
+  template:
+    metadata:
+      labels:
+        app: reloader
+        release: "reloader"
+        app.kubernetes.io/name: reloader
+        app.kubernetes.io/instance: "reloader"
+    spec:
+      containers:
+        # renovate: datasource=docker depName=ghcr.io/stakater/reloader versioning=semver
+        - image: "ghcr.io/stakater/reloader:v1.4.25@sha256:790c567fb89e65022f26da2591497c6ead74ba439ec1022a1d64e3bba45bca55"
+          imagePullPolicy: IfNotPresent
+          name: reloader
+          env:
+            - name: GOMAXPROCS
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.cpu
+                  divisor: "1"
+            - name: GOMEMLIMIT
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.memory
+                  divisor: "1"
+
+            - name: RELOADER_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+
+            - name: RELOADER_DEPLOYMENT_NAME
+              value: reloader
+          ports:
+            - name: http
+              containerPort: 9090
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+            timeoutSeconds: 5
+            failureThreshold: 5
+            periodSeconds: 10
+            successThreshold: 1
+            initialDelaySeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: http
+            timeoutSeconds: 5
+            failureThreshold: 5
+            periodSeconds: 10
+            successThreshold: 1
+            initialDelaySeconds: 10
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - mountPath: /tmp/
+              name: tmp-volume
+          args:
+            - "--log-level=info"
+            - "--reload-strategy=annotations"
+          resources:
+            limits:
+              cpu: 150m
+              memory: 512Mi
+            requests:
+              cpu: 10m
+              memory: 128Mi
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: reloader
+      automountServiceAccountToken: true
+      volumes:
+        - emptyDir: {}
+          name: tmp-volume
+      # Explicit PodSpec defaults added post-render (not chart-configurable),
+      # matching the repo's PodSpec-defaults compliance baseline.
+      dnsPolicy: ClusterFirst
+      enableServiceLinks: false
+      restartPolicy: Always
+      schedulerName: default-scheduler
