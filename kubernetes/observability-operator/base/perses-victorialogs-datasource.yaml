@@ -1,0 +1,34 @@
+---
+# Perses datasource for the observability-operator project: the
+# ingress-traffic PersesDashboard queries it for OpenShift ingress request
+# logs stored in the VictoriaLogs cluster (openshift-ingress-logs namespace,
+# deployed by the gateway wiretap component — see
+# okd/gateway/components/wiretap/victoria-metrics). The Perses server queries
+# vlselect server-side via the HTTPProxy below (plain HTTP, no auth — the
+# same access Grafana's "OpenShift Ingress Logs" datasource uses); the
+# matching NetworkPolicy rules are perses-to-victorialogs (egress, this
+# namespace) and allow-vlselect-ingress (ingress, openshift-ingress-logs).
+#
+# Not default: keeps datasource selection explicit in this project, matching
+# the vmselect datasource beside it (the COO-owned
+# accelerators-thanos-querier-datasource is the project's only default).
+apiVersion: perses.dev/v1alpha2
+kind: PersesDatasource
+metadata:
+  name: victorialogs
+  namespace: observability-operator
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    default: false
+    display:
+      name: VictoriaLogs (Ingress Logs)
+    plugin:
+      kind: VictoriaLogsDatasource
+      spec:
+        proxy:
+          kind: HTTPProxy
+          spec:
+            url: http://vlselect-ingress-logs.openshift-ingress-logs.svc.cluster.local:9471
