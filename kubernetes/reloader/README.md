@@ -218,29 +218,36 @@ GitOps): instead of injecting a dummy `STAKATER_*` env var into containers
 annotation to the target workload's **pod template metadata**. The pod template
 diff still triggers a rolling update, but the container spec stays untouched.
 
-ArgoCD will still flag that annotation as drift on the Application that owns
-each opted-in workload. When annotating workloads in the usage phase, add this
-to each affected Application:
+ArgoCD would flag that annotation as drift on every Application owning an
+opted-in workload. This is handled **globally**, not per-Application: both
+ArgoCD CRs ([`../argocd/components/argocd/argocd.yaml`](../argocd/components/argocd/argocd.yaml)
+and [`../argocd/components/apps/argocd-apps.yaml`](../argocd/components/apps/argocd-apps.yaml))
+set `spec.resourceIgnoreDifferences`, which the operator maps into argocd-cm
+`resource.customizations.ignoreDifferences.*`:
 
 ```yaml
 spec:
-  ignoreDifferences:
-    - group: apps
-      kind: Deployment
-      jsonPointers:
-        - /spec/template/metadata/annotations/reloader.stakater\.com~1last-reloaded-from
+  resourceIgnoreDifferences:
+    resourceIdentifiers:
+      - group: apps
+        kind: Deployment
+        customization:
+          jsonPointers:
+            - /spec/template/metadata/annotations/reloader.stakater.com~1last-reloaded-from
 ```
 
-(Repeat for `StatefulSet`/`DaemonSet`/`CronJob` kinds as opted in.) This is
-intentionally NOT pre-configured on the reloader Application itself — Reloader's
-own manifests never carry the annotation; the ignoreDifferences belongs to the
-apps being reloaded, and no app is opted in yet.
+(Restate for `StatefulSet`/`DaemonSet` kinds as opted in. The JSON pointer
+escapes `/` as `~1` per RFC 6901; dots are literal and need no escaping —
+a backslash-escaped `reloader.stakater\.com~1...` variant does NOT match.)
+Per-Application `ignoreDifferences` entries are only needed for workloads owned
+by an ArgoCD instance outside this repo. Reloader's own manifests never carry
+the annotation, so the reloader Application itself needs no ignore.
 
 ## Follow-up: usage phase
 
-- Annotate pilot workloads (llm namespace) with
-  `reloader.stakater.com/auto: "true"` and add the ignoreDifferences above to
-  their Applications.
+- Opt-ins ship with the AVP→ESO migration (PR #1134): workloads that consume
+  ESO-managed Secrets at startup carry `reloader.stakater.com/auto: "true"` on
+  the workload's top-level `metadata.annotations`.
 - Verify a real ESO Secret rotation triggers exactly one rollout.
 - Optionally expose metrics: enable the chart's `service` + `podMonitor` and
   extend the NetworkPolicy for openshift-monitoring scraping (port 9090).
