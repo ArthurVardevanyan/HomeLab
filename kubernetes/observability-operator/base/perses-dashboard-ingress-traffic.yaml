@@ -1,0 +1,164 @@
+---
+# Perses port of kubernetes/grafana/base/dashboards/ingress-traffic.json (kept
+# in sync panel-for-panel). Queries target the victorialogs datasource defined
+# in the observability-operator Perses project
+# (perses-victorialogs-datasource.yaml), which serves the gateway wiretap
+# ingress logs. The datasource is not the project default, so queries
+# reference it explicitly.
+#
+# Adaptation vs. Grafana:
+# - The $service custom variable becomes a Perses StaticListVariable with the
+#   same two values (https-gateway, https-gateway-external).
+# - Grafana's $__interval has no Perses equivalent for VictoriaLogs (the
+#   plugin passes the query through unsubstituted, and vlselect rejects the
+#   literal $__interval). The Perses VictoriaLogs plugin computes a step from
+#   the time range and vlselect's stats_query_range buckets by that step
+#   regardless of the _time bucket in the query, so a literal 5m bucket is
+#   used; the effective resolution is chosen by the plugin.
+# - "Requests by Status Code" collapses Grafana's 16 per-status-code queries
+#   into one query grouping by status_code. Perses derives VictoriaLogs series
+#   names from result labels, so 16 separate queries would all be named
+#   identically ("__name__=requests") and be indistinguishable in the legend;
+#   grouping by status_code names each series ("..., status_code=200") and
+#   also surfaces status codes the Grafana original did not query.
+# - Grafana row panels map to one Perses Grid layout each; this dashboard has
+#   no rows, so a single Grid holds all panels.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: ingress-traffic
+  namespace: observability-operator
+  annotations:
+    perses.dev/tags: "homelab,ingress,traffic,victorialogs"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: ingress-traffic
+      description: Ingress gateway traffic from VictoriaLogs — request rate, status code distribution and response durations.
+    duration: 6h
+    variables:
+      - kind: ListVariable
+        spec:
+          name: service
+          display:
+            name: Service
+            hidden: false
+          defaultValue: https-gateway
+          allowMultiple: false
+          plugin:
+            kind: StaticListVariable
+            spec:
+              values:
+                - https-gateway
+                - https-gateway-external
+    panels:
+      totalRequests:
+        kind: Panel
+        spec:
+          display:
+            name: Total Requests Over Time
+            description: Request rate over time for the selected service.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: requests/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: VictoriaLogsTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: VictoriaLogsDatasource
+                      name: victorialogs
+                    query: service:$service | stats by (_time:5m) rate() as requests
+      requestsByStatusCode:
+        kind: Panel
+        spec:
+          display:
+            name: Requests by Status Code
+            description: Request counts per HTTP status code over time for the selected service.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: VictoriaLogsTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: VictoriaLogsDatasource
+                      name: victorialogs
+                    query: service:$service | stats by (_time:5m, status_code) count() as requests
+      avgResponseDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Average Response Duration
+            description: Average, max and median (p50) response duration in milliseconds over time for the selected service.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: milliseconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: VictoriaLogsTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: VictoriaLogsDatasource
+                      name: victorialogs
+                    query: service:$service | stats by (_time:5m) avg(duration_ms) as avg_duration, max(duration_ms) as max_duration, median(duration_ms) as p50_duration
+    layouts:
+      - kind: Grid
+        spec:
+          items:
+            - content:
+                $ref: "#/spec/panels/totalRequests"
+              height: 10
+              width: 24
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/requestsByStatusCode"
+              height: 10
+              width: 24
+              x: 0
+              y: 10
+            - content:
+                $ref: "#/spec/panels/avgResponseDuration"
+              height: 10
+              width: 24
+              x: 0
+              y: 20

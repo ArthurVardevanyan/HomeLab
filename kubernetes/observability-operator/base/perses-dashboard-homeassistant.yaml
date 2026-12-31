@@ -1,0 +1,418 @@
+---
+# Perses port of kubernetes/grafana/base/dashboards/homeassistant.json (kept in
+# sync panel-for-panel). Queries target the vmselect datasource (VictoriaMetrics
+# single-node in the homeassistant namespace) defined in the
+# observability-operator Perses project (perses-datasource.yaml), which is
+# where the home_assistant VM database lives. The datasource is not the
+# project default, so queries reference it explicitly.
+#
+# Adaptation vs. Grafana:
+# - The brace-syntax metric filters ({"°F_value", entity_id="..."}) are
+#   rewritten in standard PromQL form ({__name__="°F_value", ...}); both parse
+#   identically on vmselect.
+# - keep_last_value() is a VictoriaMetrics-only function; it is preserved
+#   because the backend is vmselect (the Grafana original used the same VM).
+# - Units watt and volt have no Perses equivalents (closed unit enum), so
+#   those panels use decimal formatting and state the unit in the description.
+#   The Grafana "Home Voltage" panel was tagged unit=watt and "Home Humidity"
+#   unit=fahrenheit; the port corrects both (volts and % respectively).
+# - Dead panels: as of this port, the thermostat entities (thermostat_temperature,
+#   thermostat_humidity, climate.thermostat_*) emit no series in the VM
+#   database, and the openweathermap_* entities carry no °F_value/%_value
+#   series either — the six temperature/humidity panels render empty, exactly
+#   as they do in Grafana today. They are kept for panel-for-panel parity;
+#   they will populate again if Home Assistant re-exposes those entities.
+# - Grafana row panels map to one Perses Grid layout each; this dashboard has
+#   no rows, so a single Grid holds all panels.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: homeassistant
+  namespace: observability-operator
+  annotations:
+    perses.dev/tags: "homelab,home-assistant,power,climate"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: homeassistant
+      description: Home Assistant telemetry from the home_assistant VictoriaMetrics database — power draw, temperature and humidity. Temperature/humidity panels are currently empty (the underlying HA entities no longer export those series).
+    duration: 24h
+    refreshInterval: 1m
+    panels:
+      homeNetworkPowerGauge:
+        kind: Panel
+        spec:
+          display:
+            name: Home Network Power Draw
+            description: Current power draw of the home network equipment, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="home_network_current_consumption"})
+      homeLabServersPowerGauge:
+        kind: Panel
+        spec:
+          display:
+            name: HomeLab Servers Power Draw
+            description: Current power draw of the HomeLab servers, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="power_monitor_current_consumption"})
+      homeTempStat:
+        kind: Panel
+        spec:
+          display:
+            name: Home Temp
+            description: Thermostat temperature in Fahrenheit. Currently empty — the thermostat entity no longer exports a °F_value series.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: fahrenheit
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="°F_value", entity_id="thermostat_temperature"})
+      outsideTempStat:
+        kind: Panel
+        spec:
+          display:
+            name: Outside Temp (Feels Like)
+            description: OpenWeatherMap feels-like temperature in Fahrenheit. Currently empty — the entity carries no °F_value series.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: fahrenheit
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="°F_value", entity_id="openweathermap_feels_like_temperature"})
+      serverPowerMonitor:
+        kind: Panel
+        spec:
+          display:
+            name: Server Power Monitor
+            description: Power draw over time for the servers and the home network, in watts.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="power_monitor_current_consumption"})
+                    seriesNameFormat: Servers
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="home_network_current_consumption"})
+                    seriesNameFormat: Home Network
+      homeTempTs:
+        kind: Panel
+        spec:
+          display:
+            name: Home Temp
+            description: Thermostat temperature and target temperatures in Fahrenheit. Currently empty — the thermostat entities no longer export series.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: fahrenheit
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="°F_value", entity_id="thermostat_temperature"})
+                    seriesNameFormat: Inside
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="climate.thermostat_target_temp_high"})
+                    seriesNameFormat: Target Temp High
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="climate.thermostat_target_temp_low"})
+                    seriesNameFormat: Target Temp Low
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="climate.thermostat_temperature"})
+                    seriesNameFormat: Target Temp
+      homeVoltage:
+        kind: Panel
+        spec:
+          display:
+            name: Home Voltage
+            description: Home mains voltage (max, avg, min) in volts.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: max(keep_last_value(V_value))
+                    seriesNameFormat: max
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: avg(keep_last_value(V_value))
+                    seriesNameFormat: avg
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: min(keep_last_value(V_value))
+                    seriesNameFormat: min
+      homeTempTs2:
+        kind: Panel
+        spec:
+          display:
+            name: Home Temp
+            description: Inside and outside temperature in Fahrenheit. Currently empty — neither entity exports a °F_value series.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: fahrenheit
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="°F_value", entity_id="thermostat_temperature"})
+                    seriesNameFormat: Inside
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="°F_value", entity_id="openweathermap_temperature"})
+                    seriesNameFormat: Outside
+      homeHumidity:
+        kind: Panel
+        spec:
+          display:
+            name: Home Humidity
+            description: Inside and outside relative humidity in percent. Currently empty — neither entity exports a %_value series.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="%_value", entity_id="thermostat_humidity"})
+                    seriesNameFormat: Inside
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value({__name__="%_value", entity_id="openweathermap_humidity"})
+                    seriesNameFormat: Outside
+    layouts:
+      - kind: Grid
+        spec:
+          items:
+            - content:
+                $ref: "#/spec/panels/homeNetworkPowerGauge"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/homeLabServersPowerGauge"
+              height: 8
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/homeTempStat"
+              height: 8
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/outsideTempStat"
+              height: 8
+              width: 6
+              x: 18
+              y: 0
+            - content:
+                $ref: "#/spec/panels/serverPowerMonitor"
+              height: 8
+              width: 12
+              x: 0
+              y: 8
+            - content:
+                $ref: "#/spec/panels/homeTempTs"
+              height: 8
+              width: 12
+              x: 12
+              y: 8
+            - content:
+                $ref: "#/spec/panels/homeVoltage"
+              height: 8
+              width: 12
+              x: 0
+              y: 16
+            - content:
+                $ref: "#/spec/panels/homeTempTs2"
+              height: 8
+              width: 12
+              x: 12
+              y: 16
+            - content:
+                $ref: "#/spec/panels/homeHumidity"
+              height: 8
+              width: 12
+              x: 12
+              y: 24
