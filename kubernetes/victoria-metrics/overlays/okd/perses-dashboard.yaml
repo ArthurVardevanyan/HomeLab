@@ -1,0 +1,381 @@
+---
+# Net-new Perses dashboard for the VictoriaMetrics / VictoriaLogs operator.
+# The operator previously had no dashboard; this covers the controller_runtime_*
+# and go_* series it exposes (job operator-metrics-service) and served by the
+# thanos-querier datasource of the victoria-metrics Perses project
+# (overlays/okd/perses-datasource.yaml, the project default — queries omit the
+# datasource ref).
+#
+# Notes:
+# - controller_runtime_* and go_* metrics are generic (every operator exposes
+#   them), so every query is scoped with job="operator-metrics-service" to
+#   isolate this operator's series.
+# - The operator manages the vm* / vl* custom resources (27 controllers); the
+#   reconcile rate is broken down by result (success, error, requeue,
+#   requeue_after).
+# - Units: durations in seconds, rates in ops/sec, memory in decbytes, counts
+#   in decimal.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: victoria-metrics
+  namespace: victoria-metrics
+  annotations:
+    perses.dev/tags: "homelab,operator,monitoring"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: victoria-metrics
+      description: VictoriaMetrics / VictoriaLogs operator telemetry — controller reconciliation rate, errors and duration, active workers, webhook activity and latency, and Go runtime health.
+    duration: 1h
+    refreshInterval: 30s
+    panels:
+      reconcileRate:
+        kind: Panel
+        spec:
+          display:
+            name: Reconciliation Rate
+            description: Reconciliations per second by result (success, error, requeue, requeue_after).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (result) (rate(controller_runtime_reconcile_total{job="operator-metrics-service"}[5m]))
+                    seriesNameFormat: "{{result}}"
+      reconcileDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Reconciliation Duration
+            description: Reconciliation duration percentiles (p50 / p95), in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.5, sum by (le) (rate(controller_runtime_reconcile_time_seconds_bucket{job="operator-metrics-service"}[5m])))
+                    seriesNameFormat: p50
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(controller_runtime_reconcile_time_seconds_bucket{job="operator-metrics-service"}[5m])))
+                    seriesNameFormat: p95
+      reconcileErrors:
+        kind: Panel
+        spec:
+          display:
+            name: Reconciliation Errors
+            description: Reconciliation errors, panics and timeouts per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(controller_runtime_reconcile_errors_total{job="operator-metrics-service"}[5m]))
+                    seriesNameFormat: Errors
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(controller_runtime_reconcile_panics_total{job="operator-metrics-service"}[5m]))
+                    seriesNameFormat: Panics
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(controller_runtime_reconcile_timeouts_total{job="operator-metrics-service"}[5m]))
+                    seriesNameFormat: Timeouts
+      activeWorkers:
+        kind: Panel
+        spec:
+          display:
+            name: Active Workers
+            description: Active reconciliation workers vs the configured maximum.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(controller_runtime_active_workers{job="operator-metrics-service"})
+                    seriesNameFormat: Active
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(controller_runtime_max_concurrent_reconciles{job="operator-metrics-service"})
+                    seriesNameFormat: Max
+      webhookRequests:
+        kind: Panel
+        spec:
+          display:
+            name: Webhook Requests
+            description: Admission webhook requests per second by response code.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (code) (rate(controller_runtime_webhook_requests_total{job="operator-metrics-service"}[5m]))
+                    seriesNameFormat: "{{code}}"
+      webhookLatency:
+        kind: Panel
+        spec:
+          display:
+            name: Webhook Latency
+            description: Admission webhook request duration p95, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(controller_runtime_webhook_latency_seconds_bucket{job="operator-metrics-service"}[5m])))
+                    seriesNameFormat: p95
+      webhookInFlight:
+        kind: Panel
+        spec:
+          display:
+            name: Webhook Requests In Flight
+            description: Admission webhook requests currently being processed.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(controller_runtime_webhook_requests_in_flight{job="operator-metrics-service"})
+                    seriesNameFormat: In Flight
+      goGoroutines:
+        kind: Panel
+        spec:
+          display:
+            name: Go Goroutines
+            description: Number of goroutines in the operator process.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: go_goroutines{job="operator-metrics-service"}
+                    seriesNameFormat: Goroutines
+      goMemory:
+        kind: Panel
+        spec:
+          display:
+            name: Go Heap Memory
+            description: Go heap memory in use and allocated.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decbytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: go_memstats_heap_inuse_bytes{job="operator-metrics-service"}
+                    seriesNameFormat: Heap In Use
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: go_memstats_heap_alloc_bytes{job="operator-metrics-service"}
+                    seriesNameFormat: Heap Allocated
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Reconciliation
+          items:
+            - content:
+                $ref: "#/spec/panels/reconcileRate"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/reconcileDuration"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/reconcileErrors"
+              height: 8
+              width: 12
+              x: 0
+              y: 8
+            - content:
+                $ref: "#/spec/panels/activeWorkers"
+              height: 8
+              width: 12
+              x: 12
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: Webhooks
+          items:
+            - content:
+                $ref: "#/spec/panels/webhookRequests"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/webhookLatency"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/webhookInFlight"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Go Runtime
+          items:
+            - content:
+                $ref: "#/spec/panels/goGoroutines"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/goMemory"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
