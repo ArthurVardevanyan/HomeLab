@@ -1,0 +1,510 @@
+---
+# Net-new Perses dashboard for Argo CD (openshift-gitops). Argo CD previously
+# had no Grafana dashboard; this covers the argocd_* series scraped by cluster
+# monitoring from the argocd / argocd-apps namespaces and served by the
+# thanos-querier datasource of the argocd Perses project
+# (overlays/okd/perses-datasource.yaml, the project default — queries omit the
+# datasource ref).
+#
+# Notes:
+# - argocd_app_reconcile_* carries no application-name label (only
+#   dest_server / exported_namespace / namespace), so reconcile latency is
+#   aggregated cluster-wide rather than per app; the Applications table lists
+#   per-app health/sync status from argocd_app_info instead.
+# - The Applications table shows the per-app status labels; the gauge value is
+#   hidden (argocd_app_info is a 1-valued info gauge).
+# - Units: durations in seconds, rates in ops/sec, counts in decimal. Perses
+#   has no dedicated reconciliation unit.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: argocd
+  namespace: argocd
+  annotations:
+    perses.dev/tags: "homelab,gitops,argocd"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: argocd
+      description: Argo CD control-plane telemetry — application health and sync status, reconciliation and sync activity, git and cluster connectivity, and Kubernetes API (kubectl) request behaviour.
+    duration: 1h
+    refreshInterval: 30s
+    panels:
+      appsByHealth:
+        kind: Panel
+        spec:
+          display:
+            name: Applications by Health
+            description: Number of applications per health status (Healthy, Degraded, Suspended).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count by (health_status) (argocd_app_info)
+                    seriesNameFormat: "{{health_status}}"
+      appsBySync:
+        kind: Panel
+        spec:
+          display:
+            name: Applications by Sync
+            description: Number of applications per sync status (Synced, OutOfSync, Unknown).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count by (sync_status) (argocd_app_info)
+                    seriesNameFormat: "{{sync_status}}"
+      healthyFraction:
+        kind: Panel
+        spec:
+          display:
+            name: Healthy Fraction
+            description: Share of applications in Healthy state (0-1). Red below 0.8, yellow up to 0.95, green above.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: percent-decimal
+              max: 1
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#d44a3a"
+                    value: 0
+                  - color: "#ED9128"
+                    value: 0.8
+                  - color: "#299c46"
+                    value: 0.95
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count(argocd_app_info{health_status="Healthy"}) / count(argocd_app_info)
+      appsTable:
+        kind: Panel
+        spec:
+          display:
+            name: Applications
+            description: Per-application health, sync status and project. The gauge value (argocd_app_info is an info gauge) is hidden.
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Application
+                  name: name
+                - enableSorting: true
+                  header: Health
+                  name: health_status
+                - enableSorting: true
+                  header: Sync
+                  name: sync_status
+                - header: Project
+                  name: project
+                - hide: true
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: argocd_app_info
+      reconcileDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Reconciliation Duration
+            description: Application reconciliation duration percentiles (p50 / p95 / p99), in seconds. Aggregated cluster-wide — the reconcile histogram carries no application-name label.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.5, sum by (le) (rate(argocd_app_reconcile_bucket[5m])))
+                    seriesNameFormat: p50
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(argocd_app_reconcile_bucket[5m])))
+                    seriesNameFormat: p95
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.99, sum by (le) (rate(argocd_app_reconcile_bucket[5m])))
+                    seriesNameFormat: p99
+      reconcileRate:
+        kind: Panel
+        spec:
+          display:
+            name: Reconciliation Rate
+            description: Application reconciliations per second (cluster-wide).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(argocd_app_reconcile_count[5m]))
+                    seriesNameFormat: Reconciliations
+      syncActivity:
+        kind: Panel
+        spec:
+          display:
+            name: Sync Activity
+            description: Application sync operations per second by phase (Succeeded / Failed).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (phase) (rate(argocd_app_sync_total[5m]))
+                    seriesNameFormat: "{{phase}}"
+      gitRequestRate:
+        kind: Panel
+        spec:
+          display:
+            name: Git Request Rate
+            description: Git requests per second by request type (fetch, ls-remote).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (request_type) (rate(argocd_git_request_total[5m]))
+                    seriesNameFormat: "{{request_type}}"
+      gitRequestDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Git Request Duration
+            description: Git request duration p95, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(argocd_git_request_duration_seconds_bucket[5m])))
+                    seriesNameFormat: p95
+      clusterConnection:
+        kind: Panel
+        spec:
+          display:
+            name: Cluster Connection Status
+            description: Connection status to each managed cluster (1 = connected, 0 = disconnected).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: argocd_cluster_connection_status
+                    seriesNameFormat: "{{server}}"
+      clusterCacheAge:
+        kind: Panel
+        spec:
+          display:
+            name: Cluster Cache Age
+            description: Age of the cached cluster resource data per managed cluster, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max by (server) (argocd_cluster_cache_age_seconds)
+                    seriesNameFormat: "{{server}}"
+      kubectlRequestRate:
+        kind: Panel
+        spec:
+          display:
+            name: Kubernetes API Request Rate
+            description: Kubernetes API (kubectl) requests per second by HTTP method.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (method) (rate(argocd_kubectl_requests_total[5m]))
+                    seriesNameFormat: "{{method}}"
+      kubectlRequestDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Kubernetes API Request Duration
+            description: Kubernetes API (kubectl) request duration p95, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(argocd_kubectl_request_duration_seconds_bucket[5m])))
+                    seriesNameFormat: p95
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/appsByHealth"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/appsBySync"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/healthyFraction"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Applications
+          items:
+            - content:
+                $ref: "#/spec/panels/appsTable"
+              height: 8
+              width: 24
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/reconcileDuration"
+              height: 8
+              width: 12
+              x: 0
+              y: 8
+            - content:
+                $ref: "#/spec/panels/reconcileRate"
+              height: 8
+              width: 6
+              x: 12
+              y: 8
+            - content:
+                $ref: "#/spec/panels/syncActivity"
+              height: 8
+              width: 6
+              x: 18
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: Git
+          items:
+            - content:
+                $ref: "#/spec/panels/gitRequestRate"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/gitRequestDuration"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Clusters
+          items:
+            - content:
+                $ref: "#/spec/panels/clusterConnection"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/clusterCacheAge"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Kubernetes API
+          items:
+            - content:
+                $ref: "#/spec/panels/kubectlRequestRate"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/kubectlRequestDuration"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
