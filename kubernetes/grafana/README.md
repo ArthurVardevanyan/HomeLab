@@ -18,7 +18,6 @@ kubectl kustomize kubernetes/grafana/overlays/okd | kubectl apply -f -
 - <https://ashishkr99.medium.com/persistent-prometheus-grafana-on-kubernetes-71336d3c7a22>
 - <https://grafana.com/grafana/dashboards/13978>
 - <https://chowdera.com/2021/01/20210119045930742m.html>
-- <https://github.com/VictorRobellini/pfSense-Dashboard>
 - <https://www.paolotagliaferri.com/home-assistant-data-persistence-and-visualization-with-grafana-and-influxdb/>
 - <https://gitlab.com/gitlab-org/grafana-dashboards/-/tree/master/dashboards>
 - <https://community.grafana.com/t/cumulative-sum-influxdb-data/57642>
