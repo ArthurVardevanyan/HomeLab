@@ -1,0 +1,636 @@
+---
+# Perses port of kubernetes/grafana/base/dashboards/eagle.json (Grafana title
+# "Kube Eagle v2"). Queries target the thanos-querier datasource of the
+# kube-eagle Perses project (overlays/okd/perses-datasource.yaml, the project
+# default), which serves the eagle_* series scraped by User Workload Monitoring
+# via the kube-eagle ServiceMonitor. Queries omit the datasource ref (project
+# default).
+#
+# Adaptation vs. Grafana:
+# - The nodegroup and cluster label matchers are dropped from every query and
+#   the $node_group/$cluster variables removed: the nodegroup label exists on
+#   no series in any backend (the Grafana variable was always empty), and the
+#   cluster label is injected only by the homelab Prometheus relabelings —
+#   the kube-eagle ServiceMonitor is kept clean, so the cluster-backend series
+#   carry no cluster label.
+# - The $node variable stays single-select and $namespace multi-select, as in
+#   Grafana. Perses customAllValue ".*" replaces the Grafana "$var.*" pattern;
+#   queries use node=~"$node" / namespace=~"$namespace".
+# - The four tables keep all their Grafana queries but render in long format
+#   with a "metric" label per query (label_replace) — Perses tables do not
+#   support Grafana's wide seriesToColumns layout, so the per-query
+#   distinction (Requested/Limits/Usage, ratios) is restored via the Metric
+#   column. Ratio rows are 0-1 fractions (Grafana showed the whole table with
+#   unit "short").
+# - The two gauges keep Grafana's mean calculation, 0-1 scale and
+#   green/yellow/red thresholds; percentunit maps to percent-decimal.
+# - Units: short maps to decimal, decbytes to decbytes. Scrape duration is
+#   formatted as seconds and scrape success (0/1) as decimal — Perses has no
+#   boolean unit.
+# - The eagle_* series are absent from the cluster thanos-querier until the
+#   kube-eagle ServiceMonitor (PR #1150) is applied and User Workload
+#   Monitoring scrapes the exporter, so these panels render empty until then;
+#   the homelab Prometheus (which keeps scraping kube-eagle) was used to
+#   validate every query.
+# - Grafana row panels map to one Perses Grid layout each (display.title =
+#   row title), the pattern used by the COO/HCO-shipped CNV dashboards.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: kube-eagle
+  namespace: kube-eagle
+  annotations:
+    perses.dev/tags: "homelab,resources,usage"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: kube-eagle
+      description: kube-eagle node and container resource telemetry — CPU and memory allocatable, requested, limits and usage per node and per container, plus scrape collector health.
+    duration: 1h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: node
+          display:
+            name: Node
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: false
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: node
+              matchers:
+                - eagle_node_resource_allocatable_cpu_cores
+      - kind: ListVariable
+        spec:
+          name: namespace
+          display:
+            name: Namespace
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: true
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: namespace
+              matchers:
+                - eagle_pod_container_resource_requests_cpu_cores
+    panels:
+      cpuCores:
+        kind: Panel
+        spec:
+          display:
+            name: CPU Cores
+            description: Cluster-wide CPU cores — allocatable, requested, limits and usage.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_allocatable_cpu_cores{node=~"$node"})
+                    seriesNameFormat: Allocatable CPU Cores
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_requests_cpu_cores{node=~"$node"})
+                    seriesNameFormat: Requested CPU Cores
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_limits_cpu_cores{node=~"$node"})
+                    seriesNameFormat: Limits CPU Cores
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_usage_cpu_cores{node=~"$node"})
+                    seriesNameFormat: Usage CPU Cores
+      cpuUsage:
+        kind: Panel
+        spec:
+          display:
+            name: CPU Usage
+            description: Share of allocatable CPU cores in use (0-1).
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: mean
+              format:
+                unit: percent-decimal
+              max: 1
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#299c46"
+                    value: 0
+                  - color: "#ED9128"
+                    value: 0.5
+                  - color: "#d44a3a"
+                    value: 0.65
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_usage_cpu_cores{node=~"$node"}) / sum(eagle_node_resource_allocatable_cpu_cores{node=~"$node"})
+      ramUsage:
+        kind: Panel
+        spec:
+          display:
+            name: RAM Usage
+            description: Share of allocatable memory in use (0-1).
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: mean
+              format:
+                unit: percent-decimal
+              max: 1
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#299c46"
+                    value: 0
+                  - color: "#ED9128"
+                    value: 0.5
+                  - color: "#d44a3a"
+                    value: 0.65
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_usage_memory_bytes{node=~"$node"}) / sum(eagle_node_resource_allocatable_memory_bytes{node=~"$node"})
+      memory:
+        kind: Panel
+        spec:
+          display:
+            name: Memory
+            description: Cluster-wide memory — allocatable, requested, limits and usage.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decbytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_allocatable_memory_bytes{node=~"$node"})
+                    seriesNameFormat: Allocatable RAM
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_requests_memory_bytes{node=~"$node"})
+                    seriesNameFormat: Requested RAM
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_limits_memory_bytes{node=~"$node"})
+                    seriesNameFormat: Limit RAM
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_node_resource_usage_memory_bytes{node=~"$node"})
+                    seriesNameFormat: Usage RAM
+      nodeCpuTable:
+        kind: Panel
+        spec:
+          display:
+            name: Node CPU
+            description: CPU requests, limits, allocatable and usage ratios per node, in long format (Metric column distinguishes the queries; ratio rows are 0-1 fractions).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Node
+                  name: node
+                - enableSorting: true
+                  header: Metric
+                  name: metric
+                - header: Value
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_requests_cpu_cores{node=~"$node"}) by (node), "metric", "Requested CPU Cores", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_limits_cpu_cores{node=~"$node"}) by (node), "metric", "Limits CPU Cores", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_allocatable_cpu_cores{node=~"$node"}) by (node), "metric", "Allocatable CPU Cores", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_requests_cpu_cores{node=~"$node"} / eagle_node_resource_allocatable_cpu_cores{node=~"$node"}) by (node), "metric", "Requested / Allocatable", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_limits_cpu_cores{node=~"$node"} / eagle_node_resource_allocatable_cpu_cores{node=~"$node"}) by (node), "metric", "Limits / Allocatable", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_usage_cpu_cores{node=~"$node"} / eagle_node_resource_allocatable_cpu_cores{node=~"$node"}) by (node), "metric", "Usage / Allocatable", "", "")
+      cpuUsagePods:
+        kind: Panel
+        spec:
+          display:
+            name: CPU Usage
+            description: Pod container CPU usage per container.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_pod_container_resource_usage_cpu_cores{node=~"$node", namespace=~"$namespace"}) by (container)
+                    seriesNameFormat: "{{container}}"
+      memoryUsagePods:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Usage
+            description: Pod container memory usage per container.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decbytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(eagle_pod_container_resource_usage_memory_bytes{node=~"$node", namespace=~"$namespace"}) by (container)
+                    seriesNameFormat: "{{container}}"
+      containerCpuTable:
+        kind: Panel
+        spec:
+          display:
+            name: Container CPU
+            description: CPU requests, limits and usage per pod and container, in long format (Metric column distinguishes the queries).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Namespace
+                  name: namespace
+                - enableSorting: true
+                  header: Pod
+                  name: pod
+                - enableSorting: true
+                  header: Container
+                  name: container
+                - enableSorting: true
+                  header: Metric
+                  name: metric
+                - header: Value
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_pod_container_resource_requests_cpu_cores{node=~"$node", namespace=~"$namespace"}) by (pod, container, namespace), "metric", "Requested CPU Cores", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_pod_container_resource_limits_cpu_cores{node=~"$node", namespace=~"$namespace"}) by (pod, container, namespace), "metric", "Limits CPU Cores", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_pod_container_resource_usage_cpu_cores{node=~"$node", namespace=~"$namespace"}) by (pod, container, namespace), "metric", "Usage CPU Cores", "", "")
+      nodeRamTable:
+        kind: Panel
+        spec:
+          display:
+            name: Node RAM
+            description: Memory requests, limits, allocatable and usage ratios per node, in long format (Metric column distinguishes the queries; ratio rows are 0-1 fractions).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Node
+                  name: node
+                - enableSorting: true
+                  header: Metric
+                  name: metric
+                - header: Value
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_requests_memory_bytes{node=~"$node"}) by (node), "metric", "Requested RAM", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_limits_memory_bytes{node=~"$node"}) by (node), "metric", "Limit RAM", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_allocatable_memory_bytes{node=~"$node"}) by (node), "metric", "Allocatable RAM", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_requests_memory_bytes{node=~"$node"} / eagle_node_resource_allocatable_memory_bytes{node=~"$node"}) by (node), "metric", "Requested / Allocatable", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_limits_memory_bytes{node=~"$node"} / eagle_node_resource_allocatable_memory_bytes{node=~"$node"}) by (node), "metric", "Limits / Allocatable", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_node_resource_usage_memory_bytes{node=~"$node"} / eagle_node_resource_allocatable_memory_bytes{node=~"$node"}) by (node), "metric", "Usage / Allocatable", "", "")
+      containerRamTable:
+        kind: Panel
+        spec:
+          display:
+            name: Container RAM
+            description: Memory requests, limits and usage per pod and container, in long format (Metric column distinguishes the queries).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Namespace
+                  name: namespace
+                - enableSorting: true
+                  header: Pod
+                  name: pod
+                - enableSorting: true
+                  header: Container
+                  name: container
+                - enableSorting: true
+                  header: Metric
+                  name: metric
+                - header: Value
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_pod_container_resource_requests_memory_bytes{node=~"$node", namespace=~"$namespace"}) by (pod, container, namespace), "metric", "Requested RAM", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_pod_container_resource_limits_memory_bytes{node=~"$node", namespace=~"$namespace"}) by (pod, container, namespace), "metric", "Limit RAM", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum(eagle_pod_container_resource_usage_memory_bytes{node=~"$node", namespace=~"$namespace"}) by (pod, container, namespace), "metric", "Usage RAM", "", "")
+      scrapeDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Scrape duration by collector
+            description: Average scrape duration in seconds per kube-eagle collector.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: avg by (collector) (eagle_scrape_collector_duration_seconds)
+                    seriesNameFormat: "{{collector}}"
+      scrapeSuccess:
+        kind: Panel
+        spec:
+          display:
+            name: Scrape success by collector
+            description: Scrape success per kube-eagle collector (1 = success, 0 = failure). Shown as a plain number — Perses has no boolean unit.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: avg by (collector) (eagle_scrape_collector_success)
+                    seriesNameFormat: "{{collector}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overall
+          items:
+            - content:
+                $ref: "#/spec/panels/cpuCores"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/cpuUsage"
+              height: 8
+              width: 4
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/ramUsage"
+              height: 8
+              width: 4
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/memory"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+            - content:
+                $ref: "#/spec/panels/nodeCpuTable"
+              height: 8
+              width: 24
+              x: 0
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: CPU
+          items:
+            - content:
+                $ref: "#/spec/panels/containerCpuTable"
+              height: 7
+              width: 24
+              x: 0
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Memory
+          items:
+            - content:
+                $ref: "#/spec/panels/nodeRamTable"
+              height: 8
+              width: 24
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/containerRamTable"
+              height: 7
+              width: 24
+              x: 0
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: Collectors
+          items:
+            - content:
+                $ref: "#/spec/panels/scrapeDuration"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/scrapeSuccess"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
