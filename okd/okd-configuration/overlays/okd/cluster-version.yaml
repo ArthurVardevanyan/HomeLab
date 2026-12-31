@@ -4,18 +4,13 @@ kind: ClusterVersion
 metadata:
   name: version
   annotations:
-    # Apply with the patcher Job after the wave-1 ExternalSecret has
-    # reconciled, so the placeholder is not written while Vault/ESO is down.
+    # Apply with the Job after the ExternalSecret has reconciled.
     argocd.argoproj.io/sync-wave: "2"
   labels:
     app.kubernetes.io/instance: okd-configuration
 spec:
   channel: stable-scos-5 # next-scos-5
-  # Placeholder — the real clusterID is injected at runtime by the
-  # okd-secret-patcher Job (Vault -> ESO Secret -> check-then-patch). This
-  # field is required by the API, so it cannot be omitted from the manifest.
-  # ArgoCD ignores this field; wave 2 keeps ClusterVersion and its patcher
-  # behind the wave-1 ExternalSecret.
+  # Required field; patched at runtime by secret-patcher.
   clusterID: 00000000-0000-0000-0000-000000000000
   desiredUpdate:
     force: false
