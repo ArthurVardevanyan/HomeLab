@@ -7,6 +7,14 @@ metadata:
   labels:
     app: pgadmin
     app.kubernetes.io/instance: pgadmin
+  annotations:
+    # Reloader restart is safe here: pgAdmin's Alembic migrations are
+    # version-tracked, so re-running them on an unexpected restart is a
+    # no-op when already applied. The updateStrategy note below (no pod
+    # overlap against the shared sqlite DB) is unaffected — replicas: 1 +
+    # RollingUpdate still deletes the old pod before creating the
+    # replacement.
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
   serviceName: pgadmin-svc

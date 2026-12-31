@@ -9,6 +9,12 @@ metadata:
     app.kubernetes.io/instance: sable-dns
   annotations:
     argocd.argoproj.io/sync-wave: "1"
+    # Trade-off: sable-dns is a single-replica DNS server (anycast VIP via
+    # BGP), so a Reloader restart is a short cluster-wide DNS outage. The
+    # blocking list changes rarely and manually; the restart is accepted to
+    # avoid serving a stale list indefinitely. Revisit with replicas/PDB if
+    # that trade-off flips.
+    reloader.stakater.com/auto: "true"
 spec:
   revisionHistoryLimit: 0
   replicas: 1
