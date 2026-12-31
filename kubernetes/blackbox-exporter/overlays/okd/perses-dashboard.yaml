@@ -1,0 +1,500 @@
+---
+# Perses port of kubernetes/grafana/base/dashboards/black-box.json (kept in
+# sync panel-for-panel). Queries target the thanos-querier datasource in the
+# blackbox-exporter Perses project (perses-datasource.yaml), which serves the
+# probe_* telemetry scraped by the cluster Prometheus via the blackbox-exporter
+# ServiceMonitor.
+#
+# Adaptation vs. Grafana:
+# - The "Overview" table used Grafana's seriesToColumns transform (one wide
+#   row per instance, one column per query). Perses tables render one row per
+#   series, so each query is tagged with a "metric" label via label_replace
+#   to preserve the per-metric distinction (Grafana's renamed Value #x
+#   columns become Metric values), and the table is filterable. The queries
+#   Grafana excluded (probe_tls_version_info, probe_ssl_last_chain_info) are
+#   omitted. $__range has no Perses equivalent (the Prometheus plugin only
+#   replaces $__interval/$__rate_interval), so the UpTime query uses a fixed
+#   6h window matching the dashboard duration.
+# - The "Certificate Expiration Time" stat formatted the raw millisecond
+#   timestamp (Grafana unit "none"); it now uses the unix-timestamp-ms unit
+#   and renders as a date.
+# - Static stat thresholds (Fail: green at 0, red above; Status: red at 0,
+#   green at 1) make the up/down state legible at a glance.
+# - Grafana row panels map to one Perses Grid layout each (display.title =
+#   row title), the pattern used by the COO/HCO-shipped CNV dashboards.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: black-box
+  namespace: blackbox-exporter
+  annotations:
+    perses.dev/tags: "homelab,infrastructure,blackbox,probes"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: black-box
+      description: Blackbox exporter probes — per-target success, SSL expiry, HTTP status, durations and DNS lookups.
+    duration: 6h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: job
+          display:
+            name: Job
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: false
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: job
+              matchers:
+                - probe_success
+      - kind: ListVariable
+        spec:
+          name: instance
+          display:
+            name: Instance
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: false
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: instance
+              matchers:
+                - probe_success{job=~"$job"}
+    panels:
+      total:
+        kind: Panel
+        spec:
+          display:
+            name: Total
+            description: Number of probed targets.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count(probe_success{job=~"$job", instance=~"$instance"})
+      fail:
+        kind: Panel
+        spec:
+          display:
+            name: Fail
+            description: Number of probed targets currently failing (probe_success == 0).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              sparkline: {}
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#F2495C"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count(probe_success{job=~"$job", instance=~"$instance"} == 0)
+      overviewTable:
+        kind: Panel
+        spec:
+          display:
+            name: Overview
+            description: Per-target probe metrics in long format — one row per instance and metric (Metric column), value in the Value column. Grafana's wide seriesToColumns layout is not supported by Perses tables; the metric label restores the per-metric distinction.
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - hide: true
+                  name: namespace
+                - hide: true
+                  name: prometheus
+                - hide: true
+                  name: phase
+                - hide: true
+                  name: __name__
+                - enableSorting: true
+                  header: Instance
+                  name: instance
+                - enableSorting: true
+                  header: Job
+                  name: job
+                - enableSorting: true
+                  header: Metric
+                  name: metric
+                - header: Value
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(avg_over_time(probe_success{job=~"$job", instance=~"$instance"}[6h]) * 100, "metric", "UpTime (%)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(probe_success{job=~"$job", instance=~"$instance"}, "metric", "Status", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(probe_http_ssl{job=~"$job", instance=~"$instance"} > 0, "metric", "SSL", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace((probe_ssl_earliest_cert_expiry{job=~"$job", instance=~"$instance"} - time()) / 3600 / 24, "metric", "SSL Cert Expiry (days)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(probe_http_status_code{job=~"$job", instance=~"$instance"} > 0, "metric", "Code", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(avg_over_time(probe_duration_seconds{job=~"$job", instance=~"$instance"}[1m]), "metric", "Probe Duration (s)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(avg_over_time(probe_dns_lookup_time_seconds{job=~"$job", instance=~"$instance"}[1m]), "metric", "DNS Lookup Duration (s)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(probe_ssl_earliest_cert_expiry{job=~"$job", instance=~"$instance"} * 1000, "metric", "Certificate Expiration (ms)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(probe_http_duration_seconds{job=~"$job", instance=~"$instance", phase="resolve"}, "metric", "Resolve Time (s)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(probe_http_duration_seconds{job=~"$job", instance=~"$instance", phase="connect"}, "metric", "Connect Time (s)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(probe_http_duration_seconds{job=~"$job", instance=~"$instance", phase="tls"}, "metric", "TLS Time (s)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(probe_http_duration_seconds{job=~"$job", instance=~"$instance", phase="processing"}, "metric", "Processing Time (s)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(probe_http_duration_seconds{job=~"$job", instance=~"$instance", phase="transfer"}, "metric", "Transfer Time (s)", "", "")
+      instanceStatusPie:
+        kind: Panel
+        spec:
+          display:
+            name: Instance status percentage
+            description: Share of targets currently up vs failing.
+          plugin:
+            kind: PieChart
+            spec:
+              calculation: last-number
+              mode: percentage
+              radius: 80
+              showLabels: true
+              legend:
+                mode: list
+                position: bottom
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count(probe_success{job=~"$job", instance=~"$instance"} == 1)
+                    seriesNameFormat: Success status instance
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count(probe_success{job=~"$job", instance=~"$instance"} == 0)
+                    seriesNameFormat: Failed status instance
+      status:
+        kind: Panel
+        spec:
+          display:
+            name: Status
+            description: probe_success per target (1 = up, 0 = down).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              thresholds:
+                steps:
+                  - color: "#F2495C"
+                    value: 0
+                  - color: "#73BF69"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: probe_success{instance=~"$instance"}
+                    seriesNameFormat: "{{instance}}"
+      httpDuration:
+        kind: Panel
+        spec:
+          display:
+            name: HTTP Duration
+            description: HTTP probe duration per phase (resolve, connect, tls, processing, transfer).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: probe_http_duration_seconds{instance=~"$instance"}
+                    seriesNameFormat: "{{instance}}:{{phase}}"
+      avgProbeDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Average Probe Duration
+            description: Fleet-average probe duration.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: none
+              format:
+                unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: avg(probe_duration_seconds{instance=~"$instance"})
+      probeDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Probe Duration
+            description: Probe duration per target.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: probe_duration_seconds{instance=~"$instance"}
+                    seriesNameFormat: "{{instance}}"
+      certExpiration:
+        kind: Panel
+        spec:
+          display:
+            name: Certificate Expiration Time
+            description: Earliest certificate expiration across the selected targets, rendered as a date.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: unix-timestamp-ms
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: probe_ssl_earliest_cert_expiry{instance=~"$instance"} * 1000
+                    seriesNameFormat: "{{instance}}"
+      avgDnsLookup:
+        kind: Panel
+        spec:
+          display:
+            name: Average DNS Lookup
+            description: Fleet-average DNS lookup duration.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: none
+              format:
+                unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: avg(probe_dns_lookup_time_seconds{instance=~"$instance"})
+      responseCode:
+        kind: Panel
+        spec:
+          display:
+            name: Response code change record
+            description: HTTP status code returned by each target over time.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: probe_http_status_code{instance=~"$instance"}
+                    seriesNameFormat: "{{instance}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/total"
+              height: 3
+              width: 1
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/fail"
+              height: 3
+              width: 1
+              x: 1
+              y: 0
+            - content:
+                $ref: "#/spec/panels/overviewTable"
+              height: 10
+              width: 22
+              x: 2
+              y: 0
+            - content:
+                $ref: "#/spec/panels/instanceStatusPie"
+              height: 7
+              width: 2
+              x: 0
+              y: 3
+      - kind: Grid
+        spec:
+          display:
+            title: Instance Status
+          items:
+            - content:
+                $ref: "#/spec/panels/status"
+              height: 5
+              width: 2
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/httpDuration"
+              height: 10
+              width: 13
+              x: 2
+              y: 0
+            - content:
+                $ref: "#/spec/panels/avgProbeDuration"
+              height: 5
+              width: 2
+              x: 15
+              y: 0
+            - content:
+                $ref: "#/spec/panels/probeDuration"
+              height: 10
+              width: 7
+              x: 17
+              y: 0
+            - content:
+                $ref: "#/spec/panels/certExpiration"
+              height: 5
+              width: 2
+              x: 0
+              y: 5
+            - content:
+                $ref: "#/spec/panels/avgDnsLookup"
+              height: 5
+              width: 2
+              x: 15
+              y: 5
+            - content:
+                $ref: "#/spec/panels/responseCode"
+              height: 10
+              width: 24
+              x: 0
+              y: 10
