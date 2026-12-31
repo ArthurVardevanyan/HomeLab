@@ -1,19 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/node-exporter.json (kept in
-# sync panel-for-panel). Queries target the thanos-querier datasource in the
-# prometheus Perses project (perses-datasource.yaml), which serves the node_*
-# host telemetry exported by the openshift-monitoring node-exporter DaemonSet
-# (cluster monitoring). The datasource is the project default, so queries omit
-# the datasource reference (the native Perses pattern, as in the COO-shipped
-# CNV dashboards).
-#
-# Adaptation vs. Grafana: Grafana queried the homelab Prometheus (series
-# carried job="kubernetes-pods"); the cluster backend carries
-# job="node-exporter" plus namespace/service/pod labels and instance=node name.
-# The $job and $instance template variables are reproduced as Perses
-# ListVariables (allowAllValue, regex matching via customAllValue ".*") so a
-# single node can be selected or all nodes shown. $__interval rate windows
-# become $__rate_interval (the Perses-supported macro).
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

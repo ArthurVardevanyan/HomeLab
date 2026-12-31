@@ -1,25 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/intel-gpu.json (kept in
-# sync panel-for-panel). Queries target the thanos-querier datasource in the
-# intel-device-plugins-operator Perses project (perses-datasource.yaml),
-# which serves the hw_* GPU telemetry scraped by the cluster Prometheus via
-# the xpumd ServiceMonitor (job xpumd).
-#
-# Adaptation vs. Grafana:
-# - The $Node template variable is reproduced as a Perses ListVariable. The
-#   Grafana queries matched node="$Node" exactly; the port uses node=~"$Node"
-#   so the variable's All value (customAllValue ".*") matches every node,
-#   mirroring the other ported dashboards.
-# - The legend templates referenced {{com_intel_subdevice_id}}, a label no
-#   current xpumd release emits (absent from both backends; Grafana rendered
-#   it empty), so the templates use {{pci_bdf}} and the sensor/domain labels.
-# - Units watt, joule and rothz (frequency) have no Perses equivalents (the
-#   unit registry is a closed enum); those panels use decimal formatting and
-#   state the unit (W, J, Hz) in their descriptions. Frequency panels enable
-#   shortValues so GHz-scale values stay readable.
-# - Gauges and their paired TimeSeries panels are wider than in Grafana
-#   (gauges w=4→6, paired Ts w=8→6): Perses renders the narrow Grafana
-#   widths as cramped gauges; gauge rows rebalanced to 6+6+6+6 = 24.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

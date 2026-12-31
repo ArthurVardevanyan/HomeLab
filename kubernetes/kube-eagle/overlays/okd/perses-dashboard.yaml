@@ -1,39 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/eagle.json (Grafana title
-# "Kube Eagle v2"). Queries target the thanos-querier datasource of the
-# kube-eagle Perses project (overlays/okd/perses-datasource.yaml, the project
-# default), which serves the eagle_* series scraped by User Workload Monitoring
-# via the kube-eagle ServiceMonitor. Queries omit the datasource ref (project
-# default).
-#
-# Adaptation vs. Grafana:
-# - The nodegroup and cluster label matchers are dropped from every query and
-#   the $node_group/$cluster variables removed: the nodegroup label exists on
-#   no series in any backend (the Grafana variable was always empty), and the
-#   cluster label is injected only by the homelab Prometheus relabelings —
-#   the kube-eagle ServiceMonitor is kept clean, so the cluster-backend series
-#   carry no cluster label.
-# - The $node variable stays single-select and $namespace multi-select, as in
-#   Grafana. Perses customAllValue ".*" replaces the Grafana "$var.*" pattern;
-#   queries use node=~"$node" / namespace=~"$namespace".
-# - The four tables keep all their Grafana queries but render in long format
-#   with a "metric" label per query (label_replace) — Perses tables do not
-#   support Grafana's wide seriesToColumns layout, so the per-query
-#   distinction (Requested/Limits/Usage, ratios) is restored via the Metric
-#   column. Ratio rows are 0-1 fractions (Grafana showed the whole table with
-#   unit "short").
-# - The two gauges keep Grafana's mean calculation, 0-1 scale and
-#   green/yellow/red thresholds; percentunit maps to percent-decimal.
-# - Units: short maps to decimal, decbytes to decbytes. Scrape duration is
-#   formatted as seconds and scrape success (0/1) as decimal — Perses has no
-#   boolean unit.
-# - The eagle_* series are absent from the cluster thanos-querier until the
-#   kube-eagle ServiceMonitor (PR #1150) is applied and User Workload
-#   Monitoring scrapes the exporter, so these panels render empty until then;
-#   the homelab Prometheus (which keeps scraping kube-eagle) was used to
-#   validate every query.
-# - Grafana row panels map to one Perses Grid layout each (display.title =
-#   row title), the pattern used by the COO/HCO-shipped CNV dashboards.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

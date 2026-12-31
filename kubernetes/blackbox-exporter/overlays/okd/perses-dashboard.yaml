@@ -1,29 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/black-box.json (kept in
-# sync panel-for-panel). Queries target the thanos-querier datasource in the
-# blackbox-exporter Perses project (perses-datasource.yaml), which serves the
-# probe_* telemetry scraped by the cluster Prometheus via the blackbox-exporter
-# ServiceMonitor.
-#
-# Adaptation vs. Grafana:
-# - The "Overview" table used Grafana's seriesToColumns transform (one wide
-#   row per instance, one column per query). Perses tables render one row per
-#   series, so each query is tagged with a "metric" label via label_replace
-#   to preserve the per-metric distinction (Grafana's renamed Value #x
-#   columns become Metric values), and the table is filterable. The queries
-#   Grafana excluded (probe_tls_version_info, probe_ssl_last_chain_info) are
-#   omitted. $__range has no Perses equivalent (the Prometheus plugin only
-#   replaces $__interval/$__rate_interval), so the UpTime query uses a fixed
-#   6h window matching the dashboard duration.
-# - The "Certificate Expiration Time" stat formatted the raw millisecond
-#   timestamp (Grafana unit "none"); it now uses the unix-timestamp-ms unit
-#   and renders as a date.
-# - Static stat thresholds (Fail: green at 0, red above; Status: red at 0,
-#   green at 1) make the up/down state legible at a glance.
-# - Stat and pie panels are wider than in Grafana (stats w=1-2→3, pie w=2→6):
-#   Perses renders the narrow Grafana widths as unreadable slivers.
-# - Grafana row panels map to one Perses Grid layout each (display.title =
-#   row title), the pattern used by the COO/HCO-shipped CNV dashboards.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

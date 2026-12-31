@@ -1,24 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/homelab-power.json (kept in
-# sync panel-for-panel). Queries target the vmselect datasource (VictoriaMetrics
-# single-node in the homeassistant namespace) defined in the
-# observability-operator Perses project (perses-datasource.yaml); the datasource
-# is not the project default, so queries reference it explicitly.
-#
-# Adaptation vs. Grafana:
-# - keep_last_value() is a VictoriaMetrics-only function; it is preserved
-#   because the backend is vmselect (the Grafana original used the same VM).
-# - The watt unit has no Perses equivalent (closed unit enum), so panels use
-#   decimal formatting and state the unit (W) in their descriptions.
-# - Dead gauges: as of this port, the wifi, worker-1/2/3 (kvm_4/5/6), truenas,
-#   network-switch-2.5 and 3DP entities emit no W_value series in the VM
-#   database, so those gauges render empty — exactly as in Grafana today. They
-#   are kept for panel-for-panel parity.
-# - The two "Server Power Monitor" panels are distinct in the Grafana original
-#   (one plots two specific entities, the other all W_value series by
-#   entity_id) and are both kept.
-# - Grafana row panels map to one Perses Grid layout each; this dashboard has
-#   no rows, so a single Grid holds all panels.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

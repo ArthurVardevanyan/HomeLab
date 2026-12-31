@@ -1,28 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/ingress-traffic.json (kept
-# in sync panel-for-panel). Queries target the victorialogs datasource defined
-# in the observability-operator Perses project
-# (perses-victorialogs-datasource.yaml), which serves the gateway wiretap
-# ingress logs. The datasource is not the project default, so queries
-# reference it explicitly.
-#
-# Adaptation vs. Grafana:
-# - The $service custom variable becomes a Perses StaticListVariable with the
-#   same two values (https-gateway, https-gateway-external).
-# - Grafana's $__interval has no Perses equivalent for VictoriaLogs (the
-#   plugin passes the query through unsubstituted, and vlselect rejects the
-#   literal $__interval). The Perses VictoriaLogs plugin computes a step from
-#   the time range and vlselect's stats_query_range buckets by that step
-#   regardless of the _time bucket in the query, so a literal 5m bucket is
-#   used; the effective resolution is chosen by the plugin.
-# - "Requests by Status Code" collapses Grafana's 16 per-status-code queries
-#   into one query grouping by status_code. Perses derives VictoriaLogs series
-#   names from result labels, so 16 separate queries would all be named
-#   identically ("__name__=requests") and be indistinguishable in the legend;
-#   grouping by status_code names each series ("..., status_code=200") and
-#   also surfaces status codes the Grafana original did not query.
-# - Grafana row panels map to one Perses Grid layout each; this dashboard has
-#   no rows, so a single Grid holds all panels.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

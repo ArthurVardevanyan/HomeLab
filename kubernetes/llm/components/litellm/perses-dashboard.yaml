@@ -1,22 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/litellm.json (kept in
-# sync panel-for-panel). Queries target the thanos-querier datasource of the
-# llm Perses project (base/perses-datasource.yaml, the project default), which
-# serves the litellm_* metrics scraped by User Workload Monitoring via the
-# litellm ServiceMonitor. Queries omit the datasource ref (project default).
-#
-# Adaptation vs. Grafana:
-# - The Grafana legends used {{model}}, but only litellm_spend_metric_total
-#   carries a "model" label; the deployment/token/request metrics carry
-#   litellm_model_name instead (the {{model}} legends rendered empty for
-#   those panels). The port uses {{litellm_model_name}} there and keeps
-#   {{model}} for the spend panels, where it resolves.
-# - Queries are kept unaggregated exactly as in Grafana (per API-key/client
-#   series); only the legend label was corrected.
-# - Units: currencyUSD maps to usd, percentunit to percent-decimal; the
-#   remaining panels used no unit and stay decimal.
-# - Grafana row panels map to one Perses Grid layout each (display.title =
-#   row title), the pattern used by the COO/HCO-shipped CNV dashboards.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

@@ -1,20 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/ntp.json (kept in sync
-# panel-for-panel). Queries target the thanos-querier datasource in the ntp
-# Perses project (perses-datasource.yaml), which serves the chrony_* telemetry
-# scraped by User Workload Monitoring via the ntp ServiceMonitor (job
-# ntp-okd). Note: the Grafana original queried the homelab Prometheus, which
-# does not carry chrony_* at all (the series only exist in the cluster
-# backend), so this port is also a correctness fix.
-#
-# Adaptation vs. Grafana: the static legend formats ("RMS Offset", "Root
-# Delay", ...) are ambiguous when the $instance variable resolves to All
-# (three nodes), so per-instance series legends are prefixed with the
-# instance name. The ppm unit has no Perses equivalent (the unit registry is
-# a closed enum), so the Frequency & Skew panel formats values as decimals
-# and states the unit in its description. Grafana row panels map to one
-# Perses Grid layout each (display.title = row title), the pattern used by
-# the COO/HCO-shipped CNV dashboards.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

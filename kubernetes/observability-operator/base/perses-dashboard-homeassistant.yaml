@@ -1,29 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/homeassistant.json (kept in
-# sync panel-for-panel). Queries target the vmselect datasource (VictoriaMetrics
-# single-node in the homeassistant namespace) defined in the
-# observability-operator Perses project (perses-datasource.yaml), which is
-# where the home_assistant VM database lives. The datasource is not the
-# project default, so queries reference it explicitly.
-#
-# Adaptation vs. Grafana:
-# - The brace-syntax metric filters ({"°F_value", entity_id="..."}) are
-#   rewritten in standard PromQL form ({__name__="°F_value", ...}); both parse
-#   identically on vmselect.
-# - keep_last_value() is a VictoriaMetrics-only function; it is preserved
-#   because the backend is vmselect (the Grafana original used the same VM).
-# - Units watt and volt have no Perses equivalents (closed unit enum), so
-#   those panels use decimal formatting and state the unit in the description.
-#   The Grafana "Home Voltage" panel was tagged unit=watt and "Home Humidity"
-#   unit=fahrenheit; the port corrects both (volts and % respectively).
-# - Dead panels: as of this port, the thermostat entities (thermostat_temperature,
-#   thermostat_humidity, climate.thermostat_*) emit no series in the VM
-#   database, and the openweathermap_* entities carry no °F_value/%_value
-#   series either — the six temperature/humidity panels render empty, exactly
-#   as they do in Grafana today. They are kept for panel-for-panel parity;
-#   they will populate again if Home Assistant re-exposes those entities.
-# - Grafana row panels map to one Perses Grid layout each; this dashboard has
-#   no rows, so a single Grid holds all panels.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

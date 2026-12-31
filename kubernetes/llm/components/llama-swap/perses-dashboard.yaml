@@ -1,35 +1,4 @@
 ---
-# Perses port of kubernetes/grafana/base/dashboards/llama-swap.json. Queries
-# target the thanos-querier datasource of the llm Perses project
-# (base/perses-datasource.yaml, the project default), which serves the
-# llamaswap_*, vllm:* and exporter_* metrics scraped by User Workload
-# Monitoring via the llama-swap ServiceMonitors. Queries omit the datasource
-# ref (project default).
-#
-# Adaptation vs. Grafana:
-# - The Grafana original carried a broken, row-less cluster of panels at
-#   y=28-60 (vLLM panels dragged on top of an "MTP:" set at overlapping
-#   coordinates) plus a "Speculative Decoding (MTP)" row at y=72-89 that
-#   repeated four of those panels verbatim. This port dedupes them into one
-#   coherent "vLLM & Speculative Decoding (MTP)" section: each distinct panel
-#   appears once, laid out without overlaps. The "Draft Acceptance Rate" panel
-#   from the y=72 row (a bare rate of draft tokens, duplicating the Draft
-#   series of "Draft vs Accepted Tokens/sec") is dropped in favour of the true
-#   accepted/draft ratio panel.
-# - The vllm:spec_decode_* metrics (speculative decoding / MTP) currently emit
-#   no series, so the speculative-decoding panels render empty — same as in
-#   Grafana today.
-# - The bargauge "Accepted Tokens per Draft Position" becomes a BarChart;
-#   Perses BarCharts have no orientation setting, so it renders vertically.
-# - Units sishort maps to decimal with shortValues; percentunit to
-#   percent-decimal; Bps to bytes/sec; ops/sec to ops/sec; s to seconds.
-#   Panels Grafana left unit-less but which are clearly seconds (TTFT, TPOT,
-#   E2E latency) use seconds.
-# - The $model template variable (multi-value, All default) becomes a Perses
-#   ListVariable backed by PrometheusLabelValuesVariable on the
-#   exporter_model_last_success_timestamp_seconds series.
-# - Grafana row panels map to one Perses Grid layout each (display.title =
-#   row title), the pattern used by the COO/HCO-shipped CNV dashboards.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:
