@@ -1,20 +1,4 @@
 ---
-# Net-new Perses dashboard for Argo CD (openshift-gitops). Argo CD previously
-# had no Grafana dashboard; this covers the argocd_* series scraped by cluster
-# monitoring from the argocd / argocd-apps namespaces and served by the
-# thanos-querier datasource of the argocd Perses project
-# (overlays/okd/perses-datasource.yaml, the project default — queries omit the
-# datasource ref).
-#
-# Notes:
-# - argocd_app_reconcile_* carries no application-name label (only
-#   dest_server / exported_namespace / namespace), so reconcile latency is
-#   aggregated cluster-wide rather than per app; the Applications table lists
-#   per-app health/sync status from argocd_app_info instead.
-# - The Applications table shows the per-app status labels; the gauge value is
-#   hidden (argocd_app_info is a 1-valued info gauge).
-# - Units: durations in seconds, rates in ops/sec, counts in decimal. Perses
-#   has no dedicated reconciliation unit.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

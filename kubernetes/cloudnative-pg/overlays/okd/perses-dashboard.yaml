@@ -1,20 +1,4 @@
 ---
-# Net-new Perses dashboard for CloudNativePG. CloudNativePG previously had no
-# dashboard; this covers the cnpg_* series exposed by the operator (which
-# scrapes every managed PostgreSQL cluster) and served by the thanos-querier
-# datasource of the cnpg-system Perses project (overlays/okd/perses-datasource.
-# yaml, the project default — queries omit the datasource ref).
-#
-# Notes:
-# - The series' namespace label is the namespace of the PostgreSQL cluster
-#   (e.g. quay, grafana, homeassistant), not cnpg-system. The $namespace
-#   variable filters on it (multi-select).
-# - cnpg_pg_replication_lag is shown as a raw number (decimal): every replica
-#   currently reports 0, so the unit could not be confirmed against live data.
-# - cnpg_pg_database_xid_age watches transaction-ID wraparound risk (values
-#   climb toward 2^31 before autovacuum freezes them).
-# - Units: sizes in decbytes, LSN diffs in decbytes, rates in ops/sec, counts
-#   and ratios in decimal / percent-decimal.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:

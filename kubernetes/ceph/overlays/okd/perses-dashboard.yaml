@@ -1,19 +1,4 @@
 ---
-# Net-new Perses dashboard for the Ceph cluster (rook-ceph). Ceph previously
-# had no Perses dashboard (the COO-shipped CNV dashboards do not cover Ceph).
-# This covers the ceph_* series exported by the rook-ceph manager (job
-# rook-ceph-mgr) and served by the thanos-querier datasource of the rook-ceph
-# Perses project (overlays/okd/perses-datasource.yaml, the project default —
-# queries omit the datasource ref).
-#
-# Notes:
-# - ceph_health_status: 0 = OK, 1 = WARNING, 2 = ERROR (gauge).
-# - capacityUsage is used/total; the OSD full/nearfull ratios are 0.95 / 0.85,
-#   so the gauge turns yellow at 0.75 and red at 0.85.
-# - Units: capacity and pool storage in decbytes, OSD latencies in
-#   milliseconds, counts in decimal. Perses has no Ceph-specific unit.
-# - OSD Status is a long-format table (one row per OSD and metric, "metric"
-#   label via label_replace); Used (%) = used/total bytes * 100.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:
