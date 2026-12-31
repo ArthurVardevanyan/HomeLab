@@ -1,0 +1,114 @@
+---
+# Perses CR captured from live (2026-12-31); COO-owned via UIPlugin/monitoring,
+# operator-managed ownerReferences/finalizers omitted. Deliberate deviation
+# from COO defaults: PVC storage instead of emptyDir. See README.md.
+apiVersion: perses.dev/v1alpha2
+kind: Perses
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "5"
+  labels:
+    app.kubernetes.io/component: perses
+    app.kubernetes.io/instance: perses-observability-operator
+    app.kubernetes.io/managed-by: observability-operator
+    app.kubernetes.io/name: perses
+    app.kubernetes.io/part-of: perses
+  name: perses
+  namespace: observability-operator
+spec:
+  client:
+    kubernetesAuth:
+      enable: true
+    tls:
+      caCert:
+        certPath: service-ca.crt
+        name: openshift-service-ca.crt
+        namespace: observability-operator
+        type: configmap
+      enable: true
+  config:
+    dashboard: {}
+    database:
+      file:
+        case_sensitive: true
+        extension: yaml
+        folder: /perses
+    datasource:
+      disable_local: false
+      global:
+        disable: false
+      project:
+        disable: false
+    ephemeral_dashboard:
+      cleanup_interval: 0s
+      enable: false
+    frontend:
+      disable: false
+      explorer:
+        enable: false
+    plugin:
+      enable_dev: false
+    provisioning: {}
+    security:
+      authentication:
+        disable_sign_up: true
+        providers:
+          enable_native: false
+          kubernetes:
+            enable: true
+      authorization:
+        provider:
+          kubernetes:
+            enable: true
+      cookie:
+        secure: false
+      cors:
+        enable: false
+      enable_auth: true
+      readonly: false
+    variable:
+      disable_local: false
+      global:
+        disable: false
+      project:
+        disable: false
+  containerPort: 8080
+  podSecurityContext:
+    fsGroup: 65534
+    runAsNonRoot: true
+    runAsUser: 65534
+  replicas: 1
+  resources:
+    limits:
+      cpu: "1"
+      memory: 512Mi
+    requests:
+      cpu: 200m
+      memory: 256Mi
+  service:
+    annotations:
+      argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+      service.beta.openshift.io/serving-cert-secret-name: perses
+  serviceAccountName: perses-sa
+  storage:
+    pvcTemplate:
+      accessModes:
+        - ReadWriteOnce
+      resources:
+        requests:
+          storage: 1Gi
+      storageClassName: rook-ceph-block
+  tls:
+    caCert:
+      certPath: service-ca.crt
+      name: openshift-service-ca.crt
+      namespace: observability-operator
+      type: configmap
+    enable: true
+    userCert:
+      certPath: tls.crt
+      name: perses
+      namespace: observability-operator
+      privateKeyPath: tls.key
+      type: secret
