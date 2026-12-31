@@ -1,0 +1,369 @@
+---
+# Net-new Perses dashboard for Tekton Pipelines. Tekton previously had no
+# dashboard; this covers the tekton_* series (PipelineRun/TaskRun controller
+# and pruner telemetry) scraped from the openshift-pipelines namespace and
+# served by the thanos-querier datasource of the openshift-pipelines Perses
+# project (overlays/operator/perses-datasource.yaml, the project default —
+# queries omit the datasource ref).
+#
+# Notes:
+# - tekton_pipelines_controller_pipelinerun_total / _taskrun_total are
+#   cumulative counters broken down by status (success, failed).
+# - tekton_pipelines_controller_pipelinerun_duration_seconds is a per-run
+#   gauge (one series per completed PipelineRun); the slowest-recent-run panel
+#   uses max() over those series.
+# - Units: counts in decimal, rates in ops/sec, durations in seconds or
+#   milliseconds. Perses has no Tekton unit.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: tekton
+  namespace: openshift-pipelines
+  annotations:
+    perses.dev/tags: "homelab,ci,tekton"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: tekton
+      description: Tekton Pipelines telemetry — PipelineRun and TaskRun totals by status, currently running runs, resolution waits, pruner reconciliation activity and task pod scheduling latency.
+    duration: 24h
+    refreshInterval: 60s
+    panels:
+      runningPipelineRuns:
+        kind: Panel
+        spec:
+          display:
+            name: Running PipelineRuns
+            description: PipelineRuns currently running.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(tekton_pipelines_controller_running_pipelineruns)
+      runningTaskRuns:
+        kind: Panel
+        spec:
+          display:
+            name: Running TaskRuns
+            description: TaskRuns currently running.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(tekton_pipelines_controller_running_taskruns)
+      totalPipelineRuns:
+        kind: Panel
+        spec:
+          display:
+            name: Total PipelineRuns
+            description: Cumulative PipelineRun count (all statuses).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(tekton_pipelines_controller_pipelinerun_total)
+      totalTaskRuns:
+        kind: Panel
+        spec:
+          display:
+            name: Total TaskRuns
+            description: Cumulative TaskRun count (all statuses).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(tekton_pipelines_controller_taskrun_total)
+      pipelineRunStatus:
+        kind: Panel
+        spec:
+          display:
+            name: PipelineRun Totals by Status
+            description: Cumulative PipelineRun count by status (success, failed).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (status) (tekton_pipelines_controller_pipelinerun_total)
+                    seriesNameFormat: "{{status}}"
+      taskRunStatus:
+        kind: Panel
+        spec:
+          display:
+            name: TaskRun Totals by Status
+            description: Cumulative TaskRun count by status (success, failed).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (status) (tekton_pipelines_controller_taskrun_total)
+                    seriesNameFormat: "{{status}}"
+      resolutionWaits:
+        kind: Panel
+        spec:
+          display:
+            name: Waiting on Resolution
+            description: Running PipelineRuns and TaskRuns waiting on pipeline or task resolution.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(tekton_pipelines_controller_running_pipelineruns_waiting_on_pipeline_resolution)
+                    seriesNameFormat: Pipeline Resolution
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(tekton_pipelines_controller_running_taskruns_waiting_on_task_resolution_count)
+                    seriesNameFormat: Task Resolution
+      prunerActivity:
+        kind: Panel
+        spec:
+          display:
+            name: Pruner Resources Processed
+            description: Pruner resources processed per second by resource type.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (resource_type) (rate(tekton_pruner_controller_resources_processed_total[5m]))
+                    seriesNameFormat: "{{resource_type}}"
+      podLatency:
+        kind: Panel
+        spec:
+          display:
+            name: Task Pod Scheduling Latency
+            description: TaskRun pod scheduling latency p95, in milliseconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: milliseconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(tekton_pipelines_controller_taskruns_pod_latency_milliseconds_bucket[5m])))
+                    seriesNameFormat: p95
+      slowestRuns:
+        kind: Panel
+        spec:
+          display:
+            name: Slowest Recent PipelineRun
+            description: Duration of the slowest recent PipelineRun (max of the per-run duration gauge), in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(tekton_pipelines_controller_pipelinerun_duration_seconds)
+                    seriesNameFormat: Slowest
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/runningPipelineRuns"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/runningTaskRuns"
+              height: 8
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/totalPipelineRuns"
+              height: 8
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/totalTaskRuns"
+              height: 8
+              width: 6
+              x: 18
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Runs
+          items:
+            - content:
+                $ref: "#/spec/panels/pipelineRunStatus"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/taskRunStatus"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/resolutionWaits"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Pruner and Latency
+          items:
+            - content:
+                $ref: "#/spec/panels/prunerActivity"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/podLatency"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/slowestRuns"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
