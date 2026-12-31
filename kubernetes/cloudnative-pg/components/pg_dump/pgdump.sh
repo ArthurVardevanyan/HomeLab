@@ -1,7 +1,7 @@
 #!/bin/sh
 
 LOCATION=/mnt/db-dump/pg_dump
-mkdir ${LOCATION}
+mkdir "${LOCATION}"
 
 dump_db() {
   _NAME="$1"
@@ -11,7 +11,8 @@ dump_db() {
   _START=$(date +%s)
   pg_dump -d "${_URI}" > "${LOCATION}/${_FILE}.sql" || rm -f "${LOCATION}/${_FILE}.sql"
   pg_dump -Fc -d "${_URI}" -f "${LOCATION}/${_FILE}.db" || rm -f "${LOCATION}/${_FILE}.db"
-  echo "${_NAME} dump completed in $(($(date +%s) - _START))s"
+  _END=$(date +%s)
+  echo "${_NAME} dump completed in $((_END - _START))s"
 }
 
 # dump_db "Clair"            "<path:secret/data/homelab/postgres#clair_uri>"       "clair"
@@ -29,7 +30,7 @@ dump_db   "Zitadel"          "{{ .zitadel_uri }}"            "zitadel"
 dump_db  "Open WebUI"         "{{ .open_webui_uri }}"        "open-webui"
 dump_db   "LiteLLM"           "{{ .litellm_uri }}"           "litellm"
 
-find ${LOCATION} -maxdepth 1 -type f -empty -delete
+find "${LOCATION}" -maxdepth 1 -type f -empty -delete
 
 mkdir  /tmp/.mc
 cp /mnt/pg_dump/config.json /tmp/.mc/config.json
@@ -65,4 +66,4 @@ for _FILE in "${LOCATION}"/*; do
   fi
 done
 
-exit ${_FAILED}
+exit "${_FAILED}"
