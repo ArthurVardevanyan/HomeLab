@@ -142,9 +142,11 @@ patches them:
 - No `privileged`, `hostNetwork`, `hostPID`, `hostIPC`, `hostPath`, host ports,
   or added capabilities.
 
-NetworkPolicy: `deny-all` plus explicit allows for kubelet probes (port 9090,
-from the host-network policy group), egress to the kube-apiserver (6443) and
-DNS (5353, per repo convention).
+NetworkPolicy: `deny-all` plus egress allows to the kube-apiserver (6443) and
+DNS (5353, per repo convention). No ingress allow is needed for the kubelet
+probes (port 9090, /live + /metrics): OVN-Kubernetes exempts probe traffic from
+the pod's own node from ingress NetworkPolicy enforcement, so probes pass under
+`deny-all`.
 
 EgressFirewall (`components/openshift/egress-firewall.yaml`): per-namespace
 OVN-Kubernetes egress firewall restricting the `reloader` namespace to the
