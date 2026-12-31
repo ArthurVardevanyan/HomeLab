@@ -1,32 +1,4 @@
 ---
-# Perses datasource for the llm project (namespace-to-project mapping): the
-# project's default PrometheusDatasource, resolved by the PersesDashboards of
-# the llm components (xe-serve, litellm, ...) whose queries omit an explicit
-# datasource ref. It points at the cluster thanos-querier, which serves the
-# app metrics scraped by User Workload Monitoring via the components'
-# ServiceMonitors (the llm namespace lacks
-# openshift.io/cluster-monitoring, so openshift-monitoring's cluster
-# Prometheus does not select it; the user-workload Prometheus does).
-#
-# Project-level (base) rather than component-level: each Perses project allows
-# one default per plugin kind, and every llm component shares this single
-# PrometheusDatasource.
-# Namespace-scoped (llm project) rather than a PersesGlobalDatasource: llm is
-# the only consumer, and the scope limits who can select the datasource in
-# Perses. Authentication is per-user — the Perses server runs with Kubernetes
-# auth+authz (delegated), so each caller's own bearer token is forwarded to
-# thanos-querier, where kube-rbac-proxy-web authorizes it via a
-# SubjectAccessReview for monitoring.coreos.com/prometheuses/api. No shared
-# service-account credential is embedded, so data access stays per-user
-# regardless of the datasource scope.
-#
-# TLS: the perses-operator turns client.tls below into a Perses Secret named
-# <datasource>-secret (here: thanos-querier-secret) carrying tlsConfig.caFile,
-# and the datasource must reference it via proxy.spec.secret — without that
-# link the stored datasource carries no TLS config, Perses falls back to the
-# system root pool, and thanos-querier (service-ca signed) fails verification
-# with "x509: certificate signed by unknown authority". Same shape as the
-# COO-shipped datasources and the RH docs example.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDatasource
 metadata:

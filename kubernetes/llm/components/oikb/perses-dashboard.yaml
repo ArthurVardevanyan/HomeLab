@@ -1,0 +1,165 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: oikb
+  namespace: llm
+  annotations:
+    perses.dev/tags: "homelab,knowledge-base,llm"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: oikb
+      description: OIKB knowledge-base sync telemetry — sync and file-upload activity per source, sync duration percentiles and the running version.
+    duration: 24h
+    refreshInterval: 60s
+    panels:
+      syncActivity:
+        kind: Panel
+        spec:
+          display:
+            name: Sync Activity
+            description: Knowledge-base sync operations per second by source.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (source) (rate(oikb_sync_total[6h]))
+                    seriesNameFormat: "{{source}}"
+      filesUploaded:
+        kind: Panel
+        spec:
+          display:
+            name: Files Uploaded
+            description: Files uploaded per second by source.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (source) (rate(oikb_files_uploaded_total[6h]))
+                    seriesNameFormat: "{{source}}"
+      syncDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Sync Duration
+            description: Sync duration percentiles (p50 / p95) over the last 6h, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.5, sum by (le) (rate(oikb_sync_duration_seconds_bucket[6h])))
+                    seriesNameFormat: p50
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(oikb_sync_duration_seconds_bucket[6h])))
+                    seriesNameFormat: p95
+      oikbVersion:
+        kind: Panel
+        spec:
+          display:
+            name: Version
+            description: Running OIKB version (oikb_info).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Version
+                  name: version
+                - hide: true
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: oikb_info
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Sync
+          items:
+            - content:
+                $ref: "#/spec/panels/syncActivity"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/filesUploaded"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Duration and Version
+          items:
+            - content:
+                $ref: "#/spec/panels/syncDuration"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/oikbVersion"
+              height: 8
+              width: 12
+              x: 12
+              y: 0

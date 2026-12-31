@@ -41,7 +41,7 @@ spec:
         spec:
           display:
             name: Models
-            description: Number of litellm deployments reporting state.
+            description: Number of distinct LiteLLM deployments reporting state.
           plugin:
             kind: StatChart
             spec:
@@ -55,7 +55,7 @@ spec:
                 plugin:
                   kind: PrometheusTimeSeriesQuery
                   spec:
-                    query: count(litellm_deployment_state)
+                    query: count(max by (litellm_model_name, model_id, api_base) (litellm_deployment_state))
       totalApiCalls:
         kind: Panel
         spec:
@@ -279,7 +279,7 @@ spec:
         spec:
           display:
             name: Model Availability
-            description: litellm deployment state per model.
+            description: LiteLLM deployment state per model endpoint. 0 is healthy, 1 is a partial outage, and 2 is a complete outage.
           plugin:
             kind: TimeSeriesChart
             spec:
@@ -299,8 +299,8 @@ spec:
                 plugin:
                   kind: PrometheusTimeSeriesQuery
                   spec:
-                    query: litellm_deployment_state
-                    seriesNameFormat: "{{litellm_model_name}}"
+                    query: max by (litellm_model_name, model_id, api_base) (litellm_deployment_state)
+                    seriesNameFormat: "{{litellm_model_name}} - {{api_base}}"
       callsPerModel:
         kind: Panel
         spec:
@@ -328,6 +328,215 @@ spec:
                   spec:
                     query: litellm_deployment_total_requests_total
                     seriesNameFormat: "{{litellm_model_name}} - total"
+      ttft:
+        kind: Panel
+        spec:
+          display:
+            name: Time to First Token
+            description: p50/p95 time to first token per model group, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.5,sum by(le,model_group)(rate(litellm_llm_api_time_to_first_token_metric_bucket[5m])))
+                    seriesNameFormat: p50 {{model_group}}
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95,sum by(le,model_group)(rate(litellm_llm_api_time_to_first_token_metric_bucket[5m])))
+                    seriesNameFormat: p95 {{model_group}}
+      requestLatency:
+        kind: Panel
+        spec:
+          display:
+            name: Request Latency
+            description: p50/p95 end-to-end request latency per model group, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.5,sum by(le,model_group)(rate(litellm_request_total_latency_metric_bucket[5m])))
+                    seriesNameFormat: p50 {{model_group}}
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95,sum by(le,model_group)(rate(litellm_request_total_latency_metric_bucket[5m])))
+                    seriesNameFormat: p95 {{model_group}}
+      queueTime:
+        kind: Panel
+        spec:
+          display:
+            name: Queue Time
+            description: p50/p95 request queue time per model, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.5,sum by(le,model)(rate(litellm_request_queue_time_seconds_bucket[5m])))
+                    seriesNameFormat: p50 {{model}}
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95,sum by(le,model)(rate(litellm_request_queue_time_seconds_bucket[5m])))
+                    seriesNameFormat: p95 {{model}}
+      cacheHitRatio:
+        kind: Panel
+        spec:
+          display:
+            name: Cache Hit Ratio
+            description: Share of prompt-cache lookups that hit, as a ratio of 0 to 1.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: percent-decimal
+              sparkline: {}
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#F2495C"
+                    value: 0
+                  - color: "#FFC10A"
+                    value: 0.4
+                  - color: "#73BF69"
+                    value: 0.8
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(litellm_cache_hits_metric_total[5m]))/(sum(rate(litellm_cache_hits_metric_total[5m]))+sum(rate(litellm_cache_misses_metric_total[5m])))
+      unhealthyDeployments:
+        kind: Panel
+        spec:
+          display:
+            name: Unhealthy Deployments
+            description: Distinct LiteLLM deployments reporting a partial or complete outage right now.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#F2495C"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count(max by (litellm_model_name, model_id, api_base) (litellm_deployment_state) > 0)
+      failedFallbacks:
+        kind: Panel
+        spec:
+          display:
+            name: Failed Fallbacks (5m)
+            description: Deployment fallback attempts that failed in the last 5 minutes.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#F2495C"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(increase(litellm_deployment_failed_fallbacks_total[5m]))
+      inFlight:
+        kind: Panel
+        spec:
+          display:
+            name: In-Flight Requests
+            description: LiteLLM requests currently being processed.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(litellm_in_flight_requests)
     layouts:
       - kind: Grid
         spec:
@@ -425,4 +634,56 @@ spec:
               height: 8
               width: 12
               x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Request Latency
+          items:
+            - content:
+                $ref: "#/spec/panels/ttft"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/requestLatency"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/queueTime"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Cache & Reliability
+          items:
+            - content:
+                $ref: "#/spec/panels/cacheHitRatio"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/unhealthyDeployments"
+              height: 8
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/failedFallbacks"
+              height: 8
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/inFlight"
+              height: 8
+              width: 6
+              x: 18
               y: 0

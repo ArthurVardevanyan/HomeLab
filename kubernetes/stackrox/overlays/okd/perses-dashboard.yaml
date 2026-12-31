@@ -1,0 +1,390 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: stackrox
+  namespace: stackrox
+  annotations:
+    perses.dev/tags: "homelab,security,stackrox"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: stackrox
+      description: StackRox Central telemetry — secured clusters, nodes and vCPUs, uptime, PostgreSQL database size and connections, registry client activity, scan duration, cache hit rate and gRPC errors.
+    duration: 24h
+    refreshInterval: 60s
+    panels:
+      securedClusters:
+        kind: Panel
+        spec:
+          display:
+            name: Secured Clusters
+            description: Number of secured clusters.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rox_central_secured_clusters)
+      securedNodes:
+        kind: Panel
+        spec:
+          display:
+            name: Secured Nodes
+            description: Number of secured nodes.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rox_central_secured_nodes)
+      securedVcpus:
+        kind: Panel
+        spec:
+          display:
+            name: Secured vCPUs
+            description: Total secured vCPUs.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rox_central_secured_vcpus)
+      uptime:
+        kind: Panel
+        spec:
+          display:
+            name: Uptime
+            description: Central uptime in seconds.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: seconds
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rox_central_uptime_seconds
+      dbSize:
+        kind: Panel
+        spec:
+          display:
+            name: Database Size
+            description: PostgreSQL database size.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decbytes
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rox_central_postgres_db_size_bytes)
+      registryActivity:
+        kind: Panel
+        spec:
+          display:
+            name: Registry Client Requests
+            description: Registry client requests per second by response code.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (code) (rate(rox_central_registry_client_requests_total[5m]))
+                    seriesNameFormat: "{{code}}"
+      scanDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Scan Duration
+            description: Scan duration p95, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(rox_central_scan_duration_bucket[5m])))
+                    seriesNameFormat: p95
+      cacheHitRatio:
+        kind: Panel
+        spec:
+          display:
+            name: Cache Hit Ratio
+            description: Cache hit ratio (hits / (hits + misses)).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent-decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(rox_central_cache_hit_total[5m])) / (sum(rate(rox_central_cache_hit_total[5m])) + sum(rate(rox_central_cache_miss_total[5m])))
+                    seriesNameFormat: Hit Ratio
+      dbConnections:
+        kind: Panel
+        spec:
+          display:
+            name: Database Connections
+            description: PostgreSQL connections by state versus the maximum.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (state) (rox_central_postgres_total_connections)
+                    seriesNameFormat: "{{state}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rox_central_postgres_maximum_db_connections)
+                    seriesNameFormat: Maximum
+      grpcErrors:
+        kind: Panel
+        spec:
+          display:
+            name: gRPC Errors
+            description: gRPC errors by code.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (Code) (rox_central_grpc_error)
+                    seriesNameFormat: "{{Code}}"
+      centralInfo:
+        kind: Panel
+        spec:
+          display:
+            name: Central Info
+            description: Running Central version and build metadata (rox_central_info).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Version
+                  name: central_version
+                - enableSorting: true
+                  header: Build
+                  name: build
+                - enableSorting: true
+                  header: Install Method
+                  name: install_method
+                - enableSorting: true
+                  header: Hosting
+                  name: hosting
+                - hide: true
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rox_central_info
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/securedClusters"
+              height: 8
+              width: 4
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/securedNodes"
+              height: 8
+              width: 4
+              x: 4
+              y: 0
+            - content:
+                $ref: "#/spec/panels/securedVcpus"
+              height: 8
+              width: 4
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/uptime"
+              height: 8
+              width: 4
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/dbSize"
+              height: 8
+              width: 4
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Activity
+          items:
+            - content:
+                $ref: "#/spec/panels/registryActivity"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/scanDuration"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/cacheHitRatio"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Database and Errors
+          items:
+            - content:
+                $ref: "#/spec/panels/dbConnections"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/grpcErrors"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/centralInfo"
+              height: 8
+              width: 24
+              x: 0
+              y: 8

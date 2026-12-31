@@ -1,0 +1,368 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: quay
+  namespace: quay
+  annotations:
+    perses.dev/tags: "homelab,registry,quay"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: quay
+      description: Quay registry telemetry — storage used, user/repository/robot counts, image pull/push activity, authentication attempts, request latency, database pool usage and worker activity.
+    duration: 24h
+    refreshInterval: 60s
+    panels:
+      storageUsed:
+        kind: Panel
+        spec:
+          display:
+            name: Storage Used
+            description: Total registry storage used (summed across processes).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decbytes
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(quay_registry_total_used_bytes)
+      users:
+        kind: Panel
+        spec:
+          display:
+            name: Users
+            description: Total user rows.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(quay_user_rows)
+      repositories:
+        kind: Panel
+        spec:
+          display:
+            name: Repositories
+            description: Total repository rows.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(quay_repository_rows)
+      robots:
+        kind: Panel
+        spec:
+          display:
+            name: Robots
+            description: Total robot account rows.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(quay_robot_rows)
+      registryActivity:
+        kind: Panel
+        spec:
+          display:
+            name: Registry Activity
+            description: Image pulls and pushes per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(quay_registry_image_pulls_total[5m]))
+                    seriesNameFormat: Pulls
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(quay_registry_image_pushes_total[5m]))
+                    seriesNameFormat: Pushes
+      pushBytes:
+        kind: Panel
+        spec:
+          display:
+            name: Pushed Bytes
+            description: Bytes pushed per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(quay_registry_image_pushed_bytes_total[5m]))
+                    seriesNameFormat: Pushed
+      authAttempts:
+        kind: Panel
+        spec:
+          display:
+            name: Authentication Attempts
+            description: Authentication attempts per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(quay_authentication_attempts_total[5m]))
+                    seriesNameFormat: Attempts
+      requestLatency:
+        kind: Panel
+        spec:
+          display:
+            name: Request Latency
+            description: HTTP request duration p95, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(quay_request_duration_seconds_bucket[5m])))
+                    seriesNameFormat: p95
+      dbPool:
+        kind: Panel
+        spec:
+          display:
+            name: Database Pool
+            description: Pooled database connections in use vs available.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(quay_db_pooled_connections_in_use)
+                    seriesNameFormat: In Use
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(quay_db_pooled_connections_available)
+                    seriesNameFormat: Available
+      workers:
+        kind: Panel
+        spec:
+          display:
+            name: Workers
+            description: Worker operations in progress and repository mirror workers active.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(quay_worker_operation_in_progress)
+                    seriesNameFormat: Operations In Progress
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(quay_repository_mirror_workers_active)
+                    seriesNameFormat: Mirror Workers Active
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/storageUsed"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/users"
+              height: 8
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/repositories"
+              height: 8
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/robots"
+              height: 8
+              width: 6
+              x: 18
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Registry
+          items:
+            - content:
+                $ref: "#/spec/panels/registryActivity"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/pushBytes"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/authAttempts"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+            - content:
+                $ref: "#/spec/panels/requestLatency"
+              height: 8
+              width: 8
+              x: 0
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: Database and Workers
+          items:
+            - content:
+                $ref: "#/spec/panels/dbPool"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/workers"
+              height: 8
+              width: 12
+              x: 12
+              y: 0

@@ -1,0 +1,496 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: ceph
+  namespace: rook-ceph
+  annotations:
+    perses.dev/tags: "homelab,storage,ceph"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: ceph
+      description: Ceph storage cluster telemetry — health, capacity, OSD status/usage and latency, placement-group states, object health, per-pool storage and monitor sessions.
+    duration: 1h
+    refreshInterval: 30s
+    panels:
+      healthStatus:
+        kind: Panel
+        spec:
+          display:
+            name: Cluster Health
+            description: Ceph health status (0 = OK, 1 = WARNING, 2 = ERROR).
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              max: 2
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#299c46"
+                    value: 0
+                  - color: "#ED9128"
+                    value: 1
+                  - color: "#d44a3a"
+                    value: 2
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_health_status
+      capacityUsage:
+        kind: Panel
+        spec:
+          display:
+            name: Capacity Usage
+            description: Share of cluster capacity used (0-1). Yellow at 0.75, red at 0.85 (nearfull ratio).
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: percent-decimal
+              max: 1
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#299c46"
+                    value: 0
+                  - color: "#ED9128"
+                    value: 0.75
+                  - color: "#d44a3a"
+                    value: 0.85
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_cluster_total_used_bytes / ceph_cluster_total_bytes
+      osdUpIn:
+        kind: Panel
+        spec:
+          display:
+            name: OSDs Up and In
+            description: Number of OSDs up and in.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(ceph_osd_up)
+                    seriesNameFormat: Up
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(ceph_osd_in)
+                    seriesNameFormat: In
+      capacity:
+        kind: Panel
+        spec:
+          display:
+            name: Cluster Capacity
+            description: Total and used cluster capacity.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decbytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_cluster_total_bytes
+                    seriesNameFormat: Total
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_cluster_total_used_bytes
+                    seriesNameFormat: Used
+      osdTable:
+        kind: Panel
+        spec:
+          display:
+            name: OSD Status
+            description: Per-OSD status metrics (long format) — up/in state, CRUSH weight, used percentage, placement groups and apply/commit latency.
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: OSD
+                  name: ceph_daemon
+                - enableSorting: true
+                  header: Metric
+                  name: metric
+                - header: Value
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_up, "metric", "Up", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_in, "metric", "In", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_weight, "metric", "Weight", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_stat_bytes_used / ceph_osd_stat_bytes * 100, "metric", "Used (%)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_numpg, "metric", "PGs", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_apply_latency_ms, "metric", "Apply Latency (ms)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_commit_latency_ms, "metric", "Commit Latency (ms)", "", "")
+      osdUsage:
+        kind: Panel
+        spec:
+          display:
+            name: OSD Usage
+            description: Used bytes per OSD over time (one series per ceph_daemon).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decbytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_osd_stat_bytes_used
+                    seriesNameFormat: "{{ceph_daemon}}"
+      osdLatency:
+        kind: Panel
+        spec:
+          display:
+            name: OSD Latency
+            description: Maximum OSD apply and commit latency across OSDs, in milliseconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: milliseconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(ceph_osd_apply_latency_ms)
+                    seriesNameFormat: Apply
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(ceph_osd_commit_latency_ms)
+                    seriesNameFormat: Commit
+      pgStates:
+        kind: Panel
+        spec:
+          display:
+            name: Placement Group States
+            description: Total, active, clean and peered placement groups.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(ceph_pg_total)
+                    seriesNameFormat: Total
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(ceph_pg_active)
+                    seriesNameFormat: Active
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(ceph_pg_clean)
+                    seriesNameFormat: Clean
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(ceph_pg_peered)
+                    seriesNameFormat: Peered
+      objectHealth:
+        kind: Panel
+        spec:
+          display:
+            name: Object Health
+            description: Degraded, misplaced and unfound objects (all should be 0).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_num_objects_degraded
+                    seriesNameFormat: Degraded
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_num_objects_misplaced
+                    seriesNameFormat: Misplaced
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_num_objects_unfound
+                    seriesNameFormat: Unfound
+      poolStored:
+        kind: Panel
+        spec:
+          display:
+            name: Pool Storage
+            description: Stored bytes per pool (pool_id).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Pool ID
+                  name: pool_id
+                - header: Stored
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_pool_stored
+      monSessions:
+        kind: Panel
+        spec:
+          display:
+            name: Monitor Sessions
+            description: Client sessions per Ceph monitor (ceph_daemon).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_mon_num_sessions
+                    seriesNameFormat: "{{ceph_daemon}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/healthStatus"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/capacityUsage"
+              height: 8
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/osdUpIn"
+              height: 8
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/capacity"
+              height: 8
+              width: 6
+              x: 18
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: OSDs
+          items:
+            - content:
+                $ref: "#/spec/panels/osdTable"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/osdUsage"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/osdLatency"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Placement Groups
+          items:
+            - content:
+                $ref: "#/spec/panels/pgStates"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/objectHealth"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Pools and Monitors
+          items:
+            - content:
+                $ref: "#/spec/panels/poolStored"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/monSessions"
+              height: 8
+              width: 12
+              x: 12
+              y: 0

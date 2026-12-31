@@ -1,0 +1,245 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: immich
+  namespace: immich
+  annotations:
+    perses.dev/tags: "homelab,photos,immich"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: immich
+      description: Immich telemetry — user count, active background-queue depth, completed-task throughput and machine-learning job success/failure rates.
+    duration: 24h
+    refreshInterval: 60s
+    panels:
+      users:
+        kind: Panel
+        spec:
+          display:
+            name: Users
+            description: Total registered users (global gauge, identical across pods).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(immich_users_total)
+      activeQueues:
+        kind: Panel
+        spec:
+          display:
+            name: Active Background Queues
+            description: Currently active background tasks per queue (summed across pods; 0 = idle).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(immich_queues_thumbnail_generation_active)
+                    seriesNameFormat: Thumbnail Generation
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(immich_queues_face_detection_active)
+                    seriesNameFormat: Face Detection
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(immich_queues_facial_recognition_active)
+                    seriesNameFormat: Facial Recognition
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(immich_queues_ocr_active)
+                    seriesNameFormat: OCR
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(immich_queues_smart_search_active)
+                    seriesNameFormat: Smart Search
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(immich_queues_metadata_extraction_active)
+                    seriesNameFormat: Metadata Extraction
+      completedTasks:
+        kind: Panel
+        spec:
+          display:
+            name: Completed Tasks
+            description: Background tasks completed per second (background task and thumbnail queues).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(immich_queues_background_task_completed_total[1h]))
+                    seriesNameFormat: Background Tasks
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(immich_queues_thumbnail_generation_completed_total[1h]))
+                    seriesNameFormat: Thumbnails
+      thumbnailJobs:
+        kind: Panel
+        spec:
+          display:
+            name: Thumbnail Jobs
+            description: Thumbnail generation job successes vs failures per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(immich_jobs_asset_generate_thumbnails_success_total[1h]))
+                    seriesNameFormat: Success
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(immich_jobs_asset_generate_thumbnails_failed_total[1h]))
+                    seriesNameFormat: Failed
+      mlJobs:
+        kind: Panel
+        spec:
+          display:
+            name: Machine Learning Jobs
+            description: OCR and smart-search job successes per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(immich_jobs_ocr_success_total[1h]))
+                    seriesNameFormat: OCR
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(immich_jobs_smart_search_success_total[1h]))
+                    seriesNameFormat: Smart Search
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/users"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/activeQueues"
+              height: 8
+              width: 18
+              x: 6
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Jobs
+          items:
+            - content:
+                $ref: "#/spec/panels/completedTasks"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/thumbnailJobs"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/mlJobs"
+              height: 8
+              width: 8
+              x: 16
+              y: 0

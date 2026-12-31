@@ -1,0 +1,175 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: deployment-validation
+  namespace: deployment-validation-operator
+  annotations:
+    perses.dev/tags: "homelab,security,policy"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: deployment-validation
+      description: Deployment Validation Operator telemetry — total security-posture violations, violations per check and violations per namespace.
+    duration: 24h
+    refreshInterval: 60s
+    panels:
+      totalViolations:
+        kind: Panel
+        spec:
+          display:
+            name: Total Violations
+            description: Total number of workload policy violations detected across all checks.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#299c46"
+                    value: 0
+                  - color: "#ED9128"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count({__name__=~"deployment_validation_operator_.+"})
+      violationsByCheck:
+        kind: Panel
+        spec:
+          display:
+            name: Violations by Check
+            description: Number of violating workloads per security-posture check.
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Check
+                  name: check
+                - header: Violations
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_run_as_non_root), "check", "Run As Non-Root", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_privilege_escalation_container), "check", "Privilege Escalation", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_privileged_container), "check", "Privileged Container", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_non_isolated_pod), "check", "Non-Isolated Pod", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_unset_cpu_requirements), "check", "Unset CPU Requirements", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_unset_memory_requirements), "check", "Unset Memory Requirements", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_host_network), "check", "Host Network", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_pdb_min_available), "check", "PDB minAvailable", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_host_pid), "check", "Host PID", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(count(deployment_validation_operator_unsafe_sysctls), "check", "Unsafe sysctls", "", "")
+      violationsByNamespace:
+        kind: Panel
+        spec:
+          display:
+            name: Violations by Namespace
+            description: Number of violations per namespace (exported_namespace is the violating workload's namespace).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Namespace
+                  name: exported_namespace
+                - header: Violations
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count by (exported_namespace) ({__name__=~"deployment_validation_operator_.+"})
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/totalViolations"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/violationsByCheck"
+              height: 8
+              width: 18
+              x: 6
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Namespaces
+          items:
+            - content:
+                $ref: "#/spec/panels/violationsByNamespace"
+              height: 8
+              width: 24
+              x: 0
+              y: 0

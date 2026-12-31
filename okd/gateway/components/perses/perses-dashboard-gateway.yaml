@@ -1,0 +1,411 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: gateway
+  namespace: openshift-ingress
+  annotations:
+    perses.dev/tags: "homelab,ingress,gateway,envoy,istio"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: OpenShift Gateway
+      description: Envoy and Istio telemetry for the internal and external OpenShift gateways.
+    duration: 6h
+    refreshInterval: 1m
+    panels:
+      gatewayPodsUp:
+        kind: Panel
+        spec:
+          display:
+            name: Gateway Pods Up
+            description: Internal and external gateway pods reporting metrics.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#F2495C"
+                    value: 0
+                  - color: "#FFC10A"
+                    value: 1
+                  - color: "#73BF69"
+                    value: 2
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(up{service=~"https-gateway-.*-metrics"})
+      controlPlaneProxies:
+        kind: Panel
+        spec:
+          display:
+            name: Control Plane Proxies
+            description: Gateways connected to the OpenShift Gateway control plane.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#F2495C"
+                    value: 0
+                  - color: "#73BF69"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(pilot_xds)
+      controlPlaneObjects:
+        kind: Panel
+        spec:
+          display:
+            name: Control Plane Objects
+            description: Kubernetes Services and virtual Services known to the gateway control plane.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: pilot_services
+                    seriesNameFormat: "services"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: pilot_virt_services
+                    seriesNameFormat: "virtual services"
+      configSizeP95:
+        kind: Panel
+        spec:
+          display:
+            name: Config Size (p95)
+            description: 95th percentile XDS configuration size in bytes by configuration type.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le, type) (rate(pilot_xds_config_size_bytes_bucket[5m])))
+                    seriesNameFormat: "{{type}}"
+      requestsByCode:
+        kind: Panel
+        spec:
+          display:
+            name: Requests/sec by Response Code
+            description: Gateway response rate grouped by HTTP status code.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (response_code) (rate(istio_requests_total{source_workload=~"https-gateway.*",reporter="source"}[5m]))
+                    seriesNameFormat: "{{response_code}}"
+      requestRateByGateway:
+        kind: Panel
+        spec:
+          display:
+            name: Request Rate by Gateway
+            description: Request rate reported by the internal and external gateways.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (source_workload) (rate(istio_requests_total{source_workload=~"https-gateway.*",reporter="source"}[5m]))
+                    seriesNameFormat: "{{source_workload}}"
+      topDestinations:
+        kind: Panel
+        spec:
+          display:
+            name: Top Destinations by Request Rate
+            description: Top 10 backend Services by request rate.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: topk(10, sum by (destination_service_namespace, destination_service_name) (rate(istio_requests_total{source_workload=~"https-gateway.*",reporter="source"}[5m])))
+                    seriesNameFormat: "{{destination_service_namespace}}/{{destination_service_name}}"
+      latencyP95:
+        kind: Panel
+        spec:
+          display:
+            name: Request Latency (p95)
+            description: 95th percentile request duration in milliseconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: milliseconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le, source_workload) (rate(istio_request_duration_milliseconds_bucket{source_workload=~"https-gateway.*"}[5m])))
+                    seriesNameFormat: "{{source_workload}}"
+      bytesThroughput:
+        kind: Panel
+        spec:
+          display:
+            name: Bytes/sec
+            description: Gateway request and response payload rate in bytes/sec.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(istio_request_bytes_sum{source_workload=~"https-gateway.*"}[5m]))
+                    seriesNameFormat: "requests"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(istio_response_bytes_sum{source_workload=~"https-gateway.*"}[5m]))
+                    seriesNameFormat: "responses"
+      upstreamConnections:
+        kind: Panel
+        spec:
+          display:
+            name: Active Upstream Connections
+            description: Envoy upstream connections per gateway.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (service) (envoy_cluster_upstream_cx_active)
+                    seriesNameFormat: "{{service}}"
+      upstreamFailures:
+        kind: Panel
+        spec:
+          display:
+            name: Upstream Failures/sec
+            description: Envoy upstream connection failures and request timeouts per gateway.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (service) (rate(envoy_cluster_upstream_cx_connect_fail[5m]))
+                    seriesNameFormat: "{{service}} connect failures"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (service) (rate(envoy_cluster_upstream_rq_timeout[5m]))
+                    seriesNameFormat: "{{service}} timeouts"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Gateway Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/gatewayPodsUp"
+              height: 4
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/controlPlaneProxies"
+              height: 4
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/controlPlaneObjects"
+              height: 4
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/configSizeP95"
+              height: 4
+              width: 6
+              x: 18
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Request Traffic
+          items:
+            - content:
+                $ref: "#/spec/panels/requestsByCode"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/requestRateByGateway"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/topDestinations"
+              height: 8
+              width: 12
+              x: 0
+              y: 8
+            - content:
+                $ref: "#/spec/panels/latencyP95"
+              height: 8
+              width: 12
+              x: 12
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: Throughput & Upstream Health
+          items:
+            - content:
+                $ref: "#/spec/panels/bytesThroughput"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/upstreamConnections"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/upstreamFailures"
+              height: 8
+              width: 12
+              x: 0
+              y: 8
