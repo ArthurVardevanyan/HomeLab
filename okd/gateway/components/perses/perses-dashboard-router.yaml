@@ -1,0 +1,294 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: router
+  namespace: openshift-ingress
+  annotations:
+    perses.dev/tags: "homelab,ingress,router"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: OpenShift Router
+      description: HAProxy router telemetry — session saturation, response codes, route traffic and backend errors.
+    duration: 1h
+    refreshInterval: 1m
+    panels:
+      routerUp:
+        kind: Panel
+        spec:
+          display:
+            name: Router Pods Up
+            description: Router pods reporting HAProxy up.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#F2495C"
+                    value: 0
+                  - color: "#73BF69"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(haproxy_up)
+      downBackends:
+        kind: Panel
+        spec:
+          display:
+            name: Down Backends
+            description: Router backends reporting down state right now.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#F2495C"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count(haproxy_backend_up==0)
+      currentSessions:
+        kind: Panel
+        spec:
+          display:
+            name: Current Sessions
+            description: HAProxy frontends current in-flight sessions.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(haproxy_frontend_current_sessions)
+      maxConnections:
+        kind: Panel
+        spec:
+          display:
+            name: Max Connections
+            description: Configured HAProxy connection limit across router pods.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(haproxy_max_connections)
+      responsesByCode:
+        kind: Panel
+        spec:
+          display:
+            name: HTTP Responses/sec by Code
+            description: Frontend response rate grouped by status-code class.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by(code)(rate(haproxy_frontend_http_responses_total[5m]))
+                    seriesNameFormat: "{{code}}"
+      topRoutes:
+        kind: Panel
+        spec:
+          display:
+            name: Top Routes by Response Rate
+            description: Top 10 OpenShift routes by backend response rate.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: topk(10,sum by(route)(rate(haproxy_backend_http_responses_total[5m])))
+                    seriesNameFormat: "{{route}}"
+      connectionErrors:
+        kind: Panel
+        spec:
+          display:
+            name: Backend Connection Errors/sec
+            description: Backend connection errors rate per backend.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by(backend)(rate(haproxy_backend_connection_errors_total[5m]))
+                    seriesNameFormat: "{{backend}}"
+      bytesThroughput:
+        kind: Panel
+        spec:
+          display:
+            name: Network Throughput
+            description: Frontend bytes in/out per second (values are bytes/sec).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(haproxy_frontend_bytes_in_total[5m]))
+                    seriesNameFormat: "in"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(haproxy_frontend_bytes_out_total[5m]))
+                    seriesNameFormat: "out"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Router Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/routerUp"
+              height: 4
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/downBackends"
+              height: 4
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/currentSessions"
+              height: 4
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/maxConnections"
+              height: 4
+              width: 6
+              x: 18
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Response Traffic
+          items:
+            - content:
+                $ref: "#/spec/panels/responsesByCode"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/topRoutes"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Errors & Throughput
+          items:
+            - content:
+                $ref: "#/spec/panels/connectionErrors"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/bytesThroughput"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
