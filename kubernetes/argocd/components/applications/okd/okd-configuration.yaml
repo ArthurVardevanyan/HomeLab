@@ -21,8 +21,14 @@ spec:
     path: okd/okd-configuration/overlays/okd
     repoURL: https://git.arthurvardevanyan.com/ArthurVardevanyan/HomeLab
     targetRevision: HEAD
-    plugin:
-      name: argocd-vault-plugin-kustomize
+  # spec.clusterID is injected at runtime by the secret-patcher Job (Vault ->
+  # ESO -> check-then-patch); the manifest carries a CI-valid placeholder.
+  ignoreDifferences:
+    - group: config.openshift.io
+      kind: ClusterVersion
+      name: version
+      jsonPointers:
+        - /spec/clusterID
   syncPolicy:
     syncOptions:
       - ServerSideApply=true
