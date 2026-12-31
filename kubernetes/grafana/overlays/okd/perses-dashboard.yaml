@@ -1,0 +1,355 @@
+---
+# Net-new Perses dashboard for Grafana. Grafana previously had no Perses
+# dashboard; this covers the grafana_* series exported by the grafana pods
+# (namespace grafana) and served by the thanos-querier datasource of the
+# grafana Perses project (overlays/okd/perses-datasource.yaml, the project
+# default — queries omit the datasource ref).
+#
+# Notes:
+# - Grafana runs 2 pods (HA). Global-state gauges (user/org/dashboard counts)
+#   report the same value from every pod, so they use max(); per-pod counters
+#   and gauges are additive, so they use sum().
+# - Units: counts in decimal, durations in seconds, rates in ops/sec. Perses
+#   has no Grafana unit.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: grafana
+  namespace: grafana
+  annotations:
+    perses.dev/tags: "homelab,observability,grafana"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: grafana
+      description: Grafana telemetry — user, organization, dashboard and datasource counts, active users and alerts, API response activity, HTTP request latency and workqueue depth.
+    duration: 24h
+    refreshInterval: 60s
+    panels:
+      users:
+        kind: Panel
+        spec:
+          display:
+            name: Users
+            description: Total registered users (global gauge, identical across pods).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(grafana_stat_total_users)
+      orgs:
+        kind: Panel
+        spec:
+          display:
+            name: Organizations
+            description: Total organizations (global gauge).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(grafana_stat_total_orgs)
+      dashboards:
+        kind: Panel
+        spec:
+          display:
+            name: Dashboards
+            description: Total dashboards (global gauge).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(grafana_stat_totals_dashboard)
+      datasources:
+        kind: Panel
+        spec:
+          display:
+            name: Data Sources
+            description: Total datasources across all plugins (summed per plugin).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(grafana_stat_totals_datasource)
+      activeUsers:
+        kind: Panel
+        spec:
+          display:
+            name: Active Users
+            description: Active users (global gauge).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(grafana_stat_active_users)
+      activeAlerts:
+        kind: Panel
+        spec:
+          display:
+            name: Active Alerts
+            description: Currently active alerts (global gauge).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#299c46"
+                    value: 0
+                  - color: "#F2495C"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(grafana_alerting_active_alerts)
+      apiResponses:
+        kind: Panel
+        spec:
+          display:
+            name: API Responses
+            description: API responses per second by status code.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (code) (rate(grafana_api_response_status_total[5m]))
+                    seriesNameFormat: "{{code}}"
+      httpLatency:
+        kind: Panel
+        spec:
+          display:
+            name: HTTP Request Latency
+            description: HTTP request duration percentiles (p50 / p95), in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.5, sum by (le) (rate(grafana_http_request_duration_seconds_bucket[5m])))
+                    seriesNameFormat: p50
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(grafana_http_request_duration_seconds_bucket[5m])))
+                    seriesNameFormat: p95
+      httpInFlight:
+        kind: Panel
+        spec:
+          display:
+            name: HTTP Requests In Flight
+            description: HTTP requests currently being processed.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(grafana_http_request_in_flight)
+                    seriesNameFormat: In Flight
+      workqueueDepth:
+        kind: Panel
+        spec:
+          display:
+            name: Workqueue Depth
+            description: Pending work items per workqueue.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (name) (grafana_workqueue_depth)
+                    seriesNameFormat: "{{name}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/users"
+              height: 8
+              width: 4
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/orgs"
+              height: 8
+              width: 4
+              x: 4
+              y: 0
+            - content:
+                $ref: "#/spec/panels/dashboards"
+              height: 8
+              width: 4
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/datasources"
+              height: 8
+              width: 4
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/activeUsers"
+              height: 8
+              width: 4
+              x: 16
+              y: 0
+            - content:
+                $ref: "#/spec/panels/activeAlerts"
+              height: 8
+              width: 4
+              x: 20
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: HTTP
+          items:
+            - content:
+                $ref: "#/spec/panels/apiResponses"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/httpLatency"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/httpInFlight"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+            - content:
+                $ref: "#/spec/panels/workqueueDepth"
+              height: 8
+              width: 24
+              x: 0
+              y: 8
