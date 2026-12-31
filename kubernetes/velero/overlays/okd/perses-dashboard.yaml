@@ -1,0 +1,277 @@
+---
+# Net-new Perses dashboard for Velero. Velero previously had no dashboard;
+# this covers the velero_* series scraped from the velero namespace and served
+# by the thanos-querier datasource of the velero Perses project
+# (overlays/okd/perses-datasource.yaml, the project default — queries omit the
+# datasource ref).
+#
+# Notes:
+# - velero_backup_last_status is 1 when the most recent scheduled backup
+#   succeeded; the table lists it per schedule.
+# - Backup histograms carry a schedule label, so duration percentiles are
+#   filtered by the $schedule variable and use a 24h rate window (scheduled
+#   backups are typically daily or less frequent).
+# - Units: durations and ages in seconds, tarball sizes in decbytes, counts in
+#   decimal. Perses has no backup-specific unit.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: velero
+  namespace: velero
+  annotations:
+    perses.dev/tags: "homelab,backup,velero"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: velero
+      description: Velero backup and restore telemetry — per-schedule backup status and age, backup duration, item errors, restore activity and backup tarball sizes.
+    duration: 24h
+    refreshInterval: 60s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: schedule
+          display:
+            name: Schedule
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: true
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: schedule
+              matchers:
+                - velero_backup_attempt_total
+    panels:
+      totalBackups:
+        kind: Panel
+        spec:
+          display:
+            name: Total Backups
+            description: Cumulative number of backups taken (velero_backup_total).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: velero_backup_total
+      backupLastStatus:
+        kind: Panel
+        spec:
+          display:
+            name: Last Backup Status
+            description: Status of the most recent backup per schedule (1 = success).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Schedule
+                  name: schedule
+                - header: Last Status (1=Success)
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: velero_backup_last_status{schedule=~"$schedule"}
+      lastSuccessfulBackupAge:
+        kind: Panel
+        spec:
+          display:
+            name: Age of Last Successful Backup
+            description: Time elapsed since the last successful backup per schedule, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: time() - velero_backup_last_successful_timestamp{schedule=~"$schedule"}
+                    seriesNameFormat: "{{schedule}}"
+      backupDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Backup Duration
+            description: Backup duration percentiles (p50 / p95) over the last 24h, in seconds.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.5, sum by (le) (rate(velero_backup_duration_seconds_bucket{schedule=~"$schedule"}[24h])))
+                    seriesNameFormat: p50
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le) (rate(velero_backup_duration_seconds_bucket{schedule=~"$schedule"}[24h])))
+                    seriesNameFormat: p95
+      restoreActivity:
+        kind: Panel
+        spec:
+          display:
+            name: Restore Activity
+            description: Restore attempts, successes and failures per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(velero_restore_attempt_total[1h]))
+                    seriesNameFormat: Attempts
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(velero_restore_success_total[1h]))
+                    seriesNameFormat: Success
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(velero_restore_failed_total[1h]))
+                    seriesNameFormat: Failed
+      tarballSize:
+        kind: Panel
+        spec:
+          display:
+            name: Backup Tarball Size
+            description: Size of the most recent backup tarball per schedule.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decbytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: velero_backup_tarball_size_bytes{schedule=~"$schedule"}
+                    seriesNameFormat: "{{schedule}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Backups
+          items:
+            - content:
+                $ref: "#/spec/panels/totalBackups"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/backupLastStatus"
+              height: 8
+              width: 18
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/lastSuccessfulBackupAge"
+              height: 8
+              width: 12
+              x: 0
+              y: 8
+            - content:
+                $ref: "#/spec/panels/backupDuration"
+              height: 8
+              width: 12
+              x: 12
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: Restores
+          items:
+            - content:
+                $ref: "#/spec/panels/restoreActivity"
+              height: 8
+              width: 24
+              x: 0
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Storage
+          items:
+            - content:
+                $ref: "#/spec/panels/tarballSize"
+              height: 8
+              width: 24
+              x: 0
+              y: 0
