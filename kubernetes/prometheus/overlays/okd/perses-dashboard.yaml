@@ -1,0 +1,398 @@
+---
+# Perses port of kubernetes/grafana/base/dashboards/node-exporter.json (kept in
+# sync panel-for-panel). Queries target the thanos-querier datasource in the
+# prometheus Perses project (perses-datasource.yaml), which serves the node_*
+# host telemetry exported by the openshift-monitoring node-exporter DaemonSet
+# (cluster monitoring). The datasource is the project default, so queries omit
+# the datasource reference (the native Perses pattern, as in the COO-shipped
+# CNV dashboards).
+#
+# Adaptation vs. Grafana: Grafana queried the homelab Prometheus (series
+# carried job="kubernetes-pods"); the cluster backend carries
+# job="node-exporter" plus namespace/service/pod labels and instance=node name.
+# The $job and $instance template variables are reproduced as Perses
+# ListVariables (allowAllValue, regex matching via customAllValue ".*") so a
+# single node can be selected or all nodes shown. $__interval rate windows
+# become $__rate_interval (the Perses-supported macro).
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: node-exporter
+  namespace: prometheus
+  annotations:
+    perses.dev/tags: "homelab,nodes,infrastructure"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: node-exporter
+      description: Host (node) telemetry — CPU, load, memory, disk and network — from the openshift-monitoring node-exporter.
+    duration: 1h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: job
+          display:
+            name: Job
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: false
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: job
+              matchers:
+                - node_uname_info
+      - kind: ListVariable
+        spec:
+          name: instance
+          display:
+            name: Instance
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: false
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: instance
+              matchers:
+                - node_uname_info{job=~"$job"}
+    panels:
+      cpuUsage:
+        kind: Panel
+        spec:
+          display:
+            name: CPU Usage
+            description: CPU busy ratio per node (1 - idle), averaged across cores.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent-decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: 1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle", job=~"$job", instance=~"$instance"}[$__rate_interval]))
+                    seriesNameFormat: "{{instance}}"
+      loadAverage:
+        kind: Panel
+        spec:
+          display:
+            name: Load Average
+            description: 1m/5m/15m load average per node against logical core count.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: node_load1{job=~"$job", instance=~"$instance"}
+                    seriesNameFormat: "{{instance}} 1m"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: node_load5{job=~"$job", instance=~"$instance"}
+                    seriesNameFormat: "{{instance}} 5m"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: node_load15{job=~"$job", instance=~"$instance"}
+                    seriesNameFormat: "{{instance}} 15m"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count by (instance) (node_cpu_seconds_total{mode="idle", job=~"$job", instance=~"$instance"})
+                    seriesNameFormat: "{{instance}} logical cores"
+      memoryUsage:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Usage
+            description: Memory used, buffers, cached and free per node.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: node_memory_MemTotal_bytes{job=~"$job", instance=~"$instance"} - node_memory_MemFree_bytes{job=~"$job", instance=~"$instance"} - node_memory_Buffers_bytes{job=~"$job", instance=~"$instance"} - node_memory_Cached_bytes{job=~"$job", instance=~"$instance"}
+                    seriesNameFormat: "{{instance}} used"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: node_memory_Buffers_bytes{job=~"$job", instance=~"$instance"}
+                    seriesNameFormat: "{{instance}} buffers"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: node_memory_Cached_bytes{job=~"$job", instance=~"$instance"}
+                    seriesNameFormat: "{{instance}} cached"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: node_memory_MemFree_bytes{job=~"$job", instance=~"$instance"}
+                    seriesNameFormat: "{{instance}} free"
+      memoryUsageGauge:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Usage
+            description: Fleet-wide memory used percentage (100 - available/total).
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: percent
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#FADE2A"
+                    value: 70
+                  - color: "#F2495C"
+                    value: 90
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: 100 - (avg(node_memory_MemAvailable_bytes{job=~"$job", instance=~"$instance"}) / avg(node_memory_MemTotal_bytes{job=~"$job", instance=~"$instance"}) * 100)
+      diskIO:
+        kind: Panel
+        spec:
+          display:
+            name: Disk I/O
+            description: Per-device read/write throughput and io time.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(node_disk_read_bytes_total{job=~"$job", instance=~"$instance", device!=""}[$__rate_interval])
+                    seriesNameFormat: "{{instance}} {{device}} read"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(node_disk_written_bytes_total{job=~"$job", instance=~"$instance", device!=""}[$__rate_interval])
+                    seriesNameFormat: "{{instance}} {{device}} written"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(node_disk_io_time_seconds_total{job=~"$job", instance=~"$instance", device!=""}[$__rate_interval])
+                    seriesNameFormat: "{{instance}} {{device}} io time"
+      diskSpace:
+        kind: Panel
+        spec:
+          display:
+            name: Disk Space Usage
+            description: Total used vs available filesystem space across devices.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(max by (device) (node_filesystem_size_bytes{job=~"$job", instance=~"$instance", fstype!=""} - node_filesystem_avail_bytes{job=~"$job", instance=~"$instance", fstype!=""}))
+                    seriesNameFormat: used
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(max by (device) (node_filesystem_avail_bytes{job=~"$job", instance=~"$instance", fstype!=""}))
+                    seriesNameFormat: available
+      networkReceived:
+        kind: Panel
+        spec:
+          display:
+            name: Network Received
+            description: Per-device received throughput.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(node_network_receive_bytes_total{job=~"$job", instance=~"$instance", device!="lo"}[$__rate_interval])
+                    seriesNameFormat: "{{instance}} {{device}}"
+      networkTransmitted:
+        kind: Panel
+        spec:
+          display:
+            name: Network Transmitted
+            description: Per-device transmitted throughput.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(node_network_transmit_bytes_total{job=~"$job", instance=~"$instance", device!="lo"}[$__rate_interval])
+                    seriesNameFormat: "{{instance}} {{device}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Nodes
+          items:
+            - content:
+                $ref: "#/spec/panels/cpuUsage"
+              height: 7
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/loadAverage"
+              height: 7
+              width: 12
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/memoryUsage"
+              height: 7
+              width: 18
+              x: 0
+              y: 7
+            - content:
+                $ref: "#/spec/panels/memoryUsageGauge"
+              height: 7
+              width: 6
+              x: 18
+              y: 7
+            - content:
+                $ref: "#/spec/panels/diskIO"
+              height: 7
+              width: 12
+              x: 0
+              y: 14
+            - content:
+                $ref: "#/spec/panels/diskSpace"
+              height: 7
+              width: 12
+              x: 12
+              y: 14
+            - content:
+                $ref: "#/spec/panels/networkReceived"
+              height: 7
+              width: 12
+              x: 0
+              y: 21
+            - content:
+                $ref: "#/spec/panels/networkTransmitted"
+              height: 7
+              width: 12
+              x: 12
+              y: 21
