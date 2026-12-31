@@ -1,7 +1,7 @@
 # Prometheus
 
 ```bash
-kubectl kustomize kubernetes/prometheus/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/prometheus/overlays/okd | kubectl apply -f -
 ```
 
 ```bash

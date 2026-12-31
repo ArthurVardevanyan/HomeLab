@@ -12,7 +12,7 @@ retired) Crunchy Postgres Operator; see issue #1096.
   - [REF](#ref)
 
 ```bash
-kubectl kustomize kubernetes/postgres/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/postgres/overlays/okd | kubectl apply -f -
 ```
 
 ## REF

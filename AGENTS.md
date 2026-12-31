@@ -100,13 +100,14 @@ confirm with the user first.
 - After editing any `kustomization.yaml`, run
   `k8s-gitops-ci kustomize-fix -dir kubernetes/<app>` (or `-all`) to normalize
   field ordering.
-- Secrets: prefer **External Secrets Operator** (`ExternalSecret` pulling
+- Secrets: use **External Secrets Operator** (`ExternalSecret` pulling
   from Vault via the cluster `ClusterSecretStore` — see
   [kubernetes/external-secrets-operator/](kubernetes/external-secrets-operator/)).
-  Fall back to **argocd-vault-plugin** placeholders (`<path:...#key>`) only
-  when ESO cannot express the requirement. Never commit plaintext secrets.
-  Overlay validation still requires `VAULT_ADDR` and `VAULT_TOKEN` for AVP
-  placeholders that remain.
+  For cluster-scoped resources, use per-app check-then-patch Jobs fed by
+  ESO ExternalSecrets (see `okd/okd-configuration`,
+  `kubernetes/cert-manager/components/cloud-dns`,
+  `kubernetes/pr-agent/overlays/jw`). Never commit plaintext secrets.
+  argocd-vault-plugin is retired; no AVP placeholders remain in the repo.
 - See [CI Validation (k8s-gitops-ci)](#ci-validation-k8s-gitops-ci) for
   local iteration, scoped validation, and full-repo scans.
 
@@ -140,7 +141,7 @@ load the `openshift-patterns` CRR reference when touching them.
 - **Local iteration** defaults to the working-tree git diff — only changed
   files are validated. Use `--all` for a full repo scan, or `--dirs` to
   scope to specific paths:
-  `k8s-gitops-ci test --dirs kubernetes/,tekton/,.tekton/,okd/ --assume-openshift --disable-checks avp`
+  `k8s-gitops-ci test --dirs kubernetes/,tekton/,.tekton/,okd/ --assume-openshift`
 - **Always pass `--assume-openshift`** when validating locally — it matches
   real CI and tells the sync-options check that OpenShift/OKD built-in API
   groups are guaranteed present at first sync, so those resources do **not**
@@ -148,15 +149,11 @@ load the `openshift-patterns` CRR reference when touching them.
   spurious sync-options findings for cluster-native CRDs. (This is why
   `--assume-openshift` is required — it makes the check skip third-party
   CRDs that only exist on clusters where those operators are installed.)
-- For local iteration also pass `--disable-checks avp` unless you have
-  `VAULT_ADDR`/`VAULT_TOKEN` exported — otherwise AVP placeholder resolution
-  fails the overlay build with unrelated "could not replace all placeholders"
-  noise.
 - **Scoped validation:**
-  `k8s-gitops-ci test --app kubernetes/<app> --cluster <cluster> --assume-openshift --disable-checks avp`
+  `k8s-gitops-ci test --app kubernetes/<app> --cluster <cluster> --assume-openshift`
   (repeatable flags; `--app` alone validates every overlay of that app,
   `--cluster` alone validates every app targeting that cluster).
-- Before pushing, run `k8s-gitops-ci test --assume-openshift --disable-checks avp`
+- Before pushing, run `k8s-gitops-ci test --assume-openshift`
   to validate your working-tree changes. This matches what CI checks (changed files
   only, no full repo scan needed).
 - Avoid `test --all` for full-repo scans that include ansible/,

@@ -84,7 +84,8 @@ requesting one makes llama-swap evict qwen4 and load the old single-GPU models.
 aliases on 2026-12-21. It calls the **Cloudflare AI Gateway** named `llm`
 (unified chat-completions endpoint, OpenAI-compatible) with the account ID
 and API token from Vault `homelab/llm/cloudflare` (`account_id` and
-`api_key` AVP placeholders; the base URL is composed in
+`api_key`, injected via the ExternalSecrets in `secret.yaml`; the base
+URL is composed in
 `litellm.yaml`). The token is Run-scoped to the gateway, so requests carry
 `cf-aig-gateway-id: llm`, and `cf-aig-allowed-providers: primalabs`
 hard-pins the request to the **US PrimaLabs** endpoint — if PrimaLabs

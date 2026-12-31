@@ -57,9 +57,9 @@ for d in docs:
 The server config is [base/config.toml](base/config.toml), turned into the
 `openshift-mcp-server` ConfigMap by a `configMapGenerator` in
 [base/kustomization.yaml](base/kustomization.yaml). The Helm-rendered
-ConfigMap is intentionally not used. The `oauth_audience` value is an
-argocd-vault-plugin placeholder, resolved at sync time by the
-`argocd-vault-plugin-kustomize` plugin on the ArgoCD Application.
+ConfigMap is intentionally not used. The `oauth_audience` value is a
+`{{ .client_id }}` template placeholder, rendered at sync time by the
+`openshift-mcp-server` ExternalSecret (ESO generic-targets) from Vault.
 
 Nine of the ten available toolsets are enabled: `config`, `core`, `helm`,
 `kcp`, `kubevirt`, `metrics`, `netedge`, `openshift`, `tekton`.
@@ -145,9 +145,11 @@ accepts its JWTs for per-user passthrough.
 The client ID must be added to Vault under the path
 `secret/data/homelab/zitadel/okd-mcp` with key `client_id`.
 The server config (`config.toml`) is rendered from a template by the
-`openshift-mcp-server` ExternalSecret.
-The cluster `Authentication` config uses the placeholder
-`<path:secret/data/homelab/zitadel/okd-mcp#client_id>` to reference it.
+`openshift-mcp-server` ExternalSecret, which substitutes the
+`{{ .client_id }}` placeholder in `oauth_audience`.
+The cluster `Authentication` config references the MCP client ID as a
+literal in `oidcProviders[].issuer.audiences` (see
+[okd/okd-configuration/base/authentication.yaml](../okd-configuration/base/authentication.yaml)).
 
 ### Authorization Server Metadata Rewrite
 

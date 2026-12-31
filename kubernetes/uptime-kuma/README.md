@@ -1,7 +1,7 @@
 # Uptime Kuma
 
 ```bash
-kubectl kustomize kubernetes/uptime-kuma/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/uptime-kuma/overlays/okd | kubectl apply -f -
 ```
 
 ## REF

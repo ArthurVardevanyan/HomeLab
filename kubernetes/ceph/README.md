@@ -198,8 +198,8 @@ changes, never replace the file):
 
    ```bash
    k8s-gitops-ci kustomize-fix -dir kubernetes/ceph
-   k8s-gitops-ci test --app kubernetes/ceph --assume-openshift --disable-checks avp
-   k8s-gitops-ci test --dirs "kubernetes/,tekton/,.tekton/,okd/" --assume-openshift --disable-checks avp
+   k8s-gitops-ci test --app kubernetes/ceph --assume-openshift
+   k8s-gitops-ci test --dirs "kubernetes/,tekton/,.tekton/,okd/" --assume-openshift
    ```
 
 8. **Post-merge runbook** (in order):

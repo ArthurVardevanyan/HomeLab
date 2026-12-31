@@ -95,29 +95,29 @@ confirm with the user first.
    under `kubernetes/<app>/overlays/{okd,microshift}/`.
 2. Register the app in [kubernetes/argocd/applications/](kubernetes/argocd/applications/)
    as `<app>.yaml` and add it to the local `kustomization.yaml`.
-3. Run `./main.bash kustomize_fix --dir kubernetes/<app>` to apply
+3. Run `k8s-gitops-ci kustomize-fix -dir kubernetes/<app>` to apply
    `kustomize edit fix`, prepend the `---` document marker, and
    prettier-format.
-4. Validate with `./main.bash test_overlays` (requires `VAULT_ADDR` and
-   `VAULT_TOKEN`; runs `argocd-vault-plugin` + `kubeconform -strict` against
-   a sibling `../kubernetes-json-schema/` checkout).
+4. Validate with `k8s-gitops-ci test --app kubernetes/<app> --assume-openshift`
+   (kustomize build + kubeconform `-strict` against the pinned schema set;
+   see the CI Validation section below).
 5. Follow the [Kubernetes (KubeShark) skill](.agents/skills/kubernetes-skill/SKILL.md)
    for resource design (security context, probes, resources, RBAC,
    NetworkPolicy, rollout strategy).
 
 ### Secrets
 
-- **Prefer [External Secrets Operator](kubernetes/external-secrets-operator/)**
-  for any new secret: declare an `ExternalSecret` (or `ClusterExternalSecret`)
+- **Use [External Secrets Operator](kubernetes/external-secrets-operator/)**
+  for any secret: declare an `ExternalSecret` (or `ClusterExternalSecret`)
   that pulls from Vault via the configured `ClusterSecretStore`. This keeps
   the secret reconciled, rotatable, and visible as a first-class Kubernetes
-  resource.
-- Fall back to **argocd-vault-plugin** placeholders (`<path:secret/data/...#key>`)
-  only when ESO cannot express the requirement (e.g., templated values
-  injected into a non-Secret field, or bootstrap manifests that must render
-  before ESO is available).
+  resource. For cluster-scoped resources, use per-app check-then-patch Jobs
+  fed by ESO ExternalSecrets (see `okd/okd-configuration`,
+  `kubernetes/cert-manager/components/cloud-dns`,
+  `kubernetes/pr-agent/overlays/jw`).
 - Never commit plaintext secrets, kubeconfigs, tokens, or `.env` files.
   `gitleaks` runs in pre-commit and CI.
+- argocd-vault-plugin is retired; do not add AVP placeholders to manifests.
 
 ### Ansible
 
@@ -141,17 +141,13 @@ confirm with the user first.
   Routes, SCCs, ...) are guaranteed present at first sync, so those resources
   do **not** need the `SkipDryRunOnMissingResource=true` annotation. Without
   it you get spurious sync-options findings for cluster-native CRDs.
-- For local iteration also pass `--disable-checks avp` unless you have
-  `VAULT_ADDR`/`VAULT_TOKEN` exported — otherwise AVP placeholder resolution
-  fails the overlay build with unrelated "could not replace all placeholders"
-  noise.
 - **Working on a subset?** Scope validation to just that app/overlay instead
   of a full sweep:
-  `k8s-gitops-ci test-all --app kubernetes/<app> --cluster <cluster> --assume-openshift --disable-checks avp`
+  `k8s-gitops-ci test-all --app kubernetes/<app> --cluster <cluster> --assume-openshift`
   (repeatable flags; `--app` alone validates every overlay of that app,
   `--cluster` alone validates every app targeting that cluster).
 - Before pushing, confirm the full CI scope still passes:
-  `k8s-gitops-ci test-all kubernetes tekton .tekton okd --assume-openshift --disable-checks avp`
+  `k8s-gitops-ci test-all kubernetes tekton .tekton okd --assume-openshift`
   (mirrors real CI; defaults to reading local `test.sh` automatically — no
   PR needed).
 - Avoid `test-all .` (full-repo scan) — includes ansible/, machineConfigs/,
@@ -205,14 +201,14 @@ comments directly above the pinned version line.
 
 The wrapper script exposes these functions; invoke as `./main.bash <fn>`:
 
-| Function                  | Purpose                                                          |
-| ------------------------- | ---------------------------------------------------------------- |
-| `ansible`                 | Run `ansible/servers.yaml`                                       |
-| `kustomize_fix --all`     | Run `kustomize edit fix` across the whole repo, then prettier    |
-| `kustomize_fix --dir <d>` | Same, scoped to one directory                                    |
-| `test_overlays`           | Build all OKD overlays through AVP → `kubeconform -strict`       |
-| `test_overlays_k3s`       | Same for `overlays/k3s` (legacy clusters)                        |
-| `stateful_workload_stop`  | Suspend CronJobs and scale stateful apps to zero for maintenance |
+| Function                 | Purpose                                                          |
+| ------------------------ | ---------------------------------------------------------------- |
+| `ansible`                | Run `ansible/servers.yaml`                                       |
+| `stateful_workload_stop` | Suspend CronJobs and scale stateful apps to zero for maintenance |
+
+For the full list, grep `main.bash` for function definitions. Manifest
+validation is handled by `k8s-gitops-ci` (see the CI Validation section),
+not by main.bash.
 
 ## Out of Scope
 

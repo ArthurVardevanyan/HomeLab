@@ -66,6 +66,36 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: allow-patcher-api-server
+  namespace: pr-agent
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  # The secret-patcher-jw pod is not covered by the app-based policies
+  # below (it runs under app: secret-patcher-jw), so without this it is
+  # blocked by deny-all and its kubectl calls hang until activeDeadlineSeconds.
+  # Narrow egress to the kube-apiserver only; no internet access. Modeled on
+  # cert-manager's allow-api-server policy.
+  podSelector:
+    matchLabels:
+      app: secret-patcher-jw
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: openshift-kube-apiserver
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-kube-apiserver
+      ports:
+        - protocol: TCP
+          port: 6443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: allow-to-litellm
   namespace: pr-agent
   annotations:

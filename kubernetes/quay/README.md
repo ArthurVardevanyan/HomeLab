@@ -1,7 +1,7 @@
 # Quay
 
 ```bash
-kubectl kustomize kubernetes/quay/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/quay/overlays/okd | kubectl apply -f -
 ```
 
 ## ShutDown

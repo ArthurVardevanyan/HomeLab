@@ -2,14 +2,12 @@
 
 ```bash
 helm template zitadel zitadel/zitadel \
- --set zitadel.masterkey="<path:secret/data/homelab/zitadel/config#masterkey>" \
  --set zitadel.configmapConfig.ExternalSecure=true \
  --set zitadel.configmapConfig.ExternalDomain="zitadel.arthurvardevanyan.com" \
  --set zitadel.configmapConfig.ExternalPort="443" \
  --set zitadel.configmapConfig.TLS.Enabled=false \
  --set zitadel.configmapConfig.Database.cockroach.User.SSL.Mode="verify-full" \
  --set zitadel.configmapConfig.Database.cockroach.Admin.SSL.Mode="verify-full" \
- --set zitadel.secretConfig.Database.cockroach.User.Password="<path:secret/data/homelab/zitadel/config#db-password>" \
  --set zitadel.secretConfig.Database.cockroach.Host="crdb-public" \
  --set zitadel.dbSslCaCrtSecret=crdb-ca \
  --set zitadel.dbSslAdminCrtSecret=crdb-root \
@@ -22,6 +20,10 @@ helm template zitadel zitadel/zitadel \
  --set metrics.serviceMonitor.enabled=true \
  --set replicaCount=0 > zitadel.yaml
 ```
+
+Secret values (masterkey, database password) are not templated here; they
+are injected at sync time by the ExternalSecrets in
+[base/secret.yaml](base/secret.yaml).
 
 Manual Fixes, Remove:
 
@@ -36,7 +38,7 @@ runAsNonRoot: false
 Fix Yaml's
 
 ```bash
-kubectl kustomize kubernetes/zitadel/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/zitadel/overlays/okd | kubectl apply -f -
 ```
 
 Initial User

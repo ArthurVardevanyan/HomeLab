@@ -1,7 +1,7 @@
 # Bitwarden (Vaultwarden)
 
 ```bash
-kubectl kustomize kubernetes/bitwarden/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/bitwarden/overlays/okd | kubectl apply -f -
 ```
 
 ## REF

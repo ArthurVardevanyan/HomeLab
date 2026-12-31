@@ -1415,8 +1415,6 @@ install_okd_prep() {
   export XDG_CACHE_HOME="/tmp/cache"
   mkdir -p "${XDG_CACHE_HOME}"
 
-  export AVP_TYPE=vault
-  export AVP_AUTH_TYPE=token
   VAULT_TOKEN=${VAULT_TOKEN:-}
   if [[ -z "${VAULT_TOKEN}"  ]]; then
     export VAULT_TOKEN
@@ -1883,14 +1881,6 @@ install_addons_okd_virt() {
   fi
   echo "${URL}"
 
-  export AVP_TYPE=vault
-  export AVP_AUTH_TYPE=token
-  VAULT_TOKEN=${VAULT_TOKEN:-}
-  if [[ -z "${VAULT_TOKEN}"  ]]; then
-    export VAULT_TOKEN
-    VAULT_TOKEN=$(vault login --tls-skip-verify -address="${VAULT_ADDR:-https://vault.arthurvardevanyan.com}" -method=userpass -token-only username=arthur) || { echo "Failed to login to vault" >&2; return 1; }
-  fi
-
   kubectl config set-cluster okd --insecure-skip-tls-verify=true
 
   kubectl label node sandbox-1 topology.kubernetes.io/zone=1 --overwrite
@@ -1898,7 +1888,7 @@ install_addons_okd_virt() {
   kubectl label node sandbox-3 topology.kubernetes.io/zone=3 --overwrite
 
   echo -e "\n${BLUE}Pull Secret:${NC}"
-  argocd-vault-plugin generate "${HOMELAB}"/okd/okd-configuration/base/pull-secret.yaml | kubectl apply -f -
+  kubectl apply -f "${HOMELAB}"/okd/okd-configuration/base/pull-secret.yaml
   sleep 30s
   local mcp_master_status=""
   mcp_master_status=$(kubectl get mcp master -o yaml | yq '.status.conditions[] | select(.type == "Updating") | .status') || { echo "Failed to get MCP master status" >&2; return 1; }
@@ -1922,7 +1912,7 @@ install_addons_okd_virt() {
   local _cm
   _cm=0
   while [[ ${_cm} -lt 5 ]]; do
-    if kubectl kustomize "${HOMELAB}"/kubernetes/cert-manager/overlays/okd-sandbox | argocd-vault-plugin generate - | kubectl apply -f -; then
+    if kubectl kustomize "${HOMELAB}"/kubernetes/cert-manager/overlays/okd-sandbox | kubectl apply -f -; then
       break
     fi
     _cm=$((_cm + 1))
@@ -1934,7 +1924,7 @@ install_addons_okd_virt() {
   kubectl kustomize "${HOMELAB}"/kubernetes/nmstate/overlays/sandbox | kubectl apply -f -
 
   echo -e "\n${BLUE}OKD Configuration:${NC}"
-  kubectl kustomize "${HOMELAB}"/okd/okd-configuration/overlays/sandbox | argocd-vault-plugin generate - | kubectl apply -f -
+  kubectl kustomize "${HOMELAB}"/okd/okd-configuration/overlays/sandbox | kubectl apply -f -
 
   kubectl kustomize kubernetes/nmstate/overlays/sandbox | kubectl apply -f -
 
@@ -1978,14 +1968,6 @@ install_addons_okd() {
   fi
   echo "${URL}"
 
-  export AVP_TYPE=vault
-  export AVP_AUTH_TYPE=token
-  VAULT_TOKEN=${VAULT_TOKEN:-}
-  if [[ -z "${VAULT_TOKEN}"  ]]; then
-    export VAULT_TOKEN
-    VAULT_TOKEN=$(vault login --tls-skip-verify -address="${VAULT_ADDR:-https://vault.arthurvardevanyan.com}" -method=userpass -token-only username=arthur)
-  fi
-
   sleep 15s
   local mcp_worker_status=""
   mcp_worker_status=$(kubectl get mcp worker -o yaml | yq '.status.conditions[] | select(.type == "Updating") | .status') || { echo "Failed to get MCP worker status" >&2; return 1; }
@@ -2019,7 +2001,7 @@ install_addons_okd() {
   _om=0
   while [[ ${_om} -lt 5 ]]; do
     local _okm
-    _okm=$(kubectl kustomize "${HOMELAB}"/okd/openshift-monitoring/overlays/sandbox | argocd-vault-plugin generate - | kubectl apply -f -) || { echo "Failed to apply monitoring" >&2; return 1; }
+    _okm=$(kubectl kustomize "${HOMELAB}"/okd/openshift-monitoring/overlays/sandbox | kubectl apply -f -) || { echo "Failed to apply monitoring" >&2; return 1; }
     if [[ "${_okm}" == "0" ]]; then
       break
     fi
@@ -2031,7 +2013,7 @@ install_addons_okd() {
   local _cm
   _cm=0
   while [[ ${_cm} -lt 5 ]]; do
-    if kubectl kustomize "${HOMELAB}"/kubernetes/cert-manager/overlays/okd-sandbox | argocd-vault-plugin generate - | kubectl apply -f -; then
+    if kubectl kustomize "${HOMELAB}"/kubernetes/cert-manager/overlays/okd-sandbox | kubectl apply -f -; then
       break
     fi
     _cm=$((_cm + 1))
@@ -2042,7 +2024,7 @@ install_addons_okd() {
   local _oc
   _oc=0
   while [[ ${_oc} -lt 5 ]]; do
-    if kubectl kustomize "${HOMELAB}"/okd/okd-configuration/overlays/sandbox | argocd-vault-plugin generate - | kubectl apply -f -; then
+    if kubectl kustomize "${HOMELAB}"/okd/okd-configuration/overlays/sandbox | kubectl apply -f -; then
       break
     fi
     _oc=$((_oc + 1))
