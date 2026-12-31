@@ -12,6 +12,8 @@
 #   so the gauge turns yellow at 0.75 and red at 0.85.
 # - Units: capacity and pool storage in decbytes, OSD latencies in
 #   milliseconds, counts in decimal. Perses has no Ceph-specific unit.
+# - OSD Status is a long-format table (one row per OSD and metric, "metric"
+#   label via label_replace); Used (%) = used/total bytes * 100.
 apiVersion: perses.dev/v1alpha2
 kind: PersesDashboard
 metadata:
@@ -24,7 +26,7 @@ spec:
   config:
     display:
       name: ceph
-      description: Ceph storage cluster telemetry — health, capacity, OSD up/in and latency, placement-group states, object health, per-pool storage and monitor sessions.
+      description: Ceph storage cluster telemetry — health, capacity, OSD status/usage and latency, placement-group states, object health, per-pool storage and monitor sessions.
     duration: 1h
     refreshInterval: 30s
     panels:
@@ -159,7 +161,7 @@ spec:
         spec:
           display:
             name: OSD Status
-            description: Up and in status per OSD (ceph_daemon).
+            description: Per-OSD status metrics (long format) — up/in state, CRUSH weight, used percentage, placement groups and apply/commit latency.
           plugin:
             kind: Table
             spec:
@@ -188,6 +190,63 @@ spec:
                   kind: PrometheusTimeSeriesQuery
                   spec:
                     query: label_replace(ceph_osd_in, "metric", "In", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_weight, "metric", "Weight", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_stat_bytes_used / ceph_osd_stat_bytes * 100, "metric", "Used (%)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_numpg, "metric", "PGs", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_apply_latency_ms, "metric", "Apply Latency (ms)", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(ceph_osd_commit_latency_ms, "metric", "Commit Latency (ms)", "", "")
+      osdUsage:
+        kind: Panel
+        spec:
+          display:
+            name: OSD Usage
+            description: Used bytes per OSD over time (one series per ceph_daemon).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decbytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: ceph_osd_stat_bytes_used
+                    seriesNameFormat: "{{ceph_daemon}}"
       osdLatency:
         kind: Panel
         spec:
@@ -401,14 +460,20 @@ spec:
             - content:
                 $ref: "#/spec/panels/osdTable"
               height: 8
-              width: 12
+              width: 8
               x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/osdUsage"
+              height: 8
+              width: 8
+              x: 8
               y: 0
             - content:
                 $ref: "#/spec/panels/osdLatency"
               height: 8
-              width: 12
-              x: 12
+              width: 8
+              x: 16
               y: 0
       - kind: Grid
         spec:
