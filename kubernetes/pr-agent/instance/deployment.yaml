@@ -147,11 +147,17 @@ spec:
               value: "true"
             - name: PR_REVIEWER__EXTRA_INSTRUCTIONS
               value: >-
-                Never infer that a file or resource is missing merely because its
-                patch is unavailable, its status is renamed, or it is not shown in
-                the provided context. Only report a missing dependency when the
-                supplied context positively proves it is absent; otherwise omit
-                the finding.
+                Report only concrete, actionable defects supported by the PR diff
+                or supplied repository context. Never infer that a file or
+                resource is missing merely because its patch is unavailable, its
+                status is renamed, or it is not shown in the provided context.
+                Only report a missing dependency when the supplied context
+                positively proves it is absent. Do not report conditional or
+                hypothetical findings about files or resources outside the
+                supplied context. Treat an unchanged file absent from the diff
+                as unknown, not defective. If a finding depends on unverified
+                external configuration, omit it; an empty findings list is
+                acceptable.
             - name: PR_REVIEWER__NUM_MAX_FINDINGS
               value: "6"
             - name: PR_REVIEWER__REQUIRE_TESTS_REVIEW
@@ -184,6 +190,9 @@ spec:
               value: "1000"
             - name: CONFIG__REPO_CONTEXT_FROM_DEFAULT_BRANCH
               value: "true"
+            # Append new reviewer settings here to preserve JSON6902 env indices.
+            - name: PR_REVIEWER__MIN_FINDING_CONFIDENCE
+              value: "7"
           # The Docker image's CMD runs gunicorn directly with no graceful
           # shutdown — gunicorn defaults to killing workers 3s after SIGTERM,
           # which silently drops any in-flight BackgroundTasks (the PR review
