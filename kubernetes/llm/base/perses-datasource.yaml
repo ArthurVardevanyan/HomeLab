@@ -1,13 +1,16 @@
 ---
 # Perses datasource for the llm project (namespace-to-project mapping): the
-# xe-serve PersesDashboard resolves this datasource for its queries. It points
-# at the cluster thanos-querier, which serves the xe_serve_* series scraped by
-# User Workload Monitoring via the xe-serve ServiceMonitor (the llm namespace
-# lacks openshift.io/cluster-monitoring, so openshift-monitoring's cluster
+# project's default PrometheusDatasource, resolved by the PersesDashboards of
+# the llm components (xe-serve, litellm, ...) whose queries omit an explicit
+# datasource ref. It points at the cluster thanos-querier, which serves the
+# app metrics scraped by User Workload Monitoring via the components'
+# ServiceMonitors (the llm namespace lacks
+# openshift.io/cluster-monitoring, so openshift-monitoring's cluster
 # Prometheus does not select it; the user-workload Prometheus does).
 #
-# Not default-influencing elsewhere: each Perses project allows one default
-# per plugin kind; this is the only PrometheusDatasource in the llm project.
+# Project-level (base) rather than component-level: each Perses project allows
+# one default per plugin kind, and every llm component shares this single
+# PrometheusDatasource.
 # Namespace-scoped (llm project) rather than a PersesGlobalDatasource: llm is
 # the only consumer, and the scope limits who can select the datasource in
 # Perses. Authentication is per-user — the Perses server runs with Kubernetes

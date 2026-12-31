@@ -1,0 +1,446 @@
+---
+# Perses port of kubernetes/grafana/base/dashboards/litellm.json (kept in
+# sync panel-for-panel). Queries target the thanos-querier datasource of the
+# llm Perses project (base/perses-datasource.yaml, the project default), which
+# serves the litellm_* metrics scraped by User Workload Monitoring via the
+# litellm ServiceMonitor. Queries omit the datasource ref (project default).
+#
+# Adaptation vs. Grafana:
+# - The Grafana legends used {{model}}, but only litellm_spend_metric_total
+#   carries a "model" label; the deployment/token/request metrics carry
+#   litellm_model_name instead (the {{model}} legends rendered empty for
+#   those panels). The port uses {{litellm_model_name}} there and keeps
+#   {{model}} for the spend panels, where it resolves.
+# - Queries are kept unaggregated exactly as in Grafana (per API-key/client
+#   series); only the legend label was corrected.
+# - Units: currencyUSD maps to usd, percentunit to percent-decimal; the
+#   remaining panels used no unit and stay decimal.
+# - Grafana row panels map to one Perses Grid layout each (display.title =
+#   row title), the pattern used by the COO/HCO-shipped CNV dashboards.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: litellm
+  namespace: llm
+  annotations:
+    perses.dev/tags: "homelab,llm,litellm"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: litellm
+      description: LiteLLM proxy telemetry — spend, API call throughput, token usage, cost per model and model availability.
+    duration: 1h
+    refreshInterval: 1m
+    panels:
+      totalSpend:
+        kind: Panel
+        spec:
+          display:
+            name: Total Spend
+            description: Total spend across all models, in USD.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: usd
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(litellm_spend_metric_total)
+      models:
+        kind: Panel
+        spec:
+          display:
+            name: Models
+            description: Number of litellm deployments reporting state.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count(litellm_deployment_state)
+      totalApiCalls:
+        kind: Panel
+        spec:
+          display:
+            name: Total API Calls
+            description: Total successful plus failed deployment responses.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(litellm_deployment_success_responses_total) + sum(litellm_deployment_failure_responses_total)
+      successRate:
+        kind: Panel
+        spec:
+          display:
+            name: Success Rate
+            description: Share of deployment responses that succeeded.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: percent-decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(litellm_deployment_success_responses_total) / (sum(litellm_deployment_success_responses_total) + sum(litellm_deployment_failure_responses_total))
+      apiCallsSuccess:
+        kind: Panel
+        spec:
+          display:
+            name: API Calls/sec (Success)
+            description: Successful API calls per second per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(litellm_deployment_success_responses_total[5m])
+                    seriesNameFormat: "{{litellm_model_name}}"
+      apiCallsFailed:
+        kind: Panel
+        spec:
+          display:
+            name: API Calls/sec (Failed)
+            description: Failed API calls per second per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(litellm_deployment_failure_responses_total[5m])
+                    seriesNameFormat: "{{litellm_model_name}}"
+      tokensPerSec:
+        kind: Panel
+        spec:
+          display:
+            name: Tokens/sec
+            description: Input and output tokens per second per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(litellm_input_tokens_metric_total[5m])
+                    seriesNameFormat: "{{litellm_model_name}} - input"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(litellm_output_tokens_metric_total[5m])
+                    seriesNameFormat: "{{litellm_model_name}} - output"
+      totalTokens:
+        kind: Panel
+        spec:
+          display:
+            name: Total Tokens
+            description: Cumulative input and output tokens per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: litellm_input_tokens_metric_total
+                    seriesNameFormat: "{{litellm_model_name}} - input"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: litellm_output_tokens_metric_total
+                    seriesNameFormat: "{{litellm_model_name}} - output"
+      costPerSec:
+        kind: Panel
+        spec:
+          display:
+            name: Cost/sec
+            description: Spend per second per model, in USD.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: usd
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(litellm_spend_metric_total[5m])
+                    seriesNameFormat: "{{model}}"
+      totalSpendPerModel:
+        kind: Panel
+        spec:
+          display:
+            name: Total Spend per Model
+            description: Cumulative spend per model, in USD.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: usd
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: litellm_spend_metric_total
+                    seriesNameFormat: "{{model}}"
+      modelAvailability:
+        kind: Panel
+        spec:
+          display:
+            name: Model Availability
+            description: litellm deployment state per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: litellm_deployment_state
+                    seriesNameFormat: "{{litellm_model_name}}"
+      callsPerModel:
+        kind: Panel
+        spec:
+          display:
+            name: Calls per Model
+            description: Cumulative total requests per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: litellm_deployment_total_requests_total
+                    seriesNameFormat: "{{litellm_model_name}} - total"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/totalSpend"
+              height: 4
+              width: 4
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/models"
+              height: 4
+              width: 4
+              x: 4
+              y: 0
+            - content:
+                $ref: "#/spec/panels/totalApiCalls"
+              height: 4
+              width: 4
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/successRate"
+              height: 4
+              width: 4
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: API Calls Throughput
+          items:
+            - content:
+                $ref: "#/spec/panels/apiCallsSuccess"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/apiCallsFailed"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Token Usage
+          items:
+            - content:
+                $ref: "#/spec/panels/tokensPerSec"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/totalTokens"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Cost Tracking
+          items:
+            - content:
+                $ref: "#/spec/panels/costPerSec"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/totalSpendPerModel"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Models & Routing
+          items:
+            - content:
+                $ref: "#/spec/panels/modelAvailability"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/callsPerModel"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
