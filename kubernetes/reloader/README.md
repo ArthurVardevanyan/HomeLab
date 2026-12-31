@@ -61,7 +61,7 @@ kubernetes/reloader/
 ├── base/                    # Namespace (restricted PSA) + LimitRange
 ├── components/
 │   ├── helm/                # Vendored `helm template` output (Deployment, RBAC)
-│   └── openshift/           # NetworkPolicy (deny-all + explicit allows)
+│   └── openshift/           # NetworkPolicy (deny-all + allows) + EgressFirewall
 ├── overlays/okd/            # The only target cluster for now
 ├── values.yaml              # Inputs used to render the Helm chart
 └── README.md
@@ -144,9 +144,16 @@ patches them:
 
 NetworkPolicy: `deny-all` plus explicit allows for kubelet probes (port 9090,
 from the host-network policy group), egress to the kube-apiserver (6443) and
-DNS (5353, per repo convention). No EgressFirewall: Reloader needs no internet
-egress, and OVNKubernetes leaves egress unrestricted when a namespace defines
-no EgressFirewall object.
+DNS (5353, per repo convention).
+
+EgressFirewall (`components/openshift/egress-firewall.yaml`): per-namespace
+OVN-Kubernetes egress firewall restricting the `reloader` namespace to the
+kube-apiserver (control-plane nodes, TCP 6443) with a final explicit
+`Deny 0.0.0.0/0`. Reloader is purely in-cluster (watches Secrets/ConfigMaps,
+patches workloads, Lease leader election — all via the API server) and needs
+no external endpoints. Cluster-internal pod/service-network traffic (e.g.
+CoreDNS) is not subject to the OVN egress firewall, which is why no
+DNS/service rules are needed.
 
 ## RBAC scope
 
