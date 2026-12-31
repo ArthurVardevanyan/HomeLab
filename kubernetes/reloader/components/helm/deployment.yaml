@@ -37,6 +37,13 @@ spec:
                       values:
                         - "reloader"
                 topologyKey: "kubernetes.io/hostname"
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: "kubernetes.io/hostname"
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: "reloader"
       containers:
         # renovate: datasource=docker depName=ghcr.io/stakater/reloader versioning=semver
         - image: "ghcr.io/stakater/reloader:v1.4.25@sha256:db8b1818f5da373ab85c05b30220fcae80a9ac0532052e6d68a6a5999111f18f"
@@ -107,7 +114,6 @@ spec:
           args:
             - "--log-level=info"
             - "--reload-on-create=true"
-            - "--sync-after-restart=true"
             - "--reload-strategy=annotations"
             - "--enable-ha=true"
           resources:

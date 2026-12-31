@@ -82,6 +82,11 @@ Split the output into `deployment.yaml` + `rbac.yaml`, then re-apply:
   `app.kubernetes.io/managed-by`) — these churn on every upgrade. Keep only
   `app`, `release`, `app.kubernetes.io/name`, `app.kubernetes.io/instance`.
 
+`topologySpreadConstraints` is chart-native
+(`.Values.reloader.deployment.topologySpreadConstraints`) — re-rendering
+reproduces it from `values.yaml` automatically; it is not a post-render
+adjustment.
+
 ## OpenShift / restricted-v2 notes
 
 - Security context: `runAsNonRoot: true`, pod-level `seccompProfile:
@@ -113,11 +118,47 @@ is the minimum Reloader can function with.
 OKD runs **2 replicas with leader election** (`enableHA: true`, Lease
 `stakater-reloader-lock`): only the leader acts on reload events, and
 **running more than one replica without `enableHA` causes duplicate reloads**,
-so the two must always ship together. `syncAfterRestart: true` replays reloads
-missed while the leader was down; `reloadOnCreate: true` is required for that
-replay (the new leader re-syncs through the create path). Failover takes ~15s
-(client-go defaults). The edge boxes are the exception: **single replica** —
-singleton is accepted there (see [MicroShift edge boxes](#microshift-edge-boxes)).
+so the two must always ship together. Failover takes ~15s (client-go
+defaults). The edge boxes are the exception: **single replica** — singleton is
+accepted there (see [MicroShift edge boxes](#microshift-edge-boxes)).
+
+Replicas are hard-spread across nodes (`topologySpreadConstraints`: maxSkew 1
+on `kubernetes.io/hostname`, `DoNotSchedule`). The chart's auto-added
+anti-affinity is only `preferred` — on 2026-12-31 both replicas landed on
+server-2 and one node's API-connectivity blip stepped down _both_, doubling
+the damage.
+
+`syncAfterRestart` is **off**. Reloader v1 persists no state, so a new
+leader's informer initial LIST arrives as _create_ events for every watched
+Secret and ConfigMap; with the replay enabled (`syncAfterRestart: true` +
+`reloadOnCreate: true`) the create path reloads **every opted-in workload
+regardless of whether anything changed**. On 2026-12-31 two brief API blips
+(~04:58–05:06 and ~11:53–11:55 UTC) restarted the replicas and each restart
+rolled ~22 workloads cluster-wide (two overlapping waves — the pods seen
+"restarting at 7am" EST were this). With the flag off, restarts and failovers
+are no-ops for workloads: initial-list objects are skipped
+(`RecordSkipped("initial_list")`); only genuinely new resources
+(`reloadOnCreate: true`) and genuinely changed resources (update path,
+SHA-compared) trigger reloads.
+
+**Tradeoff:** a change landing while _no_ replica leads is missed until the
+resource changes again. ESO re-writes a Secret only when its data differs
+(`reconcile.external-secrets.io/data-hash`), so:
+
+- ESO writes **after** reloader recovers → caught by the update path (SHA
+  differs) → reload.
+- ESO wrote **during** the outage → the Secret already holds the new data and
+  no further write comes → the workload stays stale until the next change.
+  Volume-mounted Secrets self-heal via kubelet's periodic remount;
+  `envFrom`/`secretKeyRef` env vars do not.
+
+The outage window is seconds-to-minutes (leader election + container restart),
+and the hard spread shrinks it further (one node's blip no longer removes the
+leader). The residual risk is accepted: the alternative (replay-on-restart)
+turns every blip into a cluster-wide rollout storm. `reloadOnCreate: true`
+stays on — it covers resources created _after_ startup (e.g. an ExternalSecret's
+first sync); initial-list objects are skipped even with `syncAfterRestart:
+false`, so there is no replay side effect.
 
 ## MicroShift edge boxes
 
@@ -170,6 +211,13 @@ no ignore.
 - Verify a real ESO Secret rotation triggers exactly one rollout.
 - Optionally expose metrics: enable the chart's `service` + `podMonitor` and
   extend the NetworkPolicy for openshift-monitoring scraping (port 9090).
+- Investigate the 2026-12-31 API-connectivity blips (~04:58–05:06 and
+  ~11:53–11:55 UTC, both hitting the replicas on server-2): root trigger of
+  the restarts. Workload impact is gone (replay off), but leaderless windows
+  still miss changes.
+- Upstream: step-down sets `/live` to 500 by design (the stepped-down process
+  is a zombie — it never re-enters election), so kubelet restarts the
+  container on every API blip. File an issue; re-evaluate on v2.
 - Re-evaluate v2 when it reaches stable.
 
 ## References

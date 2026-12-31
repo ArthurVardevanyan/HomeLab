@@ -25,13 +25,15 @@ reloader:
   # enableHA and replicas must ship together.
   enableHA: true
   # Also trigger reloads when a ConfigMap/Secret is created, not just updated.
-  # Required for syncAfterRestart to work (the new leader's re-sync replays
-  # reloads via the create path).
   reloadOnCreate: true
-  # After winning leader election, re-sync tracked workloads and replay any
-  # reloads missed while this replica was down. Without it, changes missed
-  # during a failover window are dropped silently.
-  syncAfterRestart: true
+  # Do NOT replay reloads after (re-)winning leader election. With it on,
+  # every restart/failover re-processes the informer's initial list as
+  # creates and rolls every opted-in workload cluster-wide — observed
+  # 2026-12-31: two replay waves (~05:04 and ~11:55 UTC) after brief
+  # API-connectivity blips. Disabled, restarts are no-ops for workloads.
+  # Tradeoff: a change landing while no replica leads is missed until the
+  # resource changes again — see README.md (High availability).
+  syncAfterRestart: false
   # readOnlyRootFilesystem: true plus an emptyDir /tmp mount, so the pod can
   # run with an arbitrary UID under the restricted-v2 SCC.
   readOnlyRootFileSystem: true
@@ -43,10 +45,21 @@ reloader:
   # post-render (see README.md).
   deployment:
     # 2 replicas for HA (leader election via enableHA above keeps reloads
-    # deduplicated). The chart auto-adds a preferred podAntiAffinity on
-    # kubernetes.io/hostname when enableHA is set, so replicas spread across
-    # nodes.
+    # deduplicated). The chart's auto-added podAntiAffinity (enableHA) is
+    # only preferred — on 2026-12-31 both replicas landed on server-2 and a
+    # single node's API blip stepped down both — so spread hard instead.
     replicas: 2
+    # Hard-spread: maxSkew 1 on hostname with DoNotSchedule makes
+    # co-location impossible, so one node's blip cannot take out both
+    # replicas. Safe for the microshift overlay (1 replica; every node on
+    # every cluster carries kubernetes.io/hostname).
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/instance: "reloader"
     labels:
       # Null out the chart's default deployment labels — helm coalesce merges
       # maps, so an empty map would not remove them.
