@@ -1,0 +1,41 @@
+---
+# Perses datasource for the ntp project (namespace-to-project mapping): the
+# ntp PersesDashboard resolves this datasource for its queries. It points at
+# the cluster thanos-querier, which serves the chrony_* series scraped by
+# User Workload Monitoring via the ntp-rootless ServiceMonitor (the ntp
+# namespace lacks openshift.io/cluster-monitoring, so the user-workload
+# Prometheus selects it; both Prometheus instances aggregate into
+# thanos-querier).
+#
+# Same shape as the llm thanos-querier datasource
+# (kubernetes/llm/components/xe-serve/perses-datasource.yaml): per-user
+# authentication via thanos-querier's kube-rbac-proxy-web, service-ca TLS
+# wired through the thanos-querier-secret Perses Secret. Default within this
+# project only — no COO-owned PrometheusDatasource default exists here.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDatasource
+metadata:
+  name: thanos-querier
+  namespace: ntp
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  client:
+    tls:
+      caCert:
+        certPath: /ca/service-ca.crt
+        type: file
+      enable: true
+  config:
+    default: true
+    display:
+      name: OpenShift Monitoring (Thanos Querier)
+    plugin:
+      kind: PrometheusDatasource
+      spec:
+        proxy:
+          kind: HTTPProxy
+          spec:
+            secret: thanos-querier-secret
+            url: https://thanos-querier.openshift-monitoring.svc.cluster.local:9091

@@ -239,3 +239,30 @@ spec:
       ports:
         - protocol: TCP
           port: 8481
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: perses-to-victorialogs
+  namespace: observability-operator
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  policyTypes:
+    - Egress
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: perses
+      app.kubernetes.io/part-of: perses-operator
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-ingress-logs
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vlselect
+              app.kubernetes.io/instance: ingress-logs
+      ports:
+        - protocol: TCP
+          port: 9471
