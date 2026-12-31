@@ -23,6 +23,7 @@ Nothing is opted in yet — workloads are annotated in a follow-up "usage" phase
   - [Label hygiene](#label-hygiene)
   - [OpenShift / restricted-v2 notes](#openshift--restricted-v2-notes)
   - [RBAC scope](#rbac-scope)
+  - [High availability](#high-availability)
   - [GitOps drift](#gitops-drift)
   - [Follow-up: usage phase](#follow-up-usage-phase)
   - [References](#references)
@@ -155,9 +156,50 @@ whole point), `get/list/update/patch` on Deployments/DaemonSets/StatefulSets
 (the rollout trigger), `get/list` on CronJobs and `create/delete/list/get` on
 Jobs (Reloader recreates Jobs to restart them), and `create/patch` on Events.
 Plus namespace-local Roles for the release namespace (metadata Role for
-leader-election ConfigMaps). This is the minimum Reloader can function with —
-there is no namespace-scoped mode that still covers the `llm` pilot plus
-future opt-ins without listing namespaces explicitly (`reloader.namespaces`).
+leader-election state — ConfigMaps, and Leases when `enableHA` is set; see
+[High availability](#high-availability)). This is the minimum Reloader can
+function with — there is no namespace-scoped mode that still covers the `llm`
+pilot plus future opt-ins without listing namespaces explicitly
+(`reloader.namespaces`).
+
+## High availability
+
+Reloader runs with **2 replicas and leader election** (`values.yaml`):
+
+- `reloader.enableHA: true` — leader election via a Kubernetes Lease named
+  `stakater-reloader-lock`. Only the leader acts on reload events; the
+  standby takes over on failure. **Running more than one replica without
+  `enableHA` causes duplicate reloads**, so `enableHA` and `replicas: 2` must
+  always ship together.
+- `reloader.deployment.replicas: 2` — the second replica is a hot standby.
+- `reloader.syncAfterRestart: true` — when a replica wins leader election it
+  re-syncs tracked workloads and **replays reloads missed while it was down**
+  (e.g. a Secret rotated during a failover window). Without it, changes missed
+  during the downtime window are dropped silently.
+- `reloader.reloadOnCreate: true` — also trigger reloads when a
+  ConfigMap/Secret is **created**, not just updated. This is required for
+  `syncAfterRestart` to work: the new leader's re-sync replays the missed
+  reloads through the create path.
+
+**Failover timing:** the leader-election timings are left unset
+(`reloader.leaderElection`), so client-go defaults apply: `leaseDuration: 15s`,
+`renewDeadline: 10s`, `retryPeriod: 2s` — a standby takes over leadership
+after roughly **15 seconds** if the leader stops renewing the Lease.
+
+**Lease RBAC:** the chart adds the Lease permissions to the namespace-local
+`reloader-metadata-role` (bound by `reloader-metadata-role-binding`):
+
+- `coordination.k8s.io/leases`: `create` (unscoped — to acquire the lock),
+- `coordination.k8s.io/leases` with `resourceNames: stakater-reloader-lock`:
+  `get`, `update` (scoped to the single lock Lease — to hold/renew it).
+
+**Replica spreading:** with `enableHA: true` the chart automatically renders a
+`preferredDuringSchedulingIgnoredDuringExecution` podAntiAffinity on
+`kubernetes.io/hostname` (weight 100, matching
+`app.kubernetes.io/instance: reloader`), so the two replicas prefer to land on
+different nodes. No extra patch is needed. The HA replicas also get
+`POD_NAME`/`POD_NAMESPACE` env vars from the chart (leader-identity for
+events/annotations).
 
 ## GitOps drift
 

@@ -11,7 +11,7 @@ metadata:
   name: reloader
   namespace: reloader
 spec:
-  replicas: 1
+  replicas: 2
   revisionHistoryLimit: 2
   selector:
     matchLabels:
@@ -25,6 +25,18 @@ spec:
         app.kubernetes.io/name: reloader
         app.kubernetes.io/instance: "reloader"
     spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app.kubernetes.io/instance
+                      operator: In
+                      values:
+                        - "reloader"
+                topologyKey: "kubernetes.io/hostname"
       containers:
         # renovate: datasource=docker depName=ghcr.io/stakater/reloader versioning=semver
         - image: "ghcr.io/stakater/reloader:v1.4.25@sha256:790c567fb89e65022f26da2591497c6ead74ba439ec1022a1d64e3bba45bca55"
@@ -49,6 +61,14 @@ spec:
 
             - name: RELOADER_DEPLOYMENT_NAME
               value: reloader
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
           ports:
             - name: http
               containerPort: 9090
@@ -86,7 +106,10 @@ spec:
               name: tmp-volume
           args:
             - "--log-level=info"
+            - "--reload-on-create=true"
+            - "--sync-after-restart=true"
             - "--reload-strategy=annotations"
+            - "--enable-ha=true"
           resources:
             limits:
               cpu: 150m

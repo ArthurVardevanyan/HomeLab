@@ -19,6 +19,19 @@ reloader:
   # reloader.stakater.com/last-reloaded-from on the Application that owns each
   # opted-in workload (see README.md).
   reloadStrategy: annotations
+  # High availability: leader election via a Kubernetes Lease
+  # (stakater-reloader-lock) so multiple replicas can run safely. Running
+  # more than one replica WITHOUT enableHA causes duplicate reloads, so
+  # enableHA and replicas must ship together.
+  enableHA: true
+  # Also trigger reloads when a ConfigMap/Secret is created, not just updated.
+  # Required for syncAfterRestart to work (the new leader's re-sync replays
+  # reloads via the create path).
+  reloadOnCreate: true
+  # After winning leader election, re-sync tracked workloads and replay any
+  # reloads missed while this replica was down. Without it, changes missed
+  # during a failover window are dropped silently.
+  syncAfterRestart: true
   # readOnlyRootFilesystem: true plus an emptyDir /tmp mount, so the pod can
   # run with an arbitrary UID under the restricted-v2 SCC.
   readOnlyRootFileSystem: true
@@ -29,7 +42,11 @@ reloader:
   # app.kubernetes.io/managed-by) are not values-configurable and are stripped
   # post-render (see README.md).
   deployment:
-    replicas: 1
+    # 2 replicas for HA (leader election via enableHA above keeps reloads
+    # deduplicated). The chart auto-adds a preferred podAntiAffinity on
+    # kubernetes.io/hostname when enableHA is set, so replicas spread across
+    # nodes.
+    replicas: 2
     labels:
       # Null out the chart's default deployment labels — helm coalesce merges
       # maps, so an empty map would not remove them.
