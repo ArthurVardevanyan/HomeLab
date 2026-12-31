@@ -1,0 +1,438 @@
+---
+# Net-new Perses dashboard for the Coraza WAF Kubernetes Operator. It
+# previously had no dashboard; this covers the coraza_* series (WAF engine,
+# ruleset and xDS Envoy telemetry) scraped from the coraza-system namespace
+# and served by the thanos-querier datasource of the coraza-system Perses
+# project (overlays/okd/perses-datasource.yaml, the project default — queries
+# omit the datasource ref).
+#
+# Notes:
+# - Condition metrics (coraza_engine_condition, coraza_ruleset_condition,
+#   coraza_rulesource_condition) report value 1 when the condition is true and
+#   -1 when it is not, per resource name.
+# - xDS certificate expiry panels compute seconds-remaining as
+#   time() - *_not_after_seconds.
+# - Units: counts in decimal, durations in seconds, rates in ops/sec. Perses
+#   has no Coraza unit.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: coraza
+  namespace: coraza-system
+  annotations:
+    perses.dev/tags: "homelab,security,waf"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: coraza
+      description: Coraza WAF operator telemetry — engine, ruleset, rulesource and ruledata counts, resource conditions, xDS Envoy stream and message activity, and certificate expiry.
+    duration: 24h
+    refreshInterval: 60s
+    panels:
+      engineCount:
+        kind: Panel
+        spec:
+          display:
+            name: Engines
+            description: Number of Coraza engines.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(coraza_engines)
+      rulesetCount:
+        kind: Panel
+        spec:
+          display:
+            name: Rulesets
+            description: Number of Coraza rulesets.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(coraza_rulesets)
+      rulesourceCount:
+        kind: Panel
+        spec:
+          display:
+            name: Rulesources
+            description: Number of Coraza rulesources.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(coraza_rulesources)
+      rulesetSourceCount:
+        kind: Panel
+        spec:
+          display:
+            name: Ruleset Sources
+            description: Number of sources backing the rulesets.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(coraza_ruleset_sources)
+      conditions:
+        kind: Panel
+        spec:
+          display:
+            name: Resource Conditions
+            description: Condition state per engine and ruleset (value 1 = condition true, -1 = false).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Resource
+                  name: name
+                - enableSorting: true
+                  header: Condition
+                  name: condition
+                - header: State
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum by (name, condition) (coraza_engine_condition), "kind", "engine", "", "")
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: label_replace(sum by (name, condition) (coraza_ruleset_condition), "kind", "ruleset", "", "")
+      xdsStreams:
+        kind: Panel
+        spec:
+          display:
+            name: xDS Streams
+            description: Active and admitted xDS streams versus the configured maximum.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: coraza_xds_streams_active
+                    seriesNameFormat: Active
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: coraza_xds_streams_admitted
+                    seriesNameFormat: Admitted
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: coraza_xds_max_streams
+                    seriesNameFormat: Max
+      xdsMessages:
+        kind: Panel
+        spec:
+          display:
+            name: xDS Messages
+            description: xDS acknowledgment and response message rates per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(coraza_xds_acks_total[5m])
+                    seriesNameFormat: ACKs
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(coraza_xds_responses_total[5m])
+                    seriesNameFormat: Responses
+      xdsStreamCloses:
+        kind: Panel
+        spec:
+          display:
+            name: xDS Stream Closes
+            description: xDS stream closes per second by cause.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (cause) (rate(coraza_xds_stream_closes_total[5m]))
+                    seriesNameFormat: "{{cause}}"
+      xdsAuth:
+        kind: Panel
+        spec:
+          display:
+            name: xDS Authentication
+            description: xDS authentication successes and throttles per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(coraza_xds_auth_successes_total[5m])
+                    seriesNameFormat: Successes
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(coraza_xds_auth_throttled_total[5m])
+                    seriesNameFormat: Throttled
+      certExpiry:
+        kind: Panel
+        spec:
+          display:
+            name: Certificate Expiry
+            description: Seconds remaining before the xDS CA and serving certificate expire (time() - not_after).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: time() - coraza_xds_ca_not_after_seconds
+                    seriesNameFormat: CA
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: time() - coraza_xds_serving_cert_not_after_seconds
+                    seriesNameFormat: Serving Cert
+      verification:
+        kind: Panel
+        spec:
+          display:
+            name: Verification
+            description: Bundled manifest and serving certificate verification status (1 = verified).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#299c46"
+                    value: 1
+                  - color: "#F2495C"
+                    value: 0
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: coraza_bundled_manifest_verified
+                    seriesNameFormat: Manifest
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: coraza_xds_serving_cert_verified
+                    seriesNameFormat: Serving Cert
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Resources
+          items:
+            - content:
+                $ref: "#/spec/panels/engineCount"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/rulesetCount"
+              height: 8
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/rulesourceCount"
+              height: 8
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/rulesetSourceCount"
+              height: 8
+              width: 6
+              x: 18
+              y: 0
+            - content:
+                $ref: "#/spec/panels/conditions"
+              height: 8
+              width: 24
+              x: 0
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: xDS
+          items:
+            - content:
+                $ref: "#/spec/panels/xdsStreams"
+              height: 8
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/xdsMessages"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/xdsStreamCloses"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+            - content:
+                $ref: "#/spec/panels/xdsAuth"
+              height: 8
+              width: 8
+              x: 0
+              y: 8
+            - content:
+                $ref: "#/spec/panels/certExpiry"
+              height: 8
+              width: 8
+              x: 8
+              y: 8
+            - content:
+                $ref: "#/spec/panels/verification"
+              height: 8
+              width: 8
+              x: 16
+              y: 8
