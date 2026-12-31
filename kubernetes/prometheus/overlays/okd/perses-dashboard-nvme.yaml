@@ -1,0 +1,188 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: nvme
+  namespace: prometheus
+  annotations:
+    perses.dev/tags: "homelab,nvme,storage,nodes"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: nvme
+      description: NVMe namespace usage and subsystem path health from the openshift-monitoring node-exporter nvme collector.
+    duration: 1h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: job
+          display:
+            name: Job
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: false
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: job
+              matchers:
+                - node_nvme_info
+      - kind: ListVariable
+        spec:
+          name: instance
+          display:
+            name: Instance
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: false
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: instance
+              matchers:
+                - node_nvme_info{job=~"$job"}
+    panels:
+      nvmeUsed:
+        kind: Panel
+        spec:
+          display:
+            name: NVMe Used
+            description: Bytes in use per NVMe namespace, by node and device.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: node_nvme_namespace_used_bytes{job=~"$job", instance=~"$instance"}
+                    seriesNameFormat: "{{instance}} {{device}}"
+      nvmeUsedPercent:
+        kind: Panel
+        spec:
+          display:
+            name: NVMe Used %
+            description: Share of each namespace in use (used / size), by node and device.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: 100 * node_nvme_namespace_used_bytes{job=~"$job", instance=~"$instance"} / node_nvme_namespace_size_bytes{job=~"$job", instance=~"$instance"}
+                    seriesNameFormat: "{{instance}} {{device}}"
+      nvmePathsLive:
+        kind: Panel
+        spec:
+          display:
+            name: NVMe Paths Live
+            description: Live NVMe subsystem paths per node and subsystem.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count by (instance, subsystem) (node_nvmesubsystem_path_state{job=~"$job", instance=~"$instance", state="live"} > 0)
+                    seriesNameFormat: "{{instance}} {{subsystem}}"
+      nvmePathAnomalies:
+        kind: Panel
+        spec:
+          display:
+            name: NVMe Path Anomalies
+            description: Non-live NVMe subsystem paths. No series means all paths are live.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: node_nvmesubsystem_path_state{job=~"$job", instance=~"$instance", state!="live"} > 0
+                    seriesNameFormat: "{{instance}} {{subsystem}} {{state}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: NVMe
+          items:
+            - content:
+                $ref: "#/spec/panels/nvmeUsed"
+              height: 7
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/nvmeUsedPercent"
+              height: 7
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/nvmePathsLive"
+              height: 7
+              width: 6
+              x: 18
+              y: 0
+            - content:
+                $ref: "#/spec/panels/nvmePathAnomalies"
+              height: 7
+              width: 12
+              x: 0
+              y: 7
