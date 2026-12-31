@@ -67,9 +67,9 @@ Once unsealed, ESO creates/updates `gcp-credentials-request` shortly after the
 next `vault` app sync (and hourly via `refreshInterval` afterwards); later
 restarts auto-unseal via KMS.
 
-### Vault pods stuck in ContainerCreating (Secret missing)
+### Vault pods stuck in ContainerCreating (ConfigMap missing)
 
-Create the credential Secret by hand. `credentials_config.json` contains no
+Create the credential ConfigMap by hand. `credentials_config.json` contains no
 secret material — it is a GCP workload identity federation (WIF) config with
 public identifiers plus a reference to the pod's own service account token:
 
@@ -90,7 +90,7 @@ cat <<'EOF' > /tmp/credentials_config.json
 }
 EOF
 
-kubectl -n vault create secret generic gcp-credentials-request \
+kubectl -n vault create configmap gcp-credentials-request \
   --from-file=credentials_config.json=/tmp/credentials_config.json
 rm /tmp/credentials_config.json
 ```
@@ -98,8 +98,9 @@ rm /tmp/credentials_config.json
 Replace `<HOMELAB_PROJECT_NUM>` and `<PROJECT_ID>` with the Vault values
 (`gcp/org/av/folders/homelab` → `homelab_project_num`, `gcp/org/av/projects` →
 `project_id`; both are also visible in the GCP console). The pods start and
-auto-unseal via KMS; ESO then adopts the Secret (default `creationPolicy:
-Owner`) and reconciles it with the canonical values from Vault.
+auto-unseal via KMS; ESO then adopts the ConfigMap (`creationPolicy: Owner`,
+`deletionPolicy: Retain`) and reconciles it with the canonical values from
+Vault.
 
 ## Vault Kubernetes Integration
 

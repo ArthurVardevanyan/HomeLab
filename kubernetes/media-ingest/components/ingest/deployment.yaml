@@ -10,6 +10,10 @@ metadata:
     # change (see .tekton/gpu-toolbox.yaml) — a SHA pin would go stale on the
     # next build. Matches the same exemption used by gpu-power-manager.yaml.
     gitops-ci.k8s.io/exempt-image-checksum: "registry.arthurvardevanyan.com/homelab/gpu-toolbox:not_latest"
+    # Trade-off: strategy is Recreate and rclone.conf is copied once at
+    # startup, so a Secret change causes a short ingest outage window. That
+    # beats running on stale config indefinitely (the /tmp copy is never
+    # re-read); credential changes are rare and manual.
     reloader.stakater.com/auto: "true"
 spec:
   # replicas: 1

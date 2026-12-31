@@ -15,6 +15,11 @@ dump_db() {
   echo "${_NAME} dump completed in $((_END - _START))s"
 }
 
+# The two commented-out dump_db entries below still carry old AVP paths —
+# AVP is switched off for this App and this file is rendered by the
+# pgdump-config ExternalSecret. They are kept for historical reference only;
+# to re-enable a dump, add the URI to that ExternalSecret's template and
+# uncomment the matching line.
 # dump_db "Clair"            "<path:secret/data/homelab/postgres#clair_uri>"       "clair"
 dump_db    "Finance Tracker" "{{ .finance_tracker_uri }}"    "finance-tracker"
 dump_db   "Gitea"            "{{ .gitea_uri }}"              "gitea"
