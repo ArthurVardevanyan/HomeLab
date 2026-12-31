@@ -140,6 +140,15 @@ fragment.
 Edit the policy in Vault and restart **only the primary**; the replicas pick it
 up through replication.
 
+Reloader is scoped per overlay so a blocking change never restarts all three
+clusters at once (which would take every anycast path down): the primary
+(`microshift`) watches the blocking and TLS cert Secrets
+(`secret.reloader.stakater.com/auto`), while the replicas watch only their own
+TLS cert (`secret.reloader.stakater.com/reload: sable-dns-cert`) and pick up
+blocking changes through replication. The core `sable.toml` ConfigMap is
+hash-suffixed, so ArgoCD syncs roll it via the StatefulSet template change —
+sync the apps in the staged order from [Deploy](#deploy).
+
 1. Update Vault:
 
    ```bash

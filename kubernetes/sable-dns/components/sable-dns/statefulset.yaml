@@ -9,12 +9,16 @@ metadata:
     app.kubernetes.io/instance: sable-dns
   annotations:
     argocd.argoproj.io/sync-wave: "1"
-    # Trade-off: sable-dns is a single-replica DNS server (anycast VIP via
-    # BGP), so a Reloader restart is a short cluster-wide DNS outage. The
-    # blocking list changes rarely and manually; the restart is accepted to
-    # avoid serving a stale list indefinitely. Revisit with replicas/PDB if
-    # that trade-off flips.
-    reloader.stakater.com/auto: "true"
+    # Reloader opt-in is deliberately per-overlay, NOT here: the blocking
+    # policy is shared by all three clusters (same Vault key, ESO-synced), so
+    # a blanket auto-watch restarts all three pods at once — a total anycast
+    # DNS outage, since the failover targets restart too. Instead the primary
+    # (microshift) watches the blocking + TLS cert Secrets
+    # (secret.reloader.stakater.com/auto) and the replicas watch only their
+    # own TLS cert Secret (secret.reloader.stakater.com/reload). Blocking
+    # changes restart the primary only; replicas ingest them through
+    # replication. The hash-suffixed sable-dns-config ConfigMap is handled by
+    # ArgoCD (new name = template change = rolling update), not Reloader.
 spec:
   revisionHistoryLimit: 0
   replicas: 1
