@@ -90,6 +90,9 @@ spec:
               value: /data
             - name: GITEA_TEMP
               value: /tmp/gitea
+          envFrom:
+            - secretRef:
+                name: gitea-inline-env
           volumeMounts:
             - name: config
               mountPath: /usr/sbin
@@ -148,7 +151,20 @@ spec:
             - name: GITEA_ADMIN_USERNAME
               value: "gitea_admin"
             - name: GITEA_ADMIN_PASSWORD
-              value: "<path:secret/data/homelab/gitea/gitea#admin_pass>"
+              valueFrom:
+                secretKeyRef:
+                  name: gitea-credentials
+                  key: admin_pass
+            - name: ZITADEL_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: gitea-credentials
+                  key: zitadel_client_id
+            - name: ZITADEL_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: gitea-credentials
+                  key: zitadel_client_secret
           volumeMounts:
             - name: init
               mountPath: /usr/sbin
