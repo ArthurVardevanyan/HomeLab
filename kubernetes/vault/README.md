@@ -5,6 +5,7 @@
 - [Vault](#vault)
   - [Table of Contents](#table-of-contents)
   - [HA Setup](#ha-setup)
+  - [Manual Bootstrap](#manual-bootstrap)
   - [Vault Kubernetes Integration](#vault-kubernetes-integration)
   - [DC2 Vault Setup](#dc2-vault-setup)
   - [REF](#ref)
@@ -29,6 +30,76 @@ kubectl -n vault  exec -ti vault-1 -- vault operator unseal
 kubectl -n vault  exec -ti vault-2 -- vault operator raft join http://vault-0.vault-internal:8200
 kubectl -n vault  exec -ti vault-2 -- vault operator unseal
 ```
+
+## Manual Bootstrap
+
+The Vault auto-unseal credential (`gcp-credentials-request` in the `vault`
+namespace) is produced by the `gcp-credentials-request` ExternalSecret
+([components/ha/external-secret.yaml](components/ha/external-secret.yaml)),
+which ESO reads from the `vault` ClusterSecretStore. This introduces a
+circular dependency on cold start:
+
+- Vault needs the Secret to auto-unseal via GCP KMS — the StatefulSet mounts
+  it and without it the pods are stuck in `ContainerCreating`.
+- ESO needs an unsealed, reachable Vault to create the Secret.
+
+On a running cluster this is a non-issue: the Secret already exists and Vault
+stays unsealed across restarts. It only bites on a fresh cluster bootstrap,
+Vault recovery, or after the `vault` namespace or the Secret is deleted — in
+those cases there is no in-cluster path out of the deadlock and the cycle has
+to be broken manually.
+
+Note the sync-wave ordering: the ExternalSecret is wave `2` and the Vault
+StatefulSet is wave `3`. While the Vault pods are unhealthy because the Secret
+is missing, an ArgoCD sync stalls at wave 3 — the manual steps below unblock
+it.
+
+### Vault pods running but sealed
+
+Unseal with the Shamir keys produced by `vault operator init` (see
+[HA Setup](#ha-setup)):
+
+```bash
+kubectl -n vault exec -it vault-0 -- vault operator unseal
+```
+
+Once unsealed, ESO creates/updates `gcp-credentials-request` shortly after the
+next `vault` app sync (and hourly via `refreshInterval` afterwards); later
+restarts auto-unseal via KMS.
+
+### Vault pods stuck in ContainerCreating (Secret missing)
+
+Create the credential Secret by hand. `credentials_config.json` contains no
+secret material — it is a GCP workload identity federation (WIF) config with
+public identifiers plus a reference to the pod's own service account token:
+
+```bash
+cat <<'EOF' > /tmp/credentials_config.json
+{
+    "type": "external_account",
+    "audience": "//iam.googleapis.com/projects/<HOMELAB_PROJECT_NUM>/locations/global/workloadIdentityPools/okd-homelab-wif/providers/okd-homelab-wif",
+    "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+    "token_url": "https://sts.googleapis.com/v1/token",
+    "service_account_impersonation_url": "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/vault-unseal@homelab-<PROJECT_ID>.iam.gserviceaccount.com:generateAccessToken",
+    "credential_source": {
+      "file": "/var/run/secrets/openshift/serviceaccount/token",
+      "format": {
+        "type": "text"
+      }
+    }
+}
+EOF
+
+kubectl -n vault create secret generic gcp-credentials-request \
+  --from-file=credentials_config.json=/tmp/credentials_config.json
+rm /tmp/credentials_config.json
+```
+
+Replace `<HOMELAB_PROJECT_NUM>` and `<PROJECT_ID>` with the Vault values
+(`gcp/org/av/folders/homelab` → `homelab_project_num`, `gcp/org/av/projects` →
+`project_id`; both are also visible in the GCP console). The pods start and
+auto-unseal via KMS; ESO then adopts the Secret (default `creationPolicy:
+Owner`) and reconciles it with the canonical values from Vault.
 
 ## Vault Kubernetes Integration
 
