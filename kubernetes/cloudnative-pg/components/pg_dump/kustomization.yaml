@@ -4,5 +4,13 @@ kind: Kustomization
 resources:
   - ./cronjob.yaml
   - ./rbac.yaml
-  - ./secret.yaml
+  - ./external-secret.yaml
   - ./network-policy.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - files:
+      - config.json
+      - pgdump.sh
+    name: pgdump-config-template
+    namespace: cnpg-system

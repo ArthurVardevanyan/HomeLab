@@ -5,9 +5,11 @@ metadata:
   name: gosmee
   namespace: openshift-pipelines
   annotations:
+    argocd.argoproj.io/sync-wave: "3"
     checkov.io/skip1: CKV_K8S_40=OpenShift Injects Random
     checkov.io/skip2: CKV_K8S_8=Probes Don't Exist
     checkov.io/skip3: CKV_K8S_9=Probes Don't Exist
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
   selector:
@@ -29,9 +31,17 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - client
-            - "https://hook.pipelinesascode.com/<path:secret/data/homelab/tekton#gosmee_hash>"
+            # $(GOSMEE_HASH) expands from the env var below (ESO-managed Secret
+            # gosmee-config); keeps the webhook secret out of the manifest.
+            - "https://hook.pipelinesascode.com/$(GOSMEE_HASH)"
             - >-
               https://pipelines-as-code-controller-openshift-pipelines.apps.okd.homelab.arthurvardevanyan.com
+          env:
+            - name: GOSMEE_HASH
+              valueFrom:
+                secretKeyRef:
+                  name: gosmee-config
+                  key: gosmee_hash
           ports:
             - name: http
               containerPort: 3333

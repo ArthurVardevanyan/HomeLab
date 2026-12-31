@@ -26,7 +26,7 @@ SERVER_HOSTNAME: registry.arthurvardevanyan.com
 PREFERRED_URL_SCHEME: https
 EXTERNAL_TLS_TERMINATION: false
 DB_URI:
-  <path:secret/data/homelab/postgres#quay_uri>
+  "{{ .quay_uri }}"
   # After CNPG migration, update vault quay_uri host to: quay-rw.quay.svc.cluster.local
 DB_CONNECTION_ARGS:
   sslmode: prefer
@@ -46,8 +46,8 @@ DISTRIBUTED_STORAGE_CONFIG:
   #     storage_path: /datastorage/registry
   default:
     - RadosGWStorage
-    - access_key: <path:secret/data/homelab/quay/minio#access_key>
-      secret_key: <path:secret/data/homelab/quay/minio#secret_key>
+    - access_key: "{{ .minio_access_key }}"
+      secret_key: "{{ .minio_secret_key }}"
       hostname: rook-ceph-rgw-rook-ceph-obj.rook-ceph.svc.cluster.local
       # checkov:skip=CKV_SECRET_6 PlaceHolder Values
       bucket_name: quay-2206daee-64c6-4ec4-bed0-7413dc7f83e7
@@ -70,8 +70,8 @@ FEATURE_UI_V2: true
 FEATURE_QUOTA_MANAGEMENT: true
 DEFAULT_SYSTEM_REJECT_QUOTA_BYTES: 10737418240 # 10GB
 ZITADEL_LOGIN_CONFIG:
-  CLIENT_ID: "<path:secret/data/homelab/quay/zitadel#client_id>"
-  CLIENT_SECRET: <path:secret/data/homelab/quay/zitadel#client_secret>
+  CLIENT_ID: "{{ .client_id }}"
+  CLIENT_SECRET: "{{ .client_secret }}"
   LOGIN_SCOPES:
     - profile
     - openid

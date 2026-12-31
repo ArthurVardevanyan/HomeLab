@@ -778,3 +778,27 @@ spec:
           return hs
         end
         return hs
+  # Global Reloader drift ignore. With reloadStrategy: annotations, Reloader
+  # adds reloader.stakater.com/last-reloaded-from to the pod template of
+  # opted-in workloads (reloader.stakater.com/auto: "true"). Ignoring it
+  # cluster-wide here (the operator maps this to argocd-cm
+  # resource.customizations.ignoreDifferences.*) keeps every Application
+  # Synced without per-app ignoreDifferences entries. The JSON pointer
+  # escapes "/" as "~1" per RFC 6901.
+  resourceIgnoreDifferences:
+    resourceIdentifiers:
+      - group: apps
+        kind: Deployment
+        customization:
+          jsonPointers:
+            - /spec/template/metadata/annotations/reloader.stakater.com~1last-reloaded-from
+      - group: apps
+        kind: StatefulSet
+        customization:
+          jsonPointers:
+            - /spec/template/metadata/annotations/reloader.stakater.com~1last-reloaded-from
+      - group: apps
+        kind: DaemonSet
+        customization:
+          jsonPointers:
+            - /spec/template/metadata/annotations/reloader.stakater.com~1last-reloaded-from

@@ -6,6 +6,7 @@ metadata:
   namespace: llm
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/name: searxng
     app.kubernetes.io/instance: searxng
@@ -95,8 +96,8 @@ spec:
               mountPath: /tmp
       volumes:
         - name: searxng-config
-          configMap:
-            name: searxng-settings
+          secret:
+            secretName: searxng-settings
             items:
               - key: settings.yaml
                 path: settings.yml
