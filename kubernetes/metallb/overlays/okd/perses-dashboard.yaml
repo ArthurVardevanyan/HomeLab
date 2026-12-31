@@ -1,0 +1,227 @@
+---
+# Net-new Perses dashboard for MetalLB. MetalLB previously had no dashboard;
+# this covers the metallb_* series scraped from the metallb-system namespace
+# and served by the thanos-querier datasource of the metallb-system Perses
+# project (overlays/okd/perses-datasource.yaml, the project default — queries
+# omit the datasource ref).
+#
+# Notes:
+# - metallb_speaker_announced is a 1-valued gauge per (node, ip, protocol):
+#   the Speakers table lists every announced address and the node announcing
+#   it. announcedByNode aggregates the count per node.
+# - metallb_k8s_client_config_stale_bool should be 0 (green); 1 means the
+#   controller's Kubernetes config is stale (red).
+# - Units: address counts in decimal. Perses has no MetalLB-specific unit.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: metallb
+  namespace: metallb-system
+  annotations:
+    perses.dev/tags: "homelab,network,load-balancer"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: metallb
+      description: MetalLB load-balancer telemetry — address pool allocation, announced addresses per node, controller Kubernetes-client activity and config freshness.
+    duration: 1h
+    refreshInterval: 30s
+    panels:
+      addressPoolUsage:
+        kind: Panel
+        spec:
+          display:
+            name: Address Pool Usage
+            description: Allocated vs total addresses per MetalLB address pool.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (pool) (metallb_allocator_addresses_in_use_total)
+                    seriesNameFormat: "{{pool}} In Use"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (pool) (metallb_allocator_addresses_total)
+                    seriesNameFormat: "{{pool}} Total"
+      configStale:
+        kind: Panel
+        spec:
+          display:
+            name: Config Stale
+            description: Kubernetes-client config staleness (0 = healthy, 1 = stale).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#299c46"
+                    value: 0
+                  - color: "#d44a3a"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: max(metallb_k8s_client_config_stale_bool)
+      k8sClientActivity:
+        kind: Panel
+        spec:
+          display:
+            name: Kubernetes Client Activity
+            description: Controller Kubernetes-client config updates and update errors per second.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(metallb_k8s_client_updates_total[1h]))
+                    seriesNameFormat: Updates
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(metallb_k8s_client_update_errors_total[1h]))
+                    seriesNameFormat: Update Errors
+      announcedByNode:
+        kind: Panel
+        spec:
+          display:
+            name: Announced Addresses by Node
+            description: Number of addresses announced per MetalLB speaker node.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (node) (metallb_speaker_announced)
+                    seriesNameFormat: "{{node}}"
+      announcedTable:
+        kind: Panel
+        spec:
+          display:
+            name: Announced Addresses
+            description: Every announced address with the node and protocol announcing it (value 1 = announced).
+          plugin:
+            kind: Table
+            spec:
+              enableFiltering: true
+              columnSettings:
+                - hide: true
+                  name: timestamp
+                - enableSorting: true
+                  header: Node
+                  name: node
+                - enableSorting: true
+                  header: IP
+                  name: ip
+                - enableSorting: true
+                  header: Protocol
+                  name: protocol
+                - header: Announced
+                  name: value
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: metallb_speaker_announced
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/addressPoolUsage"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/configStale"
+              height: 8
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/announcedByNode"
+              height: 8
+              width: 6
+              x: 18
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Speakers
+          items:
+            - content:
+                $ref: "#/spec/panels/announcedTable"
+              height: 8
+              width: 24
+              x: 0
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Kubernetes Client
+          items:
+            - content:
+                $ref: "#/spec/panels/k8sClientActivity"
+              height: 8
+              width: 24
+              x: 0
+              y: 0
