@@ -110,34 +110,38 @@ spec:
           - cpu
           - memory
         controlledValues: RequestsOnly # "RequestsAndLimits"
----
-apiVersion: autoscaling.k8s.io/v1
-kind: VerticalPodAutoscaler
-metadata:
-  name: alertmanager-user-workload
-  namespace: openshift-user-workload-monitoring
-  annotations:
-    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
-spec:
-  targetRef:
-    apiVersion: apps/v1
-    kind: StatefulSet
-    name: alertmanager-user-workload
-  updatePolicy:
-    updateMode: "InPlaceOrRecreate"
-  resourcePolicy:
-    containerPolicies:
-      - containerName: alertmanager
-        minAllowed:
-          cpu: 5m
-          memory: 16Mi
-        maxAllowed:
-          cpu: 50m
-          memory: 256Mi
-        controlledResources:
-          - cpu
-          - memory
-        controlledValues: RequestsOnly # "RequestsAndLimits"
+# The alertmanager-user-workload VPA is kept commented out: the dedicated UWM
+# Alertmanager is disabled (alertmanager.enabled: false in the User CR), so UWM
+# alerts route to alertmanager-main. Uncomment this block if the dedicated
+# Alertmanager is ever re-enabled.
+# ---
+# apiVersion: autoscaling.k8s.io/v1
+# kind: VerticalPodAutoscaler
+# metadata:
+#   name: alertmanager-user-workload
+#   namespace: openshift-user-workload-monitoring
+#   annotations:
+#     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+# spec:
+#   targetRef:
+#     apiVersion: apps/v1
+#     kind: StatefulSet
+#     name: alertmanager-user-workload
+#   updatePolicy:
+#     updateMode: "InPlaceOrRecreate"
+#   resourcePolicy:
+#     containerPolicies:
+#       - containerName: alertmanager
+#         minAllowed:
+#           cpu: 5m
+#           memory: 16Mi
+#         maxAllowed:
+#           cpu: 50m
+#           memory: 256Mi
+#         controlledResources:
+#           - cpu
+#           - memory
+#         controlledValues: RequestsOnly # "RequestsAndLimits"
 ---
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
