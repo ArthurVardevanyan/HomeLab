@@ -22,8 +22,18 @@ spec:
     path: kubernetes/cert-manager/overlays/okd
     repoURL: https://git.arthurvardevanyan.com/ArthurVardevanyan/HomeLab
     targetRevision: HEAD
-    plugin:
-      name: argocd-vault-plugin-kustomize
+  # cloudDNS.project is patched at runtime; ignore placeholder drift.
+  ignoreDifferences:
+    - group: cert-manager.io
+      kind: ClusterIssuer
+      name: cloud-dns-letsencrypt
+      jsonPointers:
+        - /spec/acme/solvers/0/dns01/cloudDNS/project
+    - group: cert-manager.io
+      kind: ClusterIssuer
+      name: cloud-dns-letsencrypt-staging
+      jsonPointers:
+        - /spec/acme/solvers/0/dns01/cloudDNS/project
   syncPolicy:
     syncOptions:
       - ServerSideApply=true

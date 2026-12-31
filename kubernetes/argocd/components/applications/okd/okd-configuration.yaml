@@ -21,8 +21,13 @@ spec:
     path: okd/okd-configuration/overlays/okd
     repoURL: https://git.arthurvardevanyan.com/ArthurVardevanyan/HomeLab
     targetRevision: HEAD
-    plugin:
-      name: argocd-vault-plugin-kustomize
+  # spec.clusterID is patched at runtime; ignore placeholder drift.
+  ignoreDifferences:
+    - group: config.openshift.io
+      kind: ClusterVersion
+      name: version
+      jsonPointers:
+        - /spec/clusterID
   syncPolicy:
     syncOptions:
       - ServerSideApply=true

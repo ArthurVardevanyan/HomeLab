@@ -3,11 +3,15 @@ apiVersion: config.openshift.io/v1
 kind: ClusterVersion
 metadata:
   name: version
+  annotations:
+    # Apply with the Job after the ExternalSecret has reconciled.
+    argocd.argoproj.io/sync-wave: "2"
   labels:
     app.kubernetes.io/instance: okd-configuration
 spec:
   channel: stable-scos-5 # next-scos-5
-  clusterID: <path:secret/data/okd#cluster_id>
+  # Required field; patched at runtime by secret-patcher.
+  clusterID: 00000000-0000-0000-0000-000000000000
   desiredUpdate:
     force: false
     image: quay.io/okd/scos-release@sha256:5832475ad52f70942c95a0cca021b9d86847fd9a6c95f3aa75a47bee7ae50aaf
