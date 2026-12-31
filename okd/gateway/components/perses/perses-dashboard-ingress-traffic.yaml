@@ -1,0 +1,140 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: ingress-traffic
+  namespace: openshift-ingress
+  annotations:
+    perses.dev/tags: "homelab,ingress,traffic,victorialogs"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: ingress-traffic
+      description: Ingress gateway traffic from VictoriaLogs — request rate, status code distribution and response durations.
+    duration: 6h
+    variables:
+      - kind: ListVariable
+        spec:
+          name: service
+          display:
+            name: Service
+            hidden: false
+          defaultValue: https-gateway
+          allowMultiple: false
+          plugin:
+            kind: StaticListVariable
+            spec:
+              values:
+                - https-gateway
+                - https-gateway-external
+    panels:
+      totalRequests:
+        kind: Panel
+        spec:
+          display:
+            name: Total Requests Over Time
+            description: Request rate over time for the selected service.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: requests/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: VictoriaLogsTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: VictoriaLogsDatasource
+                      name: victorialogs
+                    query: service:$service | stats by (_time:5m) rate() as requests
+      requestsByStatusCode:
+        kind: Panel
+        spec:
+          display:
+            name: Requests by Status Code
+            description: Request counts per HTTP status code over time for the selected service.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: VictoriaLogsTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: VictoriaLogsDatasource
+                      name: victorialogs
+                    query: service:$service | stats by (_time:5m, status_code) count() as requests
+      avgResponseDuration:
+        kind: Panel
+        spec:
+          display:
+            name: Average Response Duration
+            description: Average, max and median (p50) response duration in milliseconds over time for the selected service.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: milliseconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: VictoriaLogsTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: VictoriaLogsDatasource
+                      name: victorialogs
+                    query: service:$service | stats by (_time:5m) avg(duration_ms) as avg_duration, max(duration_ms) as max_duration, median(duration_ms) as p50_duration
+    layouts:
+      - kind: Grid
+        spec:
+          items:
+            - content:
+                $ref: "#/spec/panels/totalRequests"
+              height: 10
+              width: 24
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/requestsByStatusCode"
+              height: 10
+              width: 24
+              x: 0
+              y: 10
+            - content:
+                $ref: "#/spec/panels/avgResponseDuration"
+              height: 10
+              width: 24
+              x: 0
+              y: 20

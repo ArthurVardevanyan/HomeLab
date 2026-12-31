@@ -1,0 +1,21 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDatasource
+metadata:
+  name: vmselect
+  namespace: homeassistant
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    default: true
+    display:
+      name: VictoriaMetrics (vmselect)
+    plugin:
+      kind: PrometheusDatasource
+      spec:
+        proxy:
+          kind: HTTPProxy
+          spec:
+            url: http://vmselect-homeassistant.homeassistant.svc.cluster.local:8481

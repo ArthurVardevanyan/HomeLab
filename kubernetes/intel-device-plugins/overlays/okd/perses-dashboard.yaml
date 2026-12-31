@@ -1,0 +1,710 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: intel-gpu
+  namespace: intel-device-plugins-operator
+  annotations:
+    perses.dev/tags: "homelab,gpu,intel,intel-gpu"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: intel-gpu
+      description: Intel GPU telemetry from xpumd — frequency, temperature, power, energy, memory and PCIe I/O.
+    duration: 6h
+    refreshInterval: 30s
+    variables:
+      - kind: ListVariable
+        spec:
+          name: Node
+          display:
+            name: Node
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: false
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: node
+              matchers:
+                - hw_gpu_info
+    panels:
+      gpuFrequencyTs:
+        kind: Panel
+        spec:
+          display:
+            name: GPU Frequency
+            description: GPU frequency in Hz per domain.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  shortValues: true
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_frequency_hertz{aggregation="avg", node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}: {{hw_frequency_domain}}"
+      gpuFrequencyGauge:
+        kind: Panel
+        spec:
+          display:
+            name: GPU Frequency
+            description: Current GPU frequency in Hz per domain.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                shortValues: true
+                unit: decimal
+              max: 10000000000
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_frequency_hertz{aggregation="avg", node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}: {{hw_frequency_domain}}"
+      powerTs:
+        kind: Panel
+        spec:
+          display:
+            name: Power
+            description: GPU power draw in watts per sensor location.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_power_watts{node=~"$Node", hw_sensor_location!="gpu"}
+                    seriesNameFormat: "{{pci_bdf}}: {{hw_sensor_location}}"
+      powerGauge:
+        kind: Panel
+        spec:
+          display:
+            name: Power
+            description: Current GPU power draw in watts per sensor location.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              max: 250
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#ED9128"
+                    value: 200
+                  - color: "#F2495C"
+                    value: 230
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_power_watts{node=~"$Node", hw_sensor_location!="gpu"}
+                    seriesNameFormat: "{{pci_bdf}}: {{hw_sensor_location}}"
+      gpuTempTs:
+        kind: Panel
+        spec:
+          display:
+            name: GPU Temperature
+            description: Maximum GPU sensor temperature in Celsius.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: celsius
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_temperature_celsius{statistic="max", node=~"$Node", hw_sensor_location="gpu"}
+                    seriesNameFormat: "max: {{pci_bdf}}"
+      gpuTempGauge:
+        kind: Panel
+        spec:
+          display:
+            name: GPU Temperature
+            description: Current maximum GPU sensor temperature in Celsius.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: celsius
+              max: 100
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#ED9128"
+                    value: 75
+                  - color: "#F2495C"
+                    value: 90
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_temperature_celsius{statistic="max", node=~"$Node", hw_sensor_location="gpu"}
+                    seriesNameFormat: "max: {{pci_bdf}}"
+      memTempTs:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Temperature
+            description: Maximum GPU memory sensor temperature in Celsius.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: celsius
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_temperature_celsius{statistic="max", node=~"$Node", hw_sensor_location="memory"}
+                    seriesNameFormat: "max: {{pci_bdf}}"
+      memTempGauge:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Temperature
+            description: Current maximum GPU memory sensor temperature in Celsius.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: celsius
+              max: 100
+              thresholds:
+                mode: absolute
+                steps:
+                  - color: "#73BF69"
+                    value: 0
+                  - color: "#ED9128"
+                    value: 75
+                  - color: "#F2495C"
+                    value: 90
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_temperature_celsius{statistic="max", node=~"$Node", hw_sensor_location="memory"}
+                    seriesNameFormat: "max: {{pci_bdf}}"
+      memoryUsedTs:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Used
+            description: GPU memory used in bytes.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_memory_usage_bytes{node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}"
+      memoryUtilizationTs:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Utilization
+            description: GPU memory used divided by total memory.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent-decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_memory_usage_bytes{node=~"$Node"}/hw_memory_size_bytes{node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}"
+      memoryBandwidthTs:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Bandwidth
+            description: GPU memory bandwidth utilization ratio.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent-decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_memory_bandwidth_utilization_ratio{node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}"
+      memoryReadTs:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Read
+            description: GPU memory read bytes (receive direction).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_memory_io_bytes_total{network_io_direction="receive", node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}"
+      memReadThruStat:
+        kind: Panel
+        spec:
+          display:
+            name: Mem Read Throughput
+            description: GPU memory read throughput in bytes per second.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: bytes/sec
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(hw_memory_io_bytes_total{network_io_direction="receive", node=~"$Node"}[2m])
+                    seriesNameFormat: "{{pci_bdf}}"
+      memoryWriteTs:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Write
+            description: GPU memory write bytes (transmit direction).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_memory_io_bytes_total{network_io_direction="transmit", node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}"
+      memWriteThruStat:
+        kind: Panel
+        spec:
+          display:
+            name: Mem Write Throughput
+            description: GPU memory write throughput in bytes per second.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: bytes/sec
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(hw_memory_io_bytes_total{network_io_direction="transmit", node=~"$Node"}[2m])
+                    seriesNameFormat: "{{pci_bdf}}"
+      pcieReadTs:
+        kind: Panel
+        spec:
+          display:
+            name: PCIe Read
+            description: PCIe read bytes (receive direction).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_gpu_io_bytes_total{network_io_direction="receive", node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}"
+      pcieReadThruStat:
+        kind: Panel
+        spec:
+          display:
+            name: PCIe Read Throughput
+            description: PCIe read throughput in bytes per second.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: bytes/sec
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(hw_gpu_io_bytes_total{network_io_direction="receive", node=~"$Node"}[2m])
+                    seriesNameFormat: "{{pci_bdf}}"
+      pcieWriteTs:
+        kind: Panel
+        spec:
+          display:
+            name: PCIe Write
+            description: PCIe write bytes (transmit direction).
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_gpu_io_bytes_total{network_io_direction="transmit", node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}"
+      pcieWriteThruStat:
+        kind: Panel
+        spec:
+          display:
+            name: PCIe Write Throughput
+            description: PCIe write throughput in bytes per second.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: bytes/sec
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(hw_gpu_io_bytes_total{network_io_direction="transmit", node=~"$Node"}[2m])
+                    seriesNameFormat: "{{pci_bdf}}"
+      energyTs:
+        kind: Panel
+        spec:
+          display:
+            name: Energy
+            description: Cumulative GPU energy counter in joules.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  shortValues: true
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_energy_joules_total{node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}: {{hw_sensor_location}}"
+      energyStat:
+        kind: Panel
+        spec:
+          display:
+            name: Energy
+            description: Cumulative GPU energy counter in joules.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                shortValues: true
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: hw_energy_joules_total{node=~"$Node"}
+                    seriesNameFormat: "{{pci_bdf}}: {{hw_sensor_location}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Intel GPU
+          items:
+            - content:
+                $ref: "#/spec/panels/gpuFrequencyTs"
+              height: 7
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/gpuFrequencyGauge"
+              height: 8
+              width: 12
+              x: 0
+              y: 7
+            - content:
+                $ref: "#/spec/panels/powerTs"
+              height: 7
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/powerGauge"
+              height: 8
+              width: 12
+              x: 12
+              y: 7
+            - content:
+                $ref: "#/spec/panels/gpuTempTs"
+              height: 7
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/gpuTempGauge"
+              height: 8
+              width: 12
+              x: 0
+              y: 15
+            - content:
+                $ref: "#/spec/panels/memTempTs"
+              height: 7
+              width: 6
+              x: 18
+              y: 0
+            - content:
+                $ref: "#/spec/panels/memTempGauge"
+              height: 8
+              width: 12
+              x: 12
+              y: 15
+            - content:
+                $ref: "#/spec/panels/memoryUsedTs"
+              height: 7
+              width: 8
+              x: 0
+              y: 23
+            - content:
+                $ref: "#/spec/panels/memoryUtilizationTs"
+              height: 7
+              width: 8
+              x: 8
+              y: 23
+            - content:
+                $ref: "#/spec/panels/memoryBandwidthTs"
+              height: 7
+              width: 8
+              x: 16
+              y: 23
+            - content:
+                $ref: "#/spec/panels/memoryReadTs"
+              height: 7
+              width: 8
+              x: 0
+              y: 30
+            - content:
+                $ref: "#/spec/panels/memReadThruStat"
+              height: 7
+              width: 4
+              x: 8
+              y: 30
+            - content:
+                $ref: "#/spec/panels/memoryWriteTs"
+              height: 7
+              width: 8
+              x: 12
+              y: 30
+            - content:
+                $ref: "#/spec/panels/memWriteThruStat"
+              height: 7
+              width: 4
+              x: 20
+              y: 30
+            - content:
+                $ref: "#/spec/panels/pcieReadTs"
+              height: 7
+              width: 8
+              x: 0
+              y: 37
+            - content:
+                $ref: "#/spec/panels/pcieReadThruStat"
+              height: 7
+              width: 4
+              x: 8
+              y: 37
+            - content:
+                $ref: "#/spec/panels/pcieWriteTs"
+              height: 7
+              width: 8
+              x: 12
+              y: 37
+            - content:
+                $ref: "#/spec/panels/pcieWriteThruStat"
+              height: 7
+              width: 4
+              x: 20
+              y: 37
+            - content:
+                $ref: "#/spec/panels/energyTs"
+              height: 7
+              width: 8
+              x: 0
+              y: 44
+            - content:
+                $ref: "#/spec/panels/energyStat"
+              height: 7
+              width: 4
+              x: 8
+              y: 44

@@ -1,0 +1,476 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: open-webui
+  namespace: llm
+  annotations:
+    perses.dev/tags: "homelab,llm,open-webui"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: open-webui
+      description: Open WebUI telemetry — HTTP request rate, latency, user counts, request counters and error-rate breakdown by route and method.
+    duration: 6h
+    refreshInterval: 30s
+    panels:
+      httpRequestRate:
+        kind: Panel
+        spec:
+          display:
+            name: HTTP Request Rate
+            description: HTTP requests per second by route.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: requests/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (http_route) (rate(openwebui_http_server_duration_milliseconds_count[5m]))
+                    seriesNameFormat: "{{http_route}}"
+      requestLatencyP95:
+        kind: Panel
+        spec:
+          display:
+            name: Request Latency (p95)
+            description: 95th-percentile request latency in milliseconds by route.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: milliseconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le, http_route) (rate(openwebui_http_server_duration_milliseconds_bucket[5m])))
+                    seriesNameFormat: "{{http_route}}"
+      totalRequestRate:
+        kind: Panel
+        spec:
+          display:
+            name: Total Request Rate
+            description: Total HTTP requests per second across all routes.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: requests/sec
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(openwebui_http_server_duration_milliseconds_count[5m]))
+      errorRate5xx:
+        kind: Panel
+        spec:
+          display:
+            name: 5xx Error Rate
+            description: HTTP 5xx responses per second.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: requests/sec
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum(rate(openwebui_http_server_duration_milliseconds_count{http_status_code=~"5.."}[5m]))
+      bridgeUp:
+        kind: Panel
+        spec:
+          display:
+            name: Bridge Up
+            description: Whether the Open WebUI metrics bridge is reporting (1 = up, 0 = down). Shown as a plain number — Perses has no boolean unit.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              thresholds:
+                steps:
+                  - color: "#F2495C"
+                    value: 0
+                  - color: "#73BF69"
+                    value: 1
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: count(openwebui_http_server_duration_milliseconds_count) > bool 0
+      activeUsers:
+        kind: Panel
+        spec:
+          display:
+            name: Active Users
+            description: Currently active users (count).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: openwebui_webui_users_active
+      activeUsersToday:
+        kind: Panel
+        spec:
+          display:
+            name: Active Users Today
+            description: Users active today (count).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: openwebui_webui_users_active_today
+      totalUsers:
+        kind: Panel
+        spec:
+          display:
+            name: Total Users
+            description: Total registered users (count).
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: openwebui_webui_users_total
+      totalRequestsByRoute:
+        kind: Panel
+        spec:
+          display:
+            name: Total Requests by Route
+            description: Cumulative request counts by route.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (http_route) (openwebui_http_server_requests_total)
+                    seriesNameFormat: "{{http_route}}"
+      requestsByMethod:
+        kind: Panel
+        spec:
+          display:
+            name: Requests by Method
+            description: Request rate by HTTP method.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (http_method) (rate(openwebui_http_server_requests_total[5m]))
+                    seriesNameFormat: "{{http_method}}"
+      latencyP50P90:
+        kind: Panel
+        spec:
+          display:
+            name: Latency (p50/p90) by Route
+            description: 50th- and 90th-percentile request latency in milliseconds by route.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.50, sum by (le, http_route) (rate(openwebui_http_server_duration_milliseconds_bucket[5m])))
+                    seriesNameFormat: "p50 {{http_route}}"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.90, sum by (le, http_route) (rate(openwebui_http_server_duration_milliseconds_bucket[5m])))
+                    seriesNameFormat: "p90 {{http_route}}"
+      getVsPostLatency:
+        kind: Panel
+        spec:
+          display:
+            name: GET vs POST Latency (p95)
+            description: 95th-percentile request latency in milliseconds by HTTP method.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le, http_method) (rate(openwebui_http_server_duration_milliseconds_bucket[5m])))
+                    seriesNameFormat: "{{http_method}}"
+      errorRate4xx:
+        kind: Panel
+        spec:
+          display:
+            name: 4xx Error Rate by Route
+            description: HTTP 4xx responses per second by route.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (http_route) (rate(openwebui_http_server_duration_milliseconds_count{http_status_code=~"4.."}[5m]))
+                    seriesNameFormat: "{{http_route}}"
+      errorRate5xxByRoute:
+        kind: Panel
+        spec:
+          display:
+            name: 5xx Error Rate by Route
+            description: HTTP 5xx responses per second by route.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (http_route) (rate(openwebui_http_server_duration_milliseconds_count{http_status_code=~"5.."}[5m]))
+                    seriesNameFormat: "{{http_route}}"
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Overview
+          items:
+            - content:
+                $ref: "#/spec/panels/httpRequestRate"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/requestLatencyP95"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/totalRequestRate"
+              height: 6
+              width: 8
+              x: 0
+              y: 8
+            - content:
+                $ref: "#/spec/panels/errorRate5xx"
+              height: 6
+              width: 8
+              x: 8
+              y: 8
+            - content:
+                $ref: "#/spec/panels/bridgeUp"
+              height: 6
+              width: 8
+              x: 16
+              y: 8
+      - kind: Grid
+        spec:
+          display:
+            title: User Metrics
+          items:
+            - content:
+                $ref: "#/spec/panels/activeUsers"
+              height: 6
+              width: 8
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/activeUsersToday"
+              height: 6
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/totalUsers"
+              height: 6
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Request Counters
+          items:
+            - content:
+                $ref: "#/spec/panels/totalRequestsByRoute"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/requestsByMethod"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Latency Breakdown
+          items:
+            - content:
+                $ref: "#/spec/panels/latencyP50P90"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/getVsPostLatency"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Error Rate Breakdown
+          items:
+            - content:
+                $ref: "#/spec/panels/errorRate4xx"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/errorRate5xxByRoute"
+              height: 8
+              width: 12
+              x: 12
+              y: 0

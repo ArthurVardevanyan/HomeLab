@@ -1,0 +1,663 @@
+---
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: homelab-power
+  namespace: homeassistant
+  annotations:
+    perses.dev/tags: "homelab,power,homelab-power"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: homelab-power
+      description: Per-device power draw from the home_assistant VictoriaMetrics database. A few gauges (wifi, workers, truenas, network-switch-2.5, 3DP) are currently empty — those entities emit no W_value series.
+    duration: 24h
+    refreshInterval: 1m
+    panels:
+      homeNetworkPower:
+        kind: Panel
+        spec:
+          display:
+            name: Home Network Power Draw
+            description: Current power draw of the home network equipment, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="home_network_current_consumption"})
+      homeLabServersPower:
+        kind: Panel
+        spec:
+          display:
+            name: HomeLab Servers Power Draw
+            description: Current power draw of the HomeLab servers, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="power_monitor_current_consumption"})
+      serverPowerMonitor:
+        kind: Panel
+        spec:
+          display:
+            name: Server Power Monitor
+            description: Power draw over time for the servers and the home network, in watts.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="power_monitor_current_consumption"})
+                    seriesNameFormat: Servers
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="home_network_current_consumption"})
+                    seriesNameFormat: Home Network
+      modem:
+        kind: Panel
+        spec:
+          display:
+            name: Modem
+            description: Current power draw of the modem, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="modem_current_consumption"})
+      udm:
+        kind: Panel
+        spec:
+          display:
+            name: UDM
+            description: Current power draw of the UniFi Dream Machine, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="udm_current_consumption"})
+      wifiAp:
+        kind: Panel
+        spec:
+          display:
+            name: Wifi AP
+            description: Current power draw of the Wifi access point, in watts. Currently empty — the entity emits no W_value series.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="wifi_current_consumption"})
+      unas:
+        kind: Panel
+        spec:
+          display:
+            name: UNAS
+            description: Current power draw of the UNAS, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="unas_current_consumption"})
+      serverPowerMonitorAll:
+        kind: Panel
+        spec:
+          display:
+            name: Server Power Monitor
+            description: Power draw over time for every device reporting W_value, in watts.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value)
+                    seriesNameFormat: "{{entity_id}}"
+      aggSwitchTop:
+        kind: Panel
+        spec:
+          display:
+            name: Aggregation Switch Top
+            description: Current power draw of the top aggregation switch, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="aggregation_switch_top_current_consumption"})
+      aggSwitchBottom:
+        kind: Panel
+        spec:
+          display:
+            name: Aggregation Switch Bottom
+            description: Current power draw of the bottom aggregation switch, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="aggregation_switch_bottom_current_consumption"})
+      networkSwitch:
+        kind: Panel
+        spec:
+          display:
+            name: Network Switch
+            description: Current power draw of the network switch, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="network_switch_current_consumption"})
+      networkSwitch25:
+        kind: Panel
+        spec:
+          display:
+            name: Network Switch 2.5
+            description: Current power draw of the 2.5G network switch, in watts. Currently empty — the entity emits no W_value series.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="network_switch_2_current_consumption"})
+      server1:
+        kind: Panel
+        spec:
+          display:
+            name: Server-1
+            description: Current power draw of server-1, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="kvm_1_current_consumption"})
+      server2:
+        kind: Panel
+        spec:
+          display:
+            name: Server-2
+            description: Current power draw of server-2, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="kvm_2_current_consumption"})
+      server3:
+        kind: Panel
+        spec:
+          display:
+            name: Server-3
+            description: Current power draw of server-3, in watts.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="kvm_3_current_consumption"})
+      dp3:
+        kind: Panel
+        spec:
+          display:
+            name: 3DP
+            description: Current power draw of the 3D printer, in watts. Currently empty — the entity emits no W_value series.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="3dp_current_consumption"})
+      homeVoltage:
+        kind: Panel
+        spec:
+          display:
+            name: Home Voltage
+            description: Home mains voltage (max, avg, min) in volts.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: max(keep_last_value(V_value))
+                    seriesNameFormat: max
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: avg(keep_last_value(V_value))
+                    seriesNameFormat: avg
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: min(keep_last_value(V_value))
+                    seriesNameFormat: min
+      worker1:
+        kind: Panel
+        spec:
+          display:
+            name: Worker-1
+            description: Current power draw of worker-1, in watts. Currently empty — the entity emits no W_value series.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="kvm_4_current_consumption"})
+      worker2:
+        kind: Panel
+        spec:
+          display:
+            name: Worker-2
+            description: Current power draw of worker-2, in watts. Currently empty — the entity emits no W_value series.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="kvm_5_current_consumption"})
+      worker3:
+        kind: Panel
+        spec:
+          display:
+            name: Worker-3
+            description: Current power draw of worker-3, in watts. Currently empty — the entity emits no W_value series.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="kvm_6_current_consumption"})
+      trueNas:
+        kind: Panel
+        spec:
+          display:
+            name: TrueNas
+            description: Current power draw of TrueNas, in watts. Currently empty — the entity emits no W_value series.
+          plugin:
+            kind: GaugeChart
+            spec:
+              calculation: last-number
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    datasource:
+                      kind: PrometheusDatasource
+                      name: vmselect
+                    query: keep_last_value(W_value{entity_id="truenas_current_consumption"})
+    layouts:
+      - kind: Grid
+        spec:
+          items:
+            - content:
+                $ref: "#/spec/panels/homeNetworkPower"
+              height: 6
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/homeLabServersPower"
+              height: 6
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/serverPowerMonitor"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/modem"
+              height: 6
+              width: 3
+              x: 0
+              y: 6
+            - content:
+                $ref: "#/spec/panels/udm"
+              height: 6
+              width: 3
+              x: 3
+              y: 6
+            - content:
+                $ref: "#/spec/panels/wifiAp"
+              height: 6
+              width: 3
+              x: 6
+              y: 6
+            - content:
+                $ref: "#/spec/panels/unas"
+              height: 6
+              width: 3
+              x: 9
+              y: 6
+            - content:
+                $ref: "#/spec/panels/serverPowerMonitorAll"
+              height: 10
+              width: 12
+              x: 12
+              y: 8
+            - content:
+                $ref: "#/spec/panels/aggSwitchTop"
+              height: 6
+              width: 3
+              x: 0
+              y: 12
+            - content:
+                $ref: "#/spec/panels/aggSwitchBottom"
+              height: 6
+              width: 3
+              x: 3
+              y: 12
+            - content:
+                $ref: "#/spec/panels/networkSwitch"
+              height: 6
+              width: 3
+              x: 6
+              y: 12
+            - content:
+                $ref: "#/spec/panels/networkSwitch25"
+              height: 6
+              width: 3
+              x: 9
+              y: 12
+            - content:
+                $ref: "#/spec/panels/server1"
+              height: 6
+              width: 3
+              x: 0
+              y: 18
+            - content:
+                $ref: "#/spec/panels/server2"
+              height: 6
+              width: 3
+              x: 3
+              y: 18
+            - content:
+                $ref: "#/spec/panels/server3"
+              height: 6
+              width: 3
+              x: 6
+              y: 18
+            - content:
+                $ref: "#/spec/panels/dp3"
+              height: 6
+              width: 3
+              x: 9
+              y: 18
+            - content:
+                $ref: "#/spec/panels/homeVoltage"
+              height: 8
+              width: 12
+              x: 12
+              y: 18
+            - content:
+                $ref: "#/spec/panels/worker1"
+              height: 6
+              width: 3
+              x: 0
+              y: 24
+            - content:
+                $ref: "#/spec/panels/worker2"
+              height: 6
+              width: 3
+              x: 3
+              y: 24
+            - content:
+                $ref: "#/spec/panels/worker3"
+              height: 6
+              width: 3
+              x: 6
+              y: 24
+            - content:
+                $ref: "#/spec/panels/trueNas"
+              height: 6
+              width: 3
+              x: 9
+              y: 24
