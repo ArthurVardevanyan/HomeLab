@@ -1,0 +1,994 @@
+---
+# Perses port of kubernetes/grafana/base/dashboards/llama-swap.json. Queries
+# target the thanos-querier datasource of the llm Perses project
+# (base/perses-datasource.yaml, the project default), which serves the
+# llamaswap_*, vllm:* and exporter_* metrics scraped by User Workload
+# Monitoring via the llama-swap ServiceMonitors. Queries omit the datasource
+# ref (project default).
+#
+# Adaptation vs. Grafana:
+# - The Grafana original carried a broken, row-less cluster of panels at
+#   y=28-60 (vLLM panels dragged on top of an "MTP:" set at overlapping
+#   coordinates) plus a "Speculative Decoding (MTP)" row at y=72-89 that
+#   repeated four of those panels verbatim. This port dedupes them into one
+#   coherent "vLLM & Speculative Decoding (MTP)" section: each distinct panel
+#   appears once, laid out without overlaps. The "Draft Acceptance Rate" panel
+#   from the y=72 row (a bare rate of draft tokens, duplicating the Draft
+#   series of "Draft vs Accepted Tokens/sec") is dropped in favour of the true
+#   accepted/draft ratio panel.
+# - The vllm:spec_decode_* metrics (speculative decoding / MTP) currently emit
+#   no series, so the speculative-decoding panels render empty — same as in
+#   Grafana today.
+# - The bargauge "Accepted Tokens per Draft Position" becomes a BarChart;
+#   Perses BarCharts have no orientation setting, so it renders vertically.
+# - Units sishort maps to decimal with shortValues; percentunit to
+#   percent-decimal; Bps to bytes/sec; ops/sec to ops/sec; s to seconds.
+#   Panels Grafana left unit-less but which are clearly seconds (TTFT, TPOT,
+#   E2E latency) use seconds.
+# - The $model template variable (multi-value, All default) becomes a Perses
+#   ListVariable backed by PrometheusLabelValuesVariable on the
+#   exporter_model_last_success_timestamp_seconds series.
+# - Grafana row panels map to one Perses Grid layout each (display.title =
+#   row title), the pattern used by the COO/HCO-shipped CNV dashboards.
+apiVersion: perses.dev/v1alpha2
+kind: PersesDashboard
+metadata:
+  name: llama-swap
+  namespace: llm
+  annotations:
+    perses.dev/tags: "homelab,llm,llama-swap,vllm,inference"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  config:
+    display:
+      name: llama-swap
+      description: llama-swap and vLLM inference telemetry — host memory/CPU/network, request throughput, KV/prefix cache, latency percentiles, speculative decoding (MTP) and exporter health.
+    duration: 1h
+    refreshInterval: 1m
+    variables:
+      - kind: ListVariable
+        spec:
+          name: model
+          display:
+            name: Model
+            hidden: false
+          defaultValue: $__all
+          allowAllValue: true
+          allowMultiple: true
+          customAllValue: .*
+          plugin:
+            kind: PrometheusLabelValuesVariable
+            spec:
+              labelName: model
+              matchers:
+                - exporter_model_last_success_timestamp_seconds
+    panels:
+      totalMemory:
+        kind: Panel
+        spec:
+          display:
+            name: Total Memory
+            description: Total system memory in bytes.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_memory_total_bytes
+      memoryUsage:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Usage %
+            description: Used memory as a percentage of total memory.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: percent
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_memory_used_bytes / llamaswap_memory_total_bytes * 100
+      memoryOverTime:
+        kind: Panel
+        spec:
+          display:
+            name: Memory Over Time
+            description: Used and free memory in bytes over time.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_memory_used_bytes
+                    seriesNameFormat: Used
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_memory_free_bytes
+                    seriesNameFormat: Free
+      swapUsed:
+        kind: Panel
+        spec:
+          display:
+            name: Swap Used
+            description: Used swap space in bytes.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_swap_used_bytes
+      swapTotal:
+        kind: Panel
+        spec:
+          display:
+            name: Swap Total
+            description: Total swap space in bytes.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_swap_total_bytes
+      avgCpu:
+        kind: Panel
+        spec:
+          display:
+            name: Avg CPU %
+            description: Average CPU utilisation percentage across cores.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: percent
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: avg(llamaswap_cpu_util_percent)
+      cpuPerCore:
+        kind: Panel
+        spec:
+          display:
+            name: CPU Per Core
+            description: CPU utilisation percentage per core.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_cpu_util_percent
+                    seriesNameFormat: "Core {{core}}"
+      cpuDistribution:
+        kind: Panel
+        spec:
+          display:
+            name: CPU Distribution
+            description: Share of total CPU utilisation per core.
+          plugin:
+            kind: PieChart
+            spec:
+              calculation: last-number
+              mode: percentage
+              radius: 80
+              showLabels: true
+              legend:
+                mode: table
+                position: bottom
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_cpu_util_percent
+                    seriesNameFormat: "Core {{core}}"
+      loadAverage:
+        kind: Panel
+        spec:
+          display:
+            name: Load Average
+            description: Load averages (1m, 5m, 15m) over time.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_load_average
+                    seriesNameFormat: "{{interval}}"
+      networkBytesTotal:
+        kind: Panel
+        spec:
+          display:
+            name: Network Bytes Total
+            description: Cumulative network bytes per interface and direction.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: llamaswap_network_bytes_total
+                    seriesNameFormat: "{{interface}} {{direction}}"
+      networkRate:
+        kind: Panel
+        spec:
+          display:
+            name: Network Rate (B/s)
+            description: Network bytes per second per interface and direction.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: bytes/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(llamaswap_network_bytes_total[5m])
+                    seriesNameFormat: "{{interface}} {{direction}}"
+      requestsRunning:
+        kind: Panel
+        spec:
+          display:
+            name: Requests Running
+            description: vLLM requests currently running per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (model) (vllm:num_requests_running{model=~"$model"})
+                    seriesNameFormat: "{{model}} Running"
+      requestsQueued:
+        kind: Panel
+        spec:
+          display:
+            name: Requests Queued
+            description: vLLM requests waiting per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (model) (vllm:num_requests_waiting{model=~"$model"})
+                    seriesNameFormat: "{{model}} Queued"
+      promptThroughput:
+        kind: Panel
+        spec:
+          display:
+            name: Prompt Throughput
+            description: Prompt tokens per second per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(vllm:prompt_tokens_total{model=~"$model"}[$__rate_interval])
+                    seriesNameFormat: "{{model}} p-tokens/s"
+      generationThroughput:
+        kind: Panel
+        spec:
+          display:
+            name: Generation Throughput
+            description: Generated tokens per second per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(vllm:generation_tokens_total{model=~"$model"}[$__rate_interval])
+                    seriesNameFormat: "{{model}} gen-tokens/s"
+      kvCacheUsage:
+        kind: Panel
+        spec:
+          display:
+            name: KV Cache Usage %
+            description: KV cache utilisation percentage per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: vllm:kv_cache_usage_perc{model=~"$model"} * 100
+                    seriesNameFormat: "{{model}} KV cache"
+      prefixCacheHitRate:
+        kind: Panel
+        spec:
+          display:
+            name: Prefix Cache Hit Rate %
+            description: Prefix (prefill) cache hit rate percentage per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(vllm:prefix_cache_hits_total{model=~"$model"}[5m]) / rate(vllm:prefix_cache_queries_total{model=~"$model"}[5m]) * 100
+                    seriesNameFormat: "{{model}} Prefill cache"
+      timeToFirstToken:
+        kind: Panel
+        spec:
+          display:
+            name: Time to First Token (p50/p95)
+            description: Time to first token in seconds (p50/p95) per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.50, sum by (le, model) (rate(vllm:time_to_first_token_seconds_bucket{model=~"$model"}[$__rate_interval])))
+                    seriesNameFormat: "{{model}} TTFT p50"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le, model) (rate(vllm:time_to_first_token_seconds_bucket{model=~"$model"}[$__rate_interval])))
+                    seriesNameFormat: "{{model}} TTFT p95"
+      timePerOutputToken:
+        kind: Panel
+        spec:
+          display:
+            name: Time per Output Token (p50/p95)
+            description: Time per output token in seconds (p50/p95) per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.50, sum by (le, model) (rate(vllm:request_time_per_output_token_seconds_bucket{model=~"$model"}[$__rate_interval])))
+                    seriesNameFormat: "{{model}} TPOT p50"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le, model) (rate(vllm:request_time_per_output_token_seconds_bucket{model=~"$model"}[$__rate_interval])))
+                    seriesNameFormat: "{{model}} TPOT p95"
+      e2eRequestLatency:
+        kind: Panel
+        spec:
+          display:
+            name: E2E Request Latency (p50/p95)
+            description: End-to-end request latency in seconds (p50/p95) per model.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: list
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.50, sum by (le, model) (rate(vllm:e2e_request_latency_seconds_bucket{model=~"$model"}[$__rate_interval])))
+                    seriesNameFormat: "{{model}} E2E p50"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: histogram_quantile(0.95, sum by (le, model) (rate(vllm:e2e_request_latency_seconds_bucket{model=~"$model"}[$__rate_interval])))
+                    seriesNameFormat: "{{model}} E2E p95"
+      draftVsAccepted:
+        kind: Panel
+        spec:
+          display:
+            name: Draft vs Accepted Tokens/sec
+            description: Speculative decoding draft and accepted tokens per second per model. Currently empty — the vllm:spec_decode_* metrics emit no series.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  shortValues: true
+                  unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(vllm:spec_decode_num_draft_tokens_total{model=~"$model"}[$__rate_interval])
+                    seriesNameFormat: "{{model}} Draft tokens/s"
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(vllm:spec_decode_num_accepted_tokens_total{model=~"$model"}[$__rate_interval])
+                    seriesNameFormat: "{{model}} Accepted tokens/s"
+      draftAcceptanceRate:
+        kind: Panel
+        spec:
+          display:
+            name: Draft Acceptance Rate
+            description: Ratio of accepted to drafted speculative tokens per model. Currently empty — the vllm:spec_decode_* metrics emit no series.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent-decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(vllm:spec_decode_num_accepted_tokens_total{model=~"$model"}[$__rate_interval]) / rate(vllm:spec_decode_num_draft_tokens_total{model=~"$model"}[$__rate_interval])
+                    seriesNameFormat: "{{model}} Acceptance rate"
+      verificationSteps:
+        kind: Panel
+        spec:
+          display:
+            name: Speculative Verification Steps/sec
+            description: Speculative decoding verification (draft) steps per second per model. Currently empty — the vllm:spec_decode_* metrics emit no series.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: ops/sec
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: rate(vllm:spec_decode_num_drafts_total{model=~"$model"}[$__rate_interval])
+                    seriesNameFormat: "{{model}} Drafts/s"
+      acceptedTokensPerPosition:
+        kind: Panel
+        spec:
+          display:
+            name: Accepted Tokens per Draft Position
+            description: Accepted speculative tokens per draft position. Currently empty — the vllm:spec_decode_* metrics emit no series.
+          plugin:
+            kind: BarChart
+            spec:
+              calculation: last-number
+              format:
+                shortValues: true
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (position) (vllm:spec_decode_num_accepted_tokens_per_pos_total{model=~"$model"})
+                    seriesNameFormat: "pos {{position}}"
+      acceptanceRatePerPosition:
+        kind: Panel
+        spec:
+          display:
+            name: Acceptance Rate per Draft Position
+            description: Per-position speculative acceptance rate (accepted tokens per position divided by drafts per model). Currently empty — the vllm:spec_decode_* metrics emit no series.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: percent-decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: sum by (model, position) (rate(vllm:spec_decode_num_accepted_tokens_per_pos_total{model=~"$model"}[$__rate_interval])) / on(model) group_left sum by (model) (rate(vllm:spec_decode_num_drafts_total{model=~"$model"}[$__rate_interval]))
+                    seriesNameFormat: "{{model}} pos {{position}}"
+      scrapeStaleness:
+        kind: Panel
+        spec:
+          display:
+            name: Per-Model Scrape Staleness
+            description: Seconds since each model's last successful scrape.
+          plugin:
+            kind: TimeSeriesChart
+            spec:
+              legend:
+                mode: table
+                position: bottom
+              visual:
+                areaOpacity: 0.1
+                display: line
+                lineWidth: 1
+              yAxis:
+                format:
+                  unit: seconds
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: time() - exporter_model_last_success_timestamp_seconds{model=~"$model"}
+                    seriesNameFormat: "{{model}} Staleness"
+      scrapeErrors:
+        kind: Panel
+        spec:
+          display:
+            name: Scrape Errors (cumulative)
+            description: Cumulative exporter scrape errors.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+              sparkline: {}
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: exporter_scrape_errors_total
+      modelsDiscovered:
+        kind: Panel
+        spec:
+          display:
+            name: Models Discovered
+            description: Number of models discovered by the exporter.
+          plugin:
+            kind: StatChart
+            spec:
+              calculation: last-number
+              colorMode: background_solid
+              format:
+                unit: decimal
+          queries:
+            - kind: TimeSeriesQuery
+              spec:
+                plugin:
+                  kind: PrometheusTimeSeriesQuery
+                  spec:
+                    query: exporter_models_discovered
+    layouts:
+      - kind: Grid
+        spec:
+          display:
+            title: Memory
+          items:
+            - content:
+                $ref: "#/spec/panels/totalMemory"
+              height: 4
+              width: 4
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/memoryUsage"
+              height: 4
+              width: 4
+              x: 4
+              y: 0
+            - content:
+                $ref: "#/spec/panels/memoryOverTime"
+              height: 8
+              width: 8
+              x: 8
+              y: 0
+            - content:
+                $ref: "#/spec/panels/swapUsed"
+              height: 4
+              width: 4
+              x: 16
+              y: 0
+            - content:
+                $ref: "#/spec/panels/swapTotal"
+              height: 4
+              width: 4
+              x: 20
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: CPU
+          items:
+            - content:
+                $ref: "#/spec/panels/avgCpu"
+              height: 4
+              width: 4
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/cpuPerCore"
+              height: 8
+              width: 8
+              x: 4
+              y: 0
+            - content:
+                $ref: "#/spec/panels/cpuDistribution"
+              height: 8
+              width: 4
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/loadAverage"
+              height: 8
+              width: 8
+              x: 16
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: Network
+          items:
+            - content:
+                $ref: "#/spec/panels/networkBytesTotal"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/networkRate"
+              height: 8
+              width: 12
+              x: 12
+              y: 0
+      - kind: Grid
+        spec:
+          display:
+            title: vLLM & Speculative Decoding (MTP)
+          items:
+            - content:
+                $ref: "#/spec/panels/requestsRunning"
+              height: 8
+              width: 6
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/requestsQueued"
+              height: 8
+              width: 6
+              x: 6
+              y: 0
+            - content:
+                $ref: "#/spec/panels/promptThroughput"
+              height: 8
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/generationThroughput"
+              height: 8
+              width: 6
+              x: 18
+              y: 0
+            - content:
+                $ref: "#/spec/panels/kvCacheUsage"
+              height: 8
+              width: 12
+              x: 0
+              y: 8
+            - content:
+                $ref: "#/spec/panels/prefixCacheHitRate"
+              height: 8
+              width: 12
+              x: 12
+              y: 8
+            - content:
+                $ref: "#/spec/panels/timeToFirstToken"
+              height: 8
+              width: 12
+              x: 0
+              y: 16
+            - content:
+                $ref: "#/spec/panels/timePerOutputToken"
+              height: 8
+              width: 12
+              x: 12
+              y: 16
+            - content:
+                $ref: "#/spec/panels/e2eRequestLatency"
+              height: 8
+              width: 12
+              x: 0
+              y: 24
+            - content:
+                $ref: "#/spec/panels/draftVsAccepted"
+              height: 8
+              width: 12
+              x: 12
+              y: 24
+            - content:
+                $ref: "#/spec/panels/draftAcceptanceRate"
+              height: 8
+              width: 12
+              x: 0
+              y: 32
+            - content:
+                $ref: "#/spec/panels/verificationSteps"
+              height: 8
+              width: 12
+              x: 12
+              y: 32
+            - content:
+                $ref: "#/spec/panels/acceptedTokensPerPosition"
+              height: 8
+              width: 12
+              x: 0
+              y: 40
+            - content:
+                $ref: "#/spec/panels/acceptanceRatePerPosition"
+              height: 8
+              width: 12
+              x: 12
+              y: 40
+      - kind: Grid
+        spec:
+          display:
+            title: Exporter Health
+          items:
+            - content:
+                $ref: "#/spec/panels/scrapeStaleness"
+              height: 8
+              width: 12
+              x: 0
+              y: 0
+            - content:
+                $ref: "#/spec/panels/scrapeErrors"
+              height: 4
+              width: 6
+              x: 12
+              y: 0
+            - content:
+                $ref: "#/spec/panels/modelsDiscovered"
+              height: 4
+              width: 6
+              x: 18
+              y: 0
