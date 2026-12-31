@@ -54,6 +54,36 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: allow-internet-egress
+  namespace: cert-manager
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/instance: certificate-manager
+spec:
+  policyTypes:
+    - Egress
+  podSelector: {}
+  egress:
+    # The namespace EgressFirewall
+    # (components/network-policy/okd/egress-firewall.yaml) is the effective
+    # allow-list for IPs/domains (Cloudflare, Google Cloud DNS and its
+    # STS/IAM-Credentials auth endpoints, control plane, DNS01 resolvers).
+    # This policy only stops the NetworkPolicy layer from double-blocking that
+    # egress. Internal ranges are excluded and handled by the dedicated
+    # internal policies (allow-api-server, allow-dns-traffic,
+    # internal-communication).
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0 # Egress Firewall Handles IPs/Domains
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: allow-openshift-monitoring
   namespace: cert-manager
   annotations:
