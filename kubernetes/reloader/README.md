@@ -24,6 +24,7 @@ Nothing is opted in yet — workloads are annotated in a follow-up "usage" phase
   - [OpenShift / restricted-v2 notes](#openshift--restricted-v2-notes)
   - [RBAC scope](#rbac-scope)
   - [High availability](#high-availability)
+  - [MicroShift edge boxes](#microshift-edge-boxes)
   - [GitOps drift](#gitops-drift)
   - [Follow-up: usage phase](#follow-up-usage-phase)
   - [References](#references)
@@ -62,13 +63,20 @@ kubernetes/reloader/
 ├── components/
 │   ├── helm/                # Vendored `helm template` output (Deployment, RBAC)
 │   └── openshift/           # NetworkPolicy (deny-all + allows) + EgressFirewall
-├── overlays/okd/            # The only target cluster for now
+├── overlays/
+│   ├── okd/                 # OKD (HA: 2 replicas + NetworkPolicies/EgressFirewall)
+│   ├── microshift/          # Edge box (singleton; openshift component skipped)
+│   └── microshift-dc2/      # Second edge box (inherits ../microshift)
 ├── values.yaml              # Inputs used to render the Helm chart
 └── README.md
 ```
 
 Registered in
-[kubernetes/argocd/components/applications/okd/reloader.yaml](../argocd/components/applications/okd/reloader.yaml).
+[kubernetes/argocd/components/applications/okd/reloader.yaml](../argocd/components/applications/okd/reloader.yaml),
+[kubernetes/argocd/components/applications/microshift/reloader.yaml](../argocd/components/applications/microshift/reloader.yaml)
+(`reloader-microshift`), and
+[kubernetes/argocd/components/applications/microshift-dc2/reloader.yaml](../argocd/components/applications/microshift-dc2/reloader.yaml)
+(`reloader-dc2`).
 
 ## Rendering the Helm chart
 
@@ -209,6 +217,37 @@ after roughly **15 seconds** if the leader stops renewing the Lease.
 different nodes. No extra patch is needed. The HA replicas also get
 `POD_NAME`/`POD_NAMESPACE` env vars from the chart (leader-identity for
 events/annotations).
+
+**Edge exception:** the two MicroShift boxes run a **single replica** —
+singleton is accepted there (see [MicroShift edge boxes](#microshift-edge-boxes)).
+`enableHA` stays enabled: harmless with one replica, and it keeps the vendored
+manifest identical across clusters.
+
+## MicroShift edge boxes
+
+Reloader also runs on the two edge MicroShift boxes — apps
+`reloader-microshift` and `reloader-dc2` (registered under
+[kubernetes/argocd/components/applications/microshift/](../argocd/components/applications/microshift/reloader.yaml)
+and
+[kubernetes/argocd/components/applications/microshift-dc2/](../argocd/components/applications/microshift-dc2/reloader.yaml)),
+rendered from `overlays/microshift` (`overlays/microshift-dc2` inherits it).
+Two deliberate differences from OKD:
+
+- **Singleton.** Each edge box is a single-node host, so one replica is
+  accepted — `overlays/microshift` patches `replicas: 2 → 1`. `enableHA`
+  (leader election) stays enabled: harmless with one replica, and it keeps the
+  vendored manifest identical across clusters.
+- **`components/openshift` is skipped.** The OVN `EgressFirewall` CRD
+  (`k8s.ovn.org/v1`) does not exist on MicroShift, and the NetworkPolicies are
+  tuned for OKD: `allow-api-server` targets the `openshift-kube-apiserver` pod,
+  but on MicroShift the API server is not a pod (the `kubernetes` Service
+  endpoints are the kube-vip VIP). Applying `deny-all` there would cut reloader
+  off from the API server, so the edge boxes run without NetworkPolicies.
+
+**Image digest:** `components/helm/deployment.yaml` pins the **multi-arch
+index** digest (not a platform-specific child manifest), so the same manifest
+runs on both edge boxes (`microshift` is arm64, `microshift-dc2` is amd64) and
+on OKD. Renovate's kustomize manager keeps the digest in sync on version bumps.
 
 ## GitOps drift
 
