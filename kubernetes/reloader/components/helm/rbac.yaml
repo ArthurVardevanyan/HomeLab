@@ -1,0 +1,146 @@
+---
+# Source: reloader/templates/serviceaccount.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    app: reloader
+    release: "reloader"
+    app.kubernetes.io/name: reloader
+    app.kubernetes.io/instance: "reloader"
+  name: reloader
+  namespace: reloader
+---
+# Source: reloader/templates/clusterrole.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+
+kind: ClusterRole
+metadata:
+  labels:
+    app: reloader
+    release: "reloader"
+    app.kubernetes.io/name: reloader
+    app.kubernetes.io/instance: "reloader"
+  name: reloader-role
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+      - configmaps
+    verbs:
+      - list
+      - get
+      - watch
+  - apiGroups:
+      - "apps"
+    resources:
+      - deployments
+      - daemonsets
+      - statefulsets
+    verbs:
+      - list
+      - get
+      - update
+      - patch
+  - apiGroups:
+      - "batch"
+    resources:
+      - cronjobs
+    verbs:
+      - list
+      - get
+  - apiGroups:
+      - "batch"
+    resources:
+      - jobs
+    verbs:
+      - create
+      - delete
+      - list
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - create
+      - patch
+---
+# Source: reloader/templates/clusterrolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app: reloader
+    release: "reloader"
+    app.kubernetes.io/name: reloader
+    app.kubernetes.io/instance: "reloader"
+  name: reloader-role-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: reloader-role
+subjects:
+  - kind: ServiceAccount
+    name: reloader
+    namespace: reloader
+---
+# Source: reloader/templates/role.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app: reloader
+    release: "reloader"
+    app.kubernetes.io/name: reloader
+    app.kubernetes.io/instance: "reloader"
+  name: reloader-metadata-role
+  namespace: reloader
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - list
+      - get
+      - watch
+      - create
+      - update
+  - apiGroups:
+      - "coordination.k8s.io"
+    resources:
+      - leases
+    verbs:
+      - create
+  - apiGroups:
+      - "coordination.k8s.io"
+    resourceNames:
+      - stakater-reloader-lock
+    resources:
+      - leases
+    verbs:
+      - get
+      - update
+---
+# Source: reloader/templates/rolebinding.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app: reloader
+    release: "reloader"
+    app.kubernetes.io/name: reloader
+    app.kubernetes.io/instance: "reloader"
+  name: reloader-metadata-role-binding
+  namespace: reloader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: reloader-metadata-role
+subjects:
+  - kind: ServiceAccount
+    name: reloader
+    namespace: reloader

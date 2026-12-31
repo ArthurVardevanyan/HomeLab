@@ -1,0 +1,27 @@
+---
+apiVersion: k8s.ovn.org/v1
+kind: EgressFirewall
+metadata:
+  name: default
+  namespace: reloader
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  egress:
+    # Control Plane (kube-apiserver) — Reloader is purely in-cluster: it
+    # watches Secrets/ConfigMaps, patches workloads, and runs Lease leader
+    # election, all through the kube-apiserver. Cluster-internal pod/service
+    # network traffic (e.g. CoreDNS) is not subject to the OVN egress
+    # firewall, so no DNS/service rules are needed.
+    - type: Allow
+      to:
+        nodeSelector:
+          matchLabels:
+            node-role.kubernetes.io/control-plane: ""
+      ports:
+        - protocol: TCP
+          port: 6443
+    # Deny all other egress
+    - type: Deny
+      to:
+        cidrSelector: 0.0.0.0/0
