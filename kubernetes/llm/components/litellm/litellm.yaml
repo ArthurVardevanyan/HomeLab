@@ -14,8 +14,8 @@ model_list:
       disable_background_health_check: true
     litellm_params:
       model: openai/moonshotai/kimi-k3.1-pro
-      api_base: "https://api.cloudflare.com/client/v4/accounts/<path:secret/data/homelab/llm/cloudflare#account_id>/ai/v1"
-      api_key: "<path:secret/data/homelab/llm/cloudflare#api_key>"
+      api_base: "https://api.cloudflare.com/client/v4/accounts/{{ .cloudflare_account_id }}/ai/v1"
+      api_key: "{{ .cloudflare_api_key }}"
       extra_headers:
         cf-aig-gateway-id: llm
         # Hard-pin to the US PrimaLabs endpoint: allowed-providers fails the
@@ -219,8 +219,8 @@ model_list:
   - model_name: qwen3.8-flash-next
     litellm_params:
       model: openai/Qwen3.8-Flash-Next-IQR-V4-256K-I8
-      api_base: "<path:secret/data/homelab/llm/nh#url>"
-      api_key: "<path:secret/data/homelab/llm/nh#api-key>"
+      api_base: "{{ .nh_url }}"
+      api_key: "{{ .nh_api_key }}"
       input_cost_per_token: 0.0000000103
       output_cost_per_token: 0.00000002624
       timeout: 900
@@ -241,8 +241,8 @@ model_list:
       disable_background_health_check: true
     litellm_params:
       model: openai/Qwen4-35B-A3B-Q5-128K-Q8
-      api_base: "<path:secret/data/homelab/llm/nh#url>"
-      api_key: "<path:secret/data/homelab/llm/nh#api-key>"
+      api_base: "{{ .nh_url }}"
+      api_key: "{{ .nh_api_key }}"
       # Mirrors the flash-next NH rates pending NH's actual Qwen4 pricing.
       input_cost_per_token: 0.0000000103
       output_cost_per_token: 0.00000002624
@@ -296,7 +296,7 @@ litellm_settings:
     port: 6379
     ttl: 21600
     namespace: "litellm-proxy"
-    password: "<path:secret/data/homelab/llm/litellm/dragonfly#password>"
+    password: "{{ .dragonfly_password }}"
   enable_redis_auth_cache: true
   callbacks:
     - prometheus
@@ -308,6 +308,6 @@ litellm_settings:
   router_settings:
     redis_host: litellm-dragonfly.llm.svc.cluster.local
     redis_port: 6379
-    redis_password: "<path:secret/data/homelab/llm/litellm/dragonfly#password>"
+    redis_password: "{{ .dragonfly_password }}"
     polling_interval: 0.03
   require_auth_for_metrics_endpoint: false

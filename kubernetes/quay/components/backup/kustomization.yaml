@@ -4,5 +4,13 @@ kind: Component
 resources:
   - ./cronjob.yaml
   - ./rbac.yaml
-  - ./secret.yaml
+  - ./external-secret.yaml
   - ./network-policy.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - files:
+      - rclone.conf
+      - s3.sh
+    name: s3-config-template
+    namespace: quay

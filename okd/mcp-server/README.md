@@ -144,6 +144,8 @@ accepts its JWTs for per-user passthrough.
 
 The client ID must be added to Vault under the path
 `secret/data/homelab/zitadel/okd-mcp` with key `client_id`.
+The server config (`config.toml`) is rendered from a template by the
+`openshift-mcp-server` ExternalSecret.
 The cluster `Authentication` config uses the placeholder
 `<path:secret/data/homelab/zitadel/okd-mcp#client_id>` to reference it.
 

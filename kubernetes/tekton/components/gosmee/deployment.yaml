@@ -29,9 +29,17 @@ spec:
           imagePullPolicy: IfNotPresent
           args:
             - client
-            - "https://hook.pipelinesascode.com/<path:secret/data/homelab/tekton#gosmee_hash>"
+            # $(GOSMEE_HASH) expands from the env var below (ESO-managed Secret
+            # gosmee-config); keeps the webhook secret out of the manifest.
+            - "https://hook.pipelinesascode.com/$(GOSMEE_HASH)"
             - >-
               https://pipelines-as-code-controller-openshift-pipelines.apps.okd.homelab.arthurvardevanyan.com
+          env:
+            - name: GOSMEE_HASH
+              valueFrom:
+                secretKeyRef:
+                  name: gosmee-config
+                  key: gosmee_hash
           ports:
             - name: http
               containerPort: 3333
