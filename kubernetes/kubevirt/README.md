@@ -1,7 +1,7 @@
 # KubeVirt
 
 ```bash
-kubectl kustomize kubernetes/kubevirt/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/kubevirt/overlays/okd | kubectl apply -f -
 ```
 
 ## Table of Contents

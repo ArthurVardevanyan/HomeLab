@@ -1,7 +1,7 @@
 # Cert Manager
 
 ```bash
-kubectl kustomize kubernetes/cert-manager/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/cert-manager/overlays/okd | kubectl apply -f -
 ```
 
 ## Trust Manager

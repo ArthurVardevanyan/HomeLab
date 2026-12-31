@@ -8,7 +8,7 @@
   - [REF](#ref)
 
 ```bash
-kubectl kustomize kubernetes/argocd/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/argocd/overlays/okd | kubectl apply -f -
 ```
 
 ## DC2 Cluster

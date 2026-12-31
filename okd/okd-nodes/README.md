@@ -249,7 +249,7 @@ Power save mode settings cause the NIC to negotiate at FE speeds. The workaround
 2. Create `okd/okd-nodes/base/machine-set/<hostname>.yaml` — MachineSet following `worker-3.yaml`
 3. Update `kubernetes/bmc-shim/base/configmap.yaml` — append `,<N>=switch.<entity>` to `ha_systems`
 4. Add both files to `okd/okd-nodes/base/kustomization.yaml`
-5. Run `bash main.bash kustomize_fix --dir okd/okd-nodes`
+5. Run `k8s-gitops-ci kustomize-fix -dir okd/okd-nodes`
 
 ## Bmc-shim Integration
 
@@ -259,8 +259,8 @@ Each node is mapped to an HA switch entity in `kubernetes/bmc-shim/base/configma
 
 ```bash
 # Kustomize fix + document markers
-bash main.bash kustomize_fix --dir okd/okd-nodes
+k8s-gitops-ci kustomize-fix -dir okd/okd-nodes
 
-# CI validation (skip AVP — no Vault needed for these manifests)
-k8s-gitops-ci test-all --app okd/okd-nodes --cluster okd --assume-openshift --disable-checks avp
+# CI validation
+k8s-gitops-ci test-all --app okd/okd-nodes --cluster okd --assume-openshift
 ```

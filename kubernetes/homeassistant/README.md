@@ -1,7 +1,7 @@
 # HomeAssistant
 
 ```bash
-kubectl kustomize kubernetes/homeassistant/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/homeassistant/overlays/okd | kubectl apply -f -
 ```
 
 ## REF

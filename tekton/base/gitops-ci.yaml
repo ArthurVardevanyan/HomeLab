@@ -86,20 +86,6 @@ spec:
         : "${TARGET_BRANCH:=""}"
         : "${USE_K8S_GITOPS_CI_RC:=""}"
 
-        export URL=arthurvardevanyan.com
-
-        # AVP/Vault login. Not yet exercised by `k8s-gitops-ci pipeline` (the
-        # kustomize+argocd-vault-plugin overlay-render engine isn't wired into
-        # its validation path yet), but kept so this Task is ready once that
-        # lands upstream.
-        export AVP_TYPE=vault
-        export AVP_AUTH_TYPE=token
-        export VAULT_ADDR=https://vault.${URL}
-        KUBERNETES_TOKEN="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
-        export KUBERNETES_TOKEN
-        VAULT_TOKEN="$(vault write -field=token auth/homelab/login role=homelab jwt="${KUBERNETES_TOKEN}")"
-        export VAULT_TOKEN
-
         gh auth login --with-token <"/${WORKSPACE_BASIC_AUTH_PATH}/git-provider-token"
 
         K8S_GITOPS_CI_BIN=k8s-gitops-ci

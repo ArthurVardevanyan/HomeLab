@@ -10,8 +10,8 @@
 ## Deploy
 
 ```bash
-kubectl kustomize okd/okd-configuration/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
-kubectl kustomize okd/openshift-monitoring/overlays/default | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize okd/okd-configuration/overlays/okd | kubectl apply -f -
+kubectl kustomize okd/openshift-monitoring/overlays/default | kubectl apply -f -
 ```
 
 ## OKD WIF

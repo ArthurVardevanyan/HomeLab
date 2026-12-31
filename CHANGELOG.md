@@ -373,6 +373,7 @@ The platform crosses into **OKD 5.0** and converges on first-party operators and
 - **Policy:** **Kyverno retired** in favour of in-tree **MutatingAdmissionPolicy** (42 MAPs and bindings, no third-party admission webhook).
 - **Supply Chain:** **Tekton Chains** SBOM and image signing, **Gitea GPG** commit signing.
 - **Security:** **Advanced Cluster Security (StackRox) 5.0** with the ACS **ConsolePlugin**, run by the **stackrox-operator**; **Coraza WAF** reworked onto **ECDS + envoy-coraza**.
+- **Secrets:** **External Secrets Operator** as the sole secret-injection path (Vault-backed `ClusterSecretStore`); **argocd-vault-plugin retired**.
 - **Observability:** **Perses** dashboards served by the **Observability Operator**.
 - **Autoscaling:** **VPA** adoption across monitoring, logging, Tekton, and StackRox workloads.
 - **Provisioning & Edge:** **metal3 + iPXE** dynamic worker provisioning, **MicroShift BootC**, and the **DC2 MicroShift cluster** (Minisforum S100).
@@ -406,6 +407,11 @@ The platform crosses into **OKD 5.0** and converges on first-party operators and
   - **CI/CD:** **Tekton hardening** — TaskRun pods pinned to **restricted-v2** via **MutatingAdmissionPolicy**.
   - **Platform:** Console CR managed via a dedicated **openshift-console** app.
   - **Slimming:** Major slimming sweep — removal of **AWX**, **NetBox**, **Traefik**, **Loki** (+ Promtail), **MongoDB Operator**, **LVM Operator**, **Power Monitoring**, **Version Checker**, **Kubernetes Dashboard**, **NVIDIA GPU support**, **Minecraft**, and remnants of previously retired components.
-  - **Dependencies:** Dependency wave — **rook/ceph v1.21.5** (Ceph **v20 Tentacle**), **CloudNative-PG 1.30.3**, **External Secrets v3.0.0** with the new **external-secrets-management-console-operator** app; Renovate hardening.
+  - **Dependencies:** Dependency wave — **rook/ceph** (Ceph **Tentacle**), **CloudNative-PG**, **External Secrets** with the new **external-secrets-management-console-operator** app; Renovate hardening.
+  - **Secrets:** **External Secrets Operator** becomes the sole secret-injection path and **argocd-vault-plugin is fully retired** — placeholders migrated to `ExternalSecret`s, with per-app check-then-patch Jobs for the few cluster-scoped targets.
+  - **Reloader:** **Stakater Reloader** deployed to the **MicroShift** edge boxes; ESO-secret consumers restart automatically on rotation.
+  - **Scheduling:** GitHub runners and Tekton runs prefer **GPU nodes**; **descheduler** stops evicting pods in `github-arc-systems`.
+  - **Observability:** **Perses** storage persisted via the observability-operator; dashboard recovery documented.
+  - **Vault:** unused vault **singleton** component removed — the HA cluster is the sole Vault deployment.
   - **Hardware & Tuning:** **gpu-1** hardware refresh (new motherboard, reworked NIC/PCIe layout); control-plane and GPU tuning (etcd `controlPlaneHardwareSpeed: Slower`, **gpu-power-manager** DaemonSet).
   - **Misc:** **ESPHome device builder** added; documentation aligned with the actual Tekton CI flow and upstream AI attribution guidance.

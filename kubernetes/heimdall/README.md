@@ -1,7 +1,7 @@
 # Heimdall
 
 ```bash
-kubectl kustomize kubernetes/heimdall/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/heimdall/overlays/okd | kubectl apply -f -
 ```
 
 ## REF

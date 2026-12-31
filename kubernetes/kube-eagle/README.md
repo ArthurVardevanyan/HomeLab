@@ -1,7 +1,7 @@
 # Kube Eagle
 
 ```bash
-kubectl kustomize kubernetes/kube-eagle/overlays/default | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/kube-eagle/overlays/default | kubectl apply -f -
 ```
 
 ## REF

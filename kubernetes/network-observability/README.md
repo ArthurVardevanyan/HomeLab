@@ -5,7 +5,7 @@ OpenShift Network Observability Operator deployment using the `netobserv-operato
 ## Apply
 
 ```bash
-kubectl kustomize kubernetes/network-observability/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/network-observability/overlays/okd | kubectl apply -f -
 ```
 
 ## Architecture

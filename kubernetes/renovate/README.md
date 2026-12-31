@@ -11,7 +11,7 @@
   - [Unmanaged (candidates)](#unmanaged-candidates)
 
 ```bash
-kubectl kustomize kubernetes/renovate/overlays/okd | argocd-vault-plugin generate - | kubectl apply -f -
+kubectl kustomize kubernetes/renovate/overlays/okd | kubectl apply -f -
 ```
 
 ## REF
@@ -36,9 +36,9 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 
 | Class                                         | Count |
 | --------------------------------------------- | ----- |
-| MANAGED                                       | 197   |
+| MANAGED                                       | 195   |
 | INVISIBLE                                     | 0     |
-| UNMANAGED-INTENTIONAL                         | 97    |
+| UNMANAGED-INTENTIONAL                         | 99    |
 | UNMANAGED                                     | 20    |
 | Policy violations (comment on manual-CRD pin) | 0     |
 
@@ -48,14 +48,12 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------ |
 | `actions/setup-go`                                                          | `.github/workflows/codeql.yml:53`                                                       | auto-safe    |
 | `adrienverge/yamllint`                                                      | `.pre-commit-config.yaml:15`                                                            | auto-safe    |
-| `anchore/syft`                                                              | `containers/toolbox/containerfile:159`                                                  | auto-safe    |
+| `anchore/syft`                                                              | `containers/toolbox/containerfile:154`                                                  | auto-safe    |
 | `anomalyco/opencode`                                                        | `ansible/playbooks/laptop/opencode.yaml:9`                                              | auto-safe    |
 | `anomalyco/opencode`                                                        | `ansible/playbooks/vscode-server/opencode.yaml:9`                                       | auto-safe    |
 | `ansible`                                                                   | `containers/toolbox/containerfile:63`                                                   | auto-safe    |
 | `ansible/ansible-lint`                                                      | `.pre-commit-config.yaml:37`                                                            | auto-safe    |
-| `argoproj-labs/argocd-vault-plugin`                                         | `ansible/playbooks/vscode-server/desktopPackages.yaml:115`                              | auto-safe    |
-| `argoproj-labs/argocd-vault-plugin`                                         | `containers/toolbox/containerfile:71`                                                   | auto-safe    |
-| `ArthurVardevanyan/k8s-gitops-ci`                                           | `containers/toolbox/containerfile:181`                                                  | auto-safe    |
+| `ArthurVardevanyan/k8s-gitops-ci`                                           | `containers/toolbox/containerfile:176`                                                  | auto-safe    |
 | `cli/cli`                                                                   | `containers/toolbox/containerfile:69`                                                   | auto-safe    |
 | `compilerla/conventional-pre-commit`                                        | `.pre-commit-config.yaml:20`                                                            | auto-safe    |
 | `docker.dragonflydb.io/dragonflydb/dragonfly`                               | `kubernetes/argocd/components/apps/dragonfly/dragonfly.yaml:13`                         | auto-safe    |
@@ -66,40 +64,41 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | `docker.dragonflydb.io/dragonflydb/dragonfly`                               | `kubernetes/llm/components/dragonfly-open-webui/dragonfly.yaml:19`                      | auto-safe    |
 | `docker.dragonflydb.io/dragonflydb/dragonfly`                               | `kubernetes/nextcloud-fpm/components/dragonfly/dragonfly.yaml:14`                       | auto-safe    |
 | `docker.dragonflydb.io/dragonflydb/dragonfly`                               | `kubernetes/quay/base/dragonfly/dragonfly.yaml:13`                                      | auto-safe    |
+| `docker.io/dpage/pgadmin4`                                                  | `kubernetes/postgres/components/pg_admin/statefulset.yaml:53`                           | auto-safe    |
 | `docker.io/esphome/esphome`                                                 | `kubernetes/homeassistant/components/esphome/statefulset.yaml:60`                       | auto-safe    |
 | `docker.io/getmeili/meilisearch`                                            | `kubernetes/gitea/base/meilisearch/statefulset.yaml:56`                                 | auto-safe    |
-| `docker.io/grafana/grafana`                                                 | `kubernetes/grafana/base/deployment.yaml:63`                                            | auto-safe    |
+| `docker.io/grafana/grafana`                                                 | `kubernetes/grafana/base/deployment.yaml:64`                                            | auto-safe    |
 | `docker.io/grafana/loki`                                                    | `kubernetes/loki-operator/base/subscription.yaml:22`                                    | auto-safe    |
-| `docker.io/hashicorp/vault`                                                 | `kubernetes/vault/components/ha/statefulset.yaml:84`                                    | auto-safe    |
+| `docker.io/hashicorp/vault`                                                 | `kubernetes/vault/components/ha/statefulset.yaml:85`                                    | auto-safe    |
 | `docker.io/homeassistant/home-assistant`                                    | `kubernetes/homeassistant/base/statefulset.yaml:69`                                     | auto-safe    |
-| `docker.io/library/busybox`                                                 | `kubernetes/sable-dns/components/sable-dns/statefulset.yaml:48`                         | auto-safe    |
+| `docker.io/library/busybox`                                                 | `kubernetes/sable-dns/components/sable-dns/statefulset.yaml:54`                         | auto-safe    |
 | `docker.io/library/registry`                                                | `kubernetes/registry/base/deployment.yaml:38`                                           | auto-safe    |
 | `docker.io/linuxserver/heimdall`                                            | `kubernetes/heimdall/base/statefulset.yaml:44`                                          | auto-safe    |
 | `docker.io/prom/blackbox-exporter`                                          | `kubernetes/blackbox-exporter/base/deployment.yaml:59`                                  | auto-safe    |
 | `docker.io/prom/node-exporter`                                              | `kubernetes/prometheus/components/node-exporter/daemonset.yaml:56`                      | auto-safe    |
 | `docker.io/prom/prometheus`                                                 | `kubernetes/prometheus/components/prometheus-ceph/statefulset.yaml:40`                  | auto-safe    |
-| `docker.io/prom/prometheus`                                                 | `kubernetes/prometheus/components/prometheus-nas/statefulset.yaml:58`                   | auto-safe    |
-| `docker.io/prom/prometheus`                                                 | `kubernetes/prometheus/components/prometheus/statefulset.yaml:58`                       | auto-safe    |
-| `docker.io/searxng/searxng`                                                 | `kubernetes/llm/components/searxng/deployment.yaml:41`                                  | auto-safe    |
+| `docker.io/prom/prometheus`                                                 | `kubernetes/prometheus/components/prometheus-nas/statefulset.yaml:59`                   | auto-safe    |
+| `docker.io/prom/prometheus`                                                 | `kubernetes/prometheus/components/prometheus/statefulset.yaml:59`                       | auto-safe    |
+| `docker.io/searxng/searxng`                                                 | `kubernetes/llm/components/searxng/deployment.yaml:42`                                  | auto-safe    |
 | `docker.io/vaultwarden/server`                                              | `kubernetes/bitwarden/base/statefulset.yaml:38`                                         | auto-safe    |
 | `docker.io/velero/velero-plugin-for-aws`                                    | `kubernetes/velero/base/deployment.yaml:132`                                            | auto-safe    |
 | `docker.io/vllm/vllm-openai-xpu`                                            | `containers/llama-swap/containerfile:22`                                                | auto-safe    |
-| `docker.io/zwavejs/zwave-js-ui`                                             | `kubernetes/homeassistant/components/zwave/statefulset.yaml:58`                         | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/arthurvardevanyan.yaml:57`    | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/artifact-registry.yaml:57`    | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/bmc-shim.yaml:57`             | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/container-registry.yaml:57`   | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/finance-tracker.yaml:57`      | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/homelab.yaml:57`              | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/kfca.yaml:57`                 | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/kfco.yaml:57`                 | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/kube-eagle.yaml:57`           | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/openshift-monitoring.yaml:57` | auto-safe    |
-| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/spotify.yaml:57`              | auto-safe    |
-| `ghcr.io/chmouel/gosmee`                                                    | `kubernetes/tekton/components/gosmee/deployment.yaml:28`                                | auto-safe    |
-| `ghcr.io/drudge/sable`                                                      | `kubernetes/sable-dns/components/sable-dns/statefulset.yaml:102`                        | auto-safe    |
-| `ghcr.io/home-operations/external-dns-unifi-webhook`                        | `kubernetes/external-dns/components/unifi-gw1/webhook-deployment.yaml:79`               | auto-safe    |
-| `ghcr.io/home-operations/external-dns-unifi-webhook`                        | `kubernetes/external-dns/components/unifi-gw2/webhook-deployment.yaml:79`               | auto-safe    |
+| `docker.io/zwavejs/zwave-js-ui`                                             | `kubernetes/homeassistant/components/zwave/statefulset.yaml:60`                         | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/arthurvardevanyan.yaml:71`    | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/artifact-registry.yaml:71`    | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/bmc-shim.yaml:71`             | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/container-registry.yaml:71`   | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/finance-tracker.yaml:71`      | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/homelab.yaml:71`              | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/kfca.yaml:71`                 | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/kfco.yaml:71`                 | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/kube-eagle.yaml:71`           | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/openshift-monitoring.yaml:71` | auto-safe    |
+| `ghcr.io/actions/actions-runner`                                            | `kubernetes/github-runners/base/runner-scale-sets/runners/spotify.yaml:71`              | auto-safe    |
+| `ghcr.io/chmouel/gosmee`                                                    | `kubernetes/tekton/components/gosmee/deployment.yaml:30`                                | auto-safe    |
+| `ghcr.io/drudge/sable`                                                      | `kubernetes/sable-dns/components/sable-dns/statefulset.yaml:108`                        | auto-safe    |
+| `ghcr.io/home-operations/external-dns-unifi-webhook`                        | `kubernetes/external-dns/components/unifi-gw1/webhook-deployment.yaml:80`               | auto-safe    |
+| `ghcr.io/home-operations/external-dns-unifi-webhook`                        | `kubernetes/external-dns/components/unifi-gw2/webhook-deployment.yaml:80`               | auto-safe    |
 | `ghcr.io/immich-app/immich-machine-learning`                                | `kubernetes/immich/base/deployment.yaml:63`                                             | auto-safe    |
 | `ghcr.io/immich-app/immich-server`                                          | `kubernetes/immich/base/deployment.yaml:235`                                            | auto-safe    |
 | `ghcr.io/intel/xpumanager/xpumd`                                            | `kubernetes/intel-device-plugins/base/xpumd/daemonset.yaml:39`                          | auto-safe    |
@@ -114,21 +113,21 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | `ghcr.io/kube-vip/kube-vip-cloud-provider`                                  | `kubernetes/kube-vip/base/deployment.yaml:39`                                           | auto-safe    |
 | `ghcr.io/matter-js/matterjs-server`                                         | `kubernetes/homeassistant/components/matter/statefulset.yaml:57`                        | auto-safe    |
 | `ghcr.io/music-assistant/server`                                            | `kubernetes/homeassistant/components/music/statefulset.yaml:56`                         | auto-safe    |
-| `ghcr.io/open-webui/oikb`                                                   | `kubernetes/llm/components/oikb/deployment.yaml:52`                                     | auto-safe    |
-| `ghcr.io/open-webui/open-webui`                                             | `kubernetes/llm/components/open-webui/deployment.yaml:53`                               | auto-safe    |
+| `ghcr.io/open-webui/oikb`                                                   | `kubernetes/llm/components/oikb/deployment.yaml:53`                                     | auto-safe    |
+| `ghcr.io/open-webui/open-webui`                                             | `kubernetes/llm/components/open-webui/deployment.yaml:54`                               | auto-safe    |
 | `ghcr.io/sergiiob/xe-serve`                                                 | `kubernetes/llm/components/xe-serve/deployment.yaml:86`                                 | auto-safe    |
-| `ghcr.io/zitadel/zitadel`                                                   | `kubernetes/zitadel/base/deployment.yaml:73`                                            | auto-safe    |
+| `ghcr.io/zitadel/zitadel`                                                   | `kubernetes/zitadel/base/deployment.yaml:74`                                            | auto-safe    |
 | `ghcr.io/zitadel/zitadel`                                                   | `kubernetes/zitadel/base/init-job.yaml:53`                                              | auto-safe    |
 | `ghcr.io/zitadel/zitadel`                                                   | `kubernetes/zitadel/base/setup-job.yaml:54`                                             | auto-safe    |
 | `gitleaks/gitleaks`                                                         | `.pre-commit-config.yaml:5`                                                             | auto-safe    |
-| `go`                                                                        | `containers/toolbox/containerfile:112`                                                  | auto-safe    |
-| `go-task/task`                                                              | `containers/toolbox/containerfile:179`                                                  | auto-safe    |
-| `golang`                                                                    | `ansible/playbooks/vscode-server/desktopPackages.yaml:129`                              | auto-safe    |
-| `golangci/golangci-lint`                                                    | `containers/toolbox/containerfile:122`                                                  | auto-safe    |
-| `google/cloud-sdk`                                                          | `containers/toolbox/containerfile:86`                                                   | auto-safe    |
-| `goreleaser/goreleaser`                                                     | `containers/toolbox/containerfile:175`                                                  | auto-safe    |
+| `go`                                                                        | `containers/toolbox/containerfile:107`                                                  | auto-safe    |
+| `go-task/task`                                                              | `containers/toolbox/containerfile:174`                                                  | auto-safe    |
+| `golang`                                                                    | `ansible/playbooks/vscode-server/desktopPackages.yaml:122`                              | auto-safe    |
+| `golangci/golangci-lint`                                                    | `containers/toolbox/containerfile:117`                                                  | auto-safe    |
+| `google/cloud-sdk`                                                          | `containers/toolbox/containerfile:81`                                                   | auto-safe    |
+| `goreleaser/goreleaser`                                                     | `containers/toolbox/containerfile:170`                                                  | auto-safe    |
 | `hashicorp/vault`                                                           | `ansible/playbooks/laptop/hashicorp.yaml:11`                                            | auto-safe    |
-| `hashicorp/vault`                                                           | `containers/toolbox/containerfile:138`                                                  | auto-safe    |
+| `hashicorp/vault`                                                           | `containers/toolbox/containerfile:133`                                                  | auto-safe    |
 | `helm/helm`                                                                 | `ansible/playbooks/laptop/kubernetes.yaml:171`                                          | auto-safe    |
 | `helm/helm`                                                                 | `ansible/playbooks/vscode-server/kubernetes.yaml:162`                                   | auto-safe    |
 | `igorshubovych/markdownlint-cli`                                            | `.pre-commit-config.yaml:27`                                                            | auto-safe    |
@@ -137,10 +136,10 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | `itaysk/kubectl-neat`                                                       | `ansible/playbooks/vscode-server/kubernetes.yaml:17`                                    | auto-safe    |
 | `jc`                                                                        | `ansible/playbooks/servers/server/arm/serverPackages.yaml:82`                           | auto-safe    |
 | `jc`                                                                        | `ansible/playbooks/servers/server/x86/serverPackages.yaml:81`                           | auto-safe    |
-| `jc`                                                                        | `ansible/playbooks/vscode-server/desktopPackages.yaml:144`                              | auto-safe    |
+| `jc`                                                                        | `ansible/playbooks/vscode-server/desktopPackages.yaml:137`                              | auto-safe    |
 | `ko-build/ko`                                                               | `ansible/playbooks/laptop/kubernetes.yaml:55`                                           | auto-safe    |
 | `ko-build/ko`                                                               | `ansible/playbooks/vscode-server/kubernetes.yaml:46`                                    | auto-safe    |
-| `ko-build/ko`                                                               | `containers/toolbox/containerfile:136`                                                  | auto-safe    |
+| `ko-build/ko`                                                               | `containers/toolbox/containerfile:131`                                                  | auto-safe    |
 | `kubecolor/kubecolor`                                                       | `ansible/playbooks/laptop/kubernetes.yaml:113`                                          | auto-safe    |
 | `kubecolor/kubecolor`                                                       | `ansible/playbooks/servers/microshift/kubernetes.yaml:75`                               | auto-safe    |
 | `kubecolor/kubecolor`                                                       | `ansible/playbooks/vscode-server/kubernetes.yaml:104`                                   | auto-safe    |
@@ -149,18 +148,18 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | `kubernetes-mcp-server`                                                     | `machineConfigs/home/home/arthur/.config/VSCodium/User/mcp.json:8`                      | auto-safe    |
 | `kubernetes-mcp-server`                                                     | `machineConfigs/home/home/arthur/.config/VSCodium/User/mcp.json:18`                     | auto-safe    |
 | `kubernetes-mcp-server`                                                     | `opencode.json:20`                                                                      | auto-safe    |
-| `kubernetes-sigs/kustomize`                                                 | `containers/toolbox/containerfile:148`                                                  | auto-safe    |
+| `kubernetes-sigs/kustomize`                                                 | `containers/toolbox/containerfile:143`                                                  | auto-safe    |
 | `markdownlint-cli`                                                          | `containers/toolbox/containerfile:8`                                                    | auto-safe    |
 | `mikefarah/yq`                                                              | `ansible/playbooks/laptop/laptopPackages.yaml:9`                                        | auto-safe    |
 | `mikefarah/yq`                                                              | `ansible/playbooks/servers/server/arm/serverPackages.yaml:66`                           | auto-safe    |
 | `mikefarah/yq`                                                              | `ansible/playbooks/servers/server/x86/serverPackages.yaml:74`                           | auto-safe    |
 | `mikefarah/yq`                                                              | `ansible/playbooks/vscode-server/desktopPackages.yaml:9`                                | auto-safe    |
-| `minio/mc`                                                                  | `ansible/playbooks/vscode-server/desktopPackages.yaml:122`                              | auto-safe    |
+| `minio/mc`                                                                  | `ansible/playbooks/vscode-server/desktopPackages.yaml:115`                              | auto-safe    |
 | `oakwood-commons/scafctl`                                                   | `ansible/playbooks/laptop/scafctl.yaml:9`                                               | auto-safe    |
 | `oakwood-commons/scafctl`                                                   | `ansible/playbooks/vscode-server/scafctl.yaml:9`                                        | auto-safe    |
 | `opentofu/opentofu`                                                         | `containers/toolbox/containerfile:35`                                                   | auto-safe    |
-| `orhun/git-cliff`                                                           | `containers/toolbox/containerfile:177`                                                  | auto-safe    |
-| `pre-commit`                                                                | `ansible/playbooks/vscode-server/desktopPackages.yaml:151`                              | auto-safe    |
+| `orhun/git-cliff`                                                           | `containers/toolbox/containerfile:172`                                                  | auto-safe    |
+| `pre-commit`                                                                | `ansible/playbooks/vscode-server/desktopPackages.yaml:144`                              | auto-safe    |
 | `pre-commit/mirrors-prettier`                                               | `.pre-commit-config.yaml:32`                                                            | auto-safe    |
 | `prettier`                                                                  | `containers/toolbox/containerfile:10`                                                   | auto-safe    |
 | `quay.io/argoproj/argocd`                                                   | `kubernetes/argocd/components/apps/argocd-apps.yaml:73`                                 | auto-safe    |
@@ -170,28 +169,28 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | `quay.io/k3rnel-pan1c/uptime-kuma`                                          | `kubernetes/uptime-kuma/components/uptime-kuma/statefulset.yaml:38`                     | auto-safe    |
 | `quay.io/kubevirt/kubevirt-velero-plugin`                                   | `kubernetes/velero/base/deployment.yaml:155`                                            | auto-safe    |
 | `quay.io/projectquay/clair-action`                                          | `containers/toolbox/containerfile:3`                                                    | auto-safe    |
-| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/compactor-ceph/compactor-job.yaml:35`                 | auto-safe    |
-| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/compactor-nas/compactor-job.yaml:35`                  | auto-safe    |
-| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/prometheus-nas/statefulset.yaml:117`                  | auto-safe    |
-| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/prometheus/statefulset.yaml:117`                      | auto-safe    |
-| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/thanos-nas/statefulset.yaml:51`                       | auto-safe    |
+| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/compactor-ceph/compactor-job.yaml:36`                 | auto-safe    |
+| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/compactor-nas/compactor-job.yaml:36`                  | auto-safe    |
+| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/prometheus-nas/statefulset.yaml:118`                  | auto-safe    |
+| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/prometheus/statefulset.yaml:118`                      | auto-safe    |
+| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/thanos-nas/statefulset.yaml:53`                       | auto-safe    |
 | `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/thanos-querier/deployment.yaml:53`                    | auto-safe    |
-| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/thanos/statefulset.yaml:51`                           | auto-safe    |
-| `registry.arthurvardevanyan.com/homelab/bmc-shim`                           | `kubernetes/bmc-shim/base/deployment.yaml:45`                                           | auto-safe    |
+| `quay.io/thanos/thanos`                                                     | `kubernetes/prometheus/components/thanos/statefulset.yaml:53`                           | auto-safe    |
+| `registry.arthurvardevanyan.com/homelab/bmc-shim`                           | `kubernetes/bmc-shim/base/deployment.yaml:46`                                           | auto-safe    |
 | `registry.arthurvardevanyan.com/homelab/k8s-federated-credential-api`       | `kubernetes/kfca/base/deployment.yaml:45`                                               | auto-safe    |
 | `registry.arthurvardevanyan.com/homelab/kube-eagle`                         | `kubernetes/kube-eagle/base/deployment.yaml:34`                                         | auto-safe    |
 | `registry.arthurvardevanyan.com/homelab/llama-swap-metrics-exporter`        | `kubernetes/llm/components/llama-swap/deployment.yaml:162`                              | auto-safe    |
-| `registry.arthurvardevanyan.com/homelab/minio`                              | `kubernetes/minio/base/deployment.yaml:32`                                              | auto-safe    |
-| `registry.arthurvardevanyan.com/homelab/minio`                              | `kubernetes/minio/components/ssd/deployment.yaml:32`                                    | auto-safe    |
+| `registry.arthurvardevanyan.com/homelab/minio`                              | `kubernetes/minio/base/deployment.yaml:33`                                              | auto-safe    |
+| `registry.arthurvardevanyan.com/homelab/minio`                              | `kubernetes/minio/components/ssd/deployment.yaml:33`                                    | auto-safe    |
 | `registry.arthurvardevanyan.com/homelab/openshift-monitoring-cr-controller` | `okd/openshift-monitoring/base/openshift-monitoring-cr-controller/deployment.yaml:40`   | auto-safe    |
 | `registry.k8s.io/external-dns/external-dns`                                 | `kubernetes/external-dns/components/unifi-gw1/deployment.yaml:84`                       | auto-safe    |
 | `registry.k8s.io/external-dns/external-dns`                                 | `kubernetes/external-dns/components/unifi-gw2/deployment.yaml:84`                       | auto-safe    |
 | `registry.k8s.io/kubectl`                                                   | `kubernetes/kube-vip/components/rollout/cronjob.yaml:44`                                | auto-safe    |
 | `registry.k8s.io/kubectl`                                                   | `kubernetes/kube-vip/components/rollout/cronjob.yaml:83`                                | auto-safe    |
 | `registry.k8s.io/metrics-server/metrics-server`                             | `kubernetes/metrics-server/base/deployment.yaml:32`                                     | auto-safe    |
-| `registry.redhat.io/openshift-mcp-tech-preview/openshift-mcp-server-rhel9`  | `okd/mcp-server/base/deployment.yaml:45`                                                | auto-safe    |
+| `registry.redhat.io/openshift-mcp-tech-preview/openshift-mcp-server-rhel9`  | `okd/mcp-server/base/deployment.yaml:48`                                                | auto-safe    |
 | `shellcheck-py/shellcheck-py`                                               | `.pre-commit-config.yaml:10`                                                            | auto-safe    |
-| `sigstore/cosign`                                                           | `containers/toolbox/containerfile:161`                                                  | auto-safe    |
+| `sigstore/cosign`                                                           | `containers/toolbox/containerfile:156`                                                  | auto-safe    |
 | `SpacingBat3/WebCord`                                                       | `ansible/playbooks/laptop/discord.yaml:14`                                              | auto-safe    |
 | `tektoncd/cli`                                                              | `ansible/playbooks/laptop/kubernetes.yaml:142`                                          | auto-safe    |
 | `tektoncd/cli`                                                              | `ansible/playbooks/vscode-server/kubernetes.yaml:133`                                   | auto-safe    |
@@ -199,56 +198,56 @@ Update classes: **auto-safe** (straightforward app/sidecar/plugin bumps), **revi
 | `ubuntu`                                                                    | `containers/gpu-toolbox/containerfile:26`                                               | auto-safe    |
 | `yannh/kubeconform`                                                         | `ansible/playbooks/laptop/kubernetes.yaml:84`                                           | auto-safe    |
 | `yannh/kubeconform`                                                         | `ansible/playbooks/vscode-server/kubernetes.yaml:75`                                    | auto-safe    |
-| `yannh/kubeconform`                                                         | `containers/toolbox/containerfile:73`                                                   | auto-safe    |
+| `yannh/kubeconform`                                                         | `containers/toolbox/containerfile:71`                                                   | auto-safe    |
 
 ### Managed (review)
 
 Each of these carries at least one REVIEW flag (see the audit output for the reason).
 
-| depName                                                      | File                                                                        | Update class |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------- | ------------ |
-| `docker.io/gitea/gitea`                                      | `kubernetes/gitea/base/deployment.yaml:47`                                  | review       |
-| `docker.io/gitea/gitea`                                      | `kubernetes/gitea/base/deployment.yaml:80`                                  | review       |
-| `docker.io/gitea/gitea`                                      | `kubernetes/gitea/base/deployment.yaml:122`                                 | review       |
-| `docker.io/gitea/gitea`                                      | `kubernetes/gitea/base/deployment.yaml:171`                                 | review       |
-| `docker.io/library/nginx`                                    | `kubernetes/nextcloud-fpm/components/nginx/deployment.yaml:46`              | review       |
-| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-cron.yaml:56`        | review       |
-| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-preview.yaml:56`     | review       |
-| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:79`          | review       |
-| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:106`         | review       |
-| `docker.io/nextcloud`                                        | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:137`         | review       |
-| `docker.io/nginxinc/nginx-unprivileged`                      | `okd/mcp-server/components/oauth-metadata-rewrite/deployment-patch.yaml:21` | review       |
-| `docker.io/pragent/pr-agent`                                 | `kubernetes/pr-agent/instance/deployment.yaml:42`                           | review       |
-| `docker.io/renovate/renovate`                                | `kubernetes/renovate/base/cronjob.yaml:118`                                 | review       |
-| `ghcr.io/berriai/litellm`                                    | `kubernetes/llm/components/litellm/deployment.yaml:49`                      | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/gitea/components/cnpg/cluster.yaml:15`                          | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/grafana/components/cnpg/cluster.yaml:15`                        | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/homeassistant/components/cnpg/cluster.yaml:15`                  | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/immich/components/cnpg/cluster.yaml:15`                         | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/llm/components/cnpg-litellm/cluster.yaml:15`                    | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/llm/components/cnpg-open-webui/cluster.yaml:15`                 | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/nextcloud-fpm/components/cnpg/cluster.yaml:15`                  | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/quay/components/cnpg-clair/cluster.yaml:18`                     | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/quay/components/cnpg-quay/cluster.yaml:15`                      | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/stackrox/components/cnpg/cluster.yaml:15`                       | review       |
-| `ghcr.io/cloudnative-pg/postgresql`                          | `kubernetes/zitadel/components/cnpg/cluster.yaml:15`                        | review       |
-| `ghcr.io/mostlygeek/llama-swap`                              | `containers/llama-swap/containerfile:24`                                    | review       |
-| `ghcr.io/tektoncd/github.com/tektoncd/pipeline/cmd/git-init` | `tekton/tasks/git-clone/0.9.1/git-clone.yaml:111`                           | review       |
-| `mikefarah/yq`                                               | `ansible/playbooks/laptop/laptopPackages.yaml:107`                          | review       |
-| `mikefarah/yq`                                               | `ansible/playbooks/vscode-server/desktopPackages.yaml:101`                  | review       |
-| `node`                                                       | `containers/toolbox/containerfile:6`                                        | review       |
-| `okd-project/okd`                                            | `ansible/playbooks/laptop/okd-client.yaml:11`                               | review       |
-| `okd-project/okd`                                            | `ansible/playbooks/vscode-server/okd-client.yaml:11`                        | review       |
-| `okd-project/okd`                                            | `containers/toolbox/containerfile:134`                                      | review       |
-| `quay.io/buildah/stable`                                     | `tekton/tasks/buildah/0.7.1/buildah.yaml:34`                                | review       |
-| `quay.io/centos/centos`                                      | `containers/toolbox/containerfile:15`                                       | review       |
-| `quay.io/ceph/ceph`                                          | `kubernetes/ceph/base/ceph-cluster.yaml:28`                                 | review       |
-| `quay.io/ceph/ceph`                                          | `kubernetes/ceph/base/toolbox.yaml:31`                                      | review       |
-| `quay.io/observatorium/api`                                  | `kubernetes/loki-operator/base/subscription.yaml:25`                        | review       |
-| `quay.io/observatorium/opa-openshift`                        | `kubernetes/loki-operator/base/subscription.yaml:28`                        | review       |
-| `registry.arthurvardevanyan.com/homelab/llama-swap`          | `kubernetes/llm/components/llama-swap/deployment.yaml:56`                   | review       |
-| `registry.arthurvardevanyan.com/homelab/ntp`                 | `kubernetes/ntp/components/rootless/deployment.yaml:54`                     | review       |
-| `VictoriaMetrics/VictoriaMetrics`                            | `kubernetes/homeassistant/base/vm-cluster.yaml:11`                          | review       |
+| depName                                             | File                                                                        | Update class |
+| --------------------------------------------------- | --------------------------------------------------------------------------- | ------------ |
+| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:48`                                  | review       |
+| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:81`                                  | review       |
+| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:126`                                 | review       |
+| `docker.io/gitea/gitea`                             | `kubernetes/gitea/base/deployment.yaml:188`                                 | review       |
+| `docker.io/library/nginx`                           | `kubernetes/nextcloud-fpm/components/nginx/deployment.yaml:46`              | review       |
+| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-cron.yaml:56`        | review       |
+| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/cronjob-preview.yaml:56`     | review       |
+| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:79`          | review       |
+| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:106`         | review       |
+| `docker.io/nextcloud`                               | `kubernetes/nextcloud-fpm/components/nextcloud/deployment.yaml:137`         | review       |
+| `docker.io/nginxinc/nginx-unprivileged`             | `okd/mcp-server/components/oauth-metadata-rewrite/deployment-patch.yaml:21` | review       |
+| `docker.io/pragent/pr-agent`                        | `kubernetes/pr-agent/instance/deployment.yaml:43`                           | review       |
+| `docker.io/renovate/renovate`                       | `kubernetes/renovate/base/cronjob.yaml:118`                                 | review       |
+| `ghcr.io/berriai/litellm`                           | `kubernetes/llm/components/litellm/deployment.yaml:50`                      | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/gitea/components/cnpg/cluster.yaml:15`                          | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/grafana/components/cnpg/cluster.yaml:15`                        | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/homeassistant/components/cnpg/cluster.yaml:15`                  | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/immich/components/cnpg/cluster.yaml:15`                         | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/llm/components/cnpg-litellm/cluster.yaml:15`                    | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/llm/components/cnpg-open-webui/cluster.yaml:15`                 | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/nextcloud-fpm/components/cnpg/cluster.yaml:15`                  | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/quay/components/cnpg-clair/cluster.yaml:18`                     | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/quay/components/cnpg-quay/cluster.yaml:15`                      | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/stackrox/components/cnpg/cluster.yaml:15`                       | review       |
+| `ghcr.io/cloudnative-pg/postgresql`                 | `kubernetes/zitadel/components/cnpg/cluster.yaml:15`                        | review       |
+| `ghcr.io/mostlygeek/llama-swap`                     | `containers/llama-swap/containerfile:24`                                    | review       |
+| `ghcr.io/stakater/reloader`                         | `kubernetes/reloader/components/helm/deployment.yaml:42`                    | review       |
+| `mikefarah/yq`                                      | `ansible/playbooks/laptop/laptopPackages.yaml:107`                          | review       |
+| `mikefarah/yq`                                      | `ansible/playbooks/vscode-server/desktopPackages.yaml:101`                  | review       |
+| `node`                                              | `containers/toolbox/containerfile:6`                                        | review       |
+| `okd-project/okd`                                   | `ansible/playbooks/laptop/okd-client.yaml:11`                               | review       |
+| `okd-project/okd`                                   | `ansible/playbooks/vscode-server/okd-client.yaml:11`                        | review       |
+| `okd-project/okd`                                   | `containers/toolbox/containerfile:129`                                      | review       |
+| `quay.io/buildah/stable`                            | `tekton/tasks/buildah/0.7.1/buildah.yaml:34`                                | review       |
+| `quay.io/centos/centos`                             | `containers/toolbox/containerfile:15`                                       | review       |
+| `quay.io/ceph/ceph`                                 | `kubernetes/ceph/base/ceph-cluster.yaml:28`                                 | review       |
+| `quay.io/ceph/ceph`                                 | `kubernetes/ceph/base/toolbox.yaml:31`                                      | review       |
+| `quay.io/observatorium/api`                         | `kubernetes/loki-operator/base/subscription.yaml:25`                        | review       |
+| `quay.io/observatorium/opa-openshift`               | `kubernetes/loki-operator/base/subscription.yaml:28`                        | review       |
+| `registry.arthurvardevanyan.com/homelab/llama-swap` | `kubernetes/llm/components/llama-swap/deployment.yaml:56`                   | review       |
+| `registry.arthurvardevanyan.com/homelab/ntp`        | `kubernetes/ntp/components/rootless/deployment.yaml:54`                     | review       |
+| `VictoriaMetrics/VictoriaMetrics`                   | `kubernetes/homeassistant/base/vm-cluster.yaml:11`                          | review       |
 
 ### Unmanaged (intentional)
 
@@ -261,7 +260,7 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `—`                                                                     | `ansible/playbooks/vscode-server/desktopPackages.yaml:108`                                  | out of scope |
 | `—`                                                                     | `ansible/playbooks/vscode-server/oc-agentic.yaml:8`                                         | out of scope |
 | `$(params.BUILDER_IMAGE)`                                               | `tekton/tasks/buildah/0.7.1/buildah.yaml:101`                                               | repo-only    |
-| `$(params.gitInitImage)`                                                | `tekton/tasks/git-clone/0.9.1/git-clone.yaml:126`                                           | repo-only    |
+| `$(params.gitInitImage)`                                                | `tekton/tasks/git-clone/0.9.1/git-clone.yaml:133`                                           | repo-only    |
 | `$(params.image)`                                                       | `tekton/base/ansible-task.yaml:28`                                                          | repo-only    |
 | `$(params.image)`                                                       | `tekton/base/gitops-ci.yaml:34`                                                             | repo-only    |
 | `$(params.image)`                                                       | `tekton/tasks/terraform/0.1.0/terraform.yaml:66`                                            | repo-only    |
@@ -276,18 +275,19 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `ghcr.io/cloudnative-pg/cloudnative-pg`                                 | `kubernetes/cloudnative-pg/base/deployment.yaml:50`                                         | manual-CRD   |
 | `ghcr.io/immich-app/immich-machine-learning`                            | `kubernetes/immich/values.yaml:64`                                                          | repo-only    |
 | `ghcr.io/immich-app/immich-server`                                      | `kubernetes/immich/values.yaml:47`                                                          | repo-only    |
+| `ghcr.io/stakater/reloader`                                             | `kubernetes/reloader/values.yaml:7`                                                         | repo-only    |
 | `quay.io/argoproj/argocd`                                               | `kubernetes/argocd/components/apps/argocd-apps.yaml:74`                                     | repo-only    |
 | `quay.io/argoproj/argocd`                                               | `kubernetes/argocd/components/apps/argocd-apps.yaml:79`                                     | repo-only    |
 | `quay.io/argoproj/argocd`                                               | `kubernetes/argocd/components/argocd/argocd.yaml:67`                                        | repo-only    |
 | `quay.io/argoproj/argocd`                                               | `kubernetes/argocd/components/argocd/argocd.yaml:72`                                        | repo-only    |
-| `quay.io/jetstack/cert-manager-acmesolver`                              | `kubernetes/cert-manager/components/yaml/deployment.yaml:149`                               | manual-CRD   |
+| `quay.io/jetstack/cert-manager-acmesolver`                              | `kubernetes/cert-manager/components/yaml/deployment.yaml:150`                               | manual-CRD   |
 | `quay.io/jetstack/cert-manager-cainjector`                              | `kubernetes/cert-manager/components/yaml/deployment.yaml:51`                                | manual-CRD   |
-| `quay.io/jetstack/cert-manager-controller`                              | `kubernetes/cert-manager/components/yaml/deployment.yaml:138`                               | manual-CRD   |
+| `quay.io/jetstack/cert-manager-controller`                              | `kubernetes/cert-manager/components/yaml/deployment.yaml:139`                               | manual-CRD   |
 | `quay.io/jetstack/cert-manager-package-debian`                          | `kubernetes/cert-manager/trust-values.yaml:82`                                              | repo-only    |
-| `quay.io/jetstack/cert-manager-webhook`                                 | `kubernetes/cert-manager/components/yaml/deployment.yaml:247`                               | manual-CRD   |
+| `quay.io/jetstack/cert-manager-webhook`                                 | `kubernetes/cert-manager/components/yaml/deployment.yaml:248`                               | manual-CRD   |
 | `quay.io/jetstack/trust-manager`                                        | `kubernetes/cert-manager/components/trust-manager/deployment.yaml:68`                       | manual-CRD   |
 | `quay.io/jetstack/trust-manager`                                        | `kubernetes/cert-manager/trust-values.yaml:43`                                              | repo-only    |
-| `quay.io/okd/scos-release`                                              | `okd/okd-configuration/overlays/okd/cluster-version.yaml:13`                                | digest-only  |
+| `quay.io/okd/scos-release`                                              | `okd/okd-configuration/overlays/okd/cluster-version.yaml:17`                                | digest-only  |
 | `quay.io/openshift-logging/passthrough-gateway`                         | `kubernetes/loki-operator/base/subscription.yaml:30`                                        | floating tag |
 | `quay.io/openshiftanalytics/agentic-skills`                             | `okd/openshift-lightspeed/base/alerts-adapter-config.yaml:22`                               | floating tag |
 | `quay.io/operatorhubio/catalog`                                         | `kubernetes/olm/base/catalog-source.yaml:14`                                                | floating tag |
@@ -295,25 +295,25 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `quay.io/stackrox-io/stackrox-operator`                                 | `kubernetes/stackrox/base/operator/deployment.yaml:40`                                      | manual-CRD   |
 | `registry.arthurvardevanyan.com/homelab/gpu-toolbox`                    | `.tekton/gpu-toolbox.yaml:25`                                                               | floating tag |
 | `registry.arthurvardevanyan.com/homelab/gpu-toolbox`                    | `kubernetes/intel-device-plugins/base/gpu-power-manager.yaml:30`                            | manual pin   |
-| `registry.arthurvardevanyan.com/homelab/gpu-toolbox`                    | `kubernetes/media-ingest/components/ingest/deployment.yaml:55`                              | manual pin   |
+| `registry.arthurvardevanyan.com/homelab/gpu-toolbox`                    | `kubernetes/media-ingest/components/ingest/deployment.yaml:60`                              | manual pin   |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `.tekton/llama-swap-metrics-exporter.yaml:86`                                               | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `.tekton/llama-swap.yaml:105`                                                               | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `.tekton/microshift-bootc-image.yaml:103`                                                   | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `.tekton/microshift-bootc-image.yaml:124`                                                   | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `.tekton/toolbox-image.yaml:25`                                                             | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/argocd/base/installplan-approver.yaml:66`                                       | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/argocd/components/argocd/argocd.yaml:88`                                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/argocd/components/argocd/microshift-dc2/cronjob.yaml:44`                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/argocd/components/argocd/microshift/cronjob.yaml:44`                            | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/cloudnative-pg/components/pg_dump/cronjob.yaml:43`                              | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/cert-manager/components/cloud-dns/secret-patcher.yaml:113`                      | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/cloudnative-pg/components/pg_dump/cronjob.yaml:44`                              | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/deployment-validation/base/installplan-approver.yaml:60`                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/external-secrets-management-console-operator/base/installplan-approver.yaml:66` | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/gitea/components/backup/cronjob.yaml:43`                                        | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/gitea/components/backup/cronjob.yaml:44`                                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/imagepuller/base/installplan-approver.yaml:66`                                  | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/immich/components/immich-nextcloud-sync/cronjob.yaml:48`                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/immich/components/immich-unas-sync/cronjob.yaml:48`                             | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/intel-device-plugins/base/installplan-approver.yaml:66`                         | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/keep-alive/base/cronjob.yaml:58`                                                | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/keep-alive/base/cronjob.yaml:59`                                                | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/kube-descheduler/base/installplan-approver.yaml:66`                             | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/kubevirt/base/installplan-approver.yaml:66`                                     | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/llm/components/model-downloader/cronjob.yaml:46`                                | floating tag |
@@ -327,16 +327,17 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/observability-operator/base/installplan-approver.yaml:66`                       | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/openshift-logging/base/installplan-approver.yaml:66`                            | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/opentelemetry-operator/base/installplan-approver.yaml:66`                       | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/postgres/base/installplan-approver.yaml:66`                                     | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/pr-agent/overlays/jw/secret-patcher.yaml:122`                                   | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/quay/base/installplan-approver.yaml:66`                                         | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/quay/components/backup/cronjob.yaml:44`                                         | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/quay/components/backup/cronjob.yaml:45`                                         | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/renovate/base/cronjob.yaml:61`                                                  | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/smoke-tests/base/toolbox.yml:38`                                                | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/smoke-tests/base/toolbox.yml:39`                                                | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/unifi-network-application/components/udm/cronjob.yaml:44`                       | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/unifi-network-application/components/unas-nfs/cronjob.yaml:30`                  | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/unifi-network-application/components/unas/cronjob.yaml:44`                      | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/vertical-pod-autoscaler/base/installplan-approver.yaml:66`                      | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `kubernetes/victoria-metrics/base/installplan-approver.yaml:66`                             | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `okd/okd-configuration/overlays/okd/secret-patcher.yaml:113`                                | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `okd/okd-nodes/base/metal3-pxe/cronjob.yaml:97`                                             | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `okd/openshift-lightspeed/base/installplan-approver.yaml:66`                                | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/base/clair-action/clair-action-task.yaml:33`                                        | floating tag |
@@ -367,6 +368,7 @@ No `# renovate:` comment; adding one (with a resolvable depName) makes the pin r
 | `ghcr.io/external-secrets/external-secrets`                                | `kubernetes/external-secrets-operator/components/helm/deployment.yaml:148` | review       |
 | `ghcr.io/external-secrets/external-secrets`                                | `kubernetes/external-secrets-operator/components/helm/deployment.yaml:240` | review       |
 | `ghcr.io/networking-incubator/coraza-kubernetes-operator`                  | `kubernetes/coraza/base/deployment.yaml:44`                                | review       |
+| `ghcr.io/tektoncd/github.com/tektoncd/pipeline/cmd/git-init`               | `tekton/tasks/git-clone/0.9.1/git-clone.yaml:118`                          | auto-safe    |
 | `ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1`      | `kubernetes/tekton/overlays/operator/operator.yaml:1071`                   | review       |
 | `ghcr.io/tektoncd/operator/operator-1d69a75f22dd094880847eac907fb2c1`      | `kubernetes/tekton/overlays/operator/operator.yaml:1125`                   | review       |
 | `ghcr.io/tektoncd/operator/proxy-webhook-f8f95c9cea9508fe8915ae3d012d15fb` | `kubernetes/tekton/overlays/operator/operator.yaml:1030`                   | review       |
@@ -378,7 +380,6 @@ No `# renovate:` comment; adding one (with a resolvable depName) makes the pin r
 | `quay.io/operator-framework/olm`                                           | `kubernetes/olm/base/csv.yaml:117`                                         | review       |
 | `quay.io/operator-framework/olm`                                           | `kubernetes/olm/base/deployment.yaml:57`                                   | review       |
 | `quay.io/operator-framework/olm`                                           | `kubernetes/olm/base/deployment.yaml:154`                                  | review       |
-| `registry.developers.crunchydata.com/crunchydata/crunchy-pgadmin4`         | `kubernetes/postgres/components/pg_admin/pg_admin.yaml:24`                 | auto-safe    |
 | `registry.redhat.io/openshift5/ose-node-feature-discovery-rhel9`           | `kubernetes/node-feature-discovery-operator/base/nfd.yaml:14`              | auto-safe    |
 
 <!-- END AUTO-GENERATED PIN INVENTORY (kubernetes/renovate/scripts/audit_renovate_images.py) -->
