@@ -19,3 +19,14 @@ patches:
         value: 1
     target:
       kind: Deployment
+  - patch: |-
+      - op: add
+        path: /spec/strategy
+        value:
+          type: Recreate
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 128Mi
+    target:
+      kind: Deployment
+      name: external-secrets-cert-controller

@@ -36,3 +36,14 @@ patches:
         name: cert-manager-webhook
         namespace: cert-manager
       $patch: delete
+  - patch: |-
+      - op: add
+        path: /spec/strategy
+        value:
+          type: Recreate
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 96Mi
+    target:
+      kind: Deployment
+      name: cert-manager-cainjector

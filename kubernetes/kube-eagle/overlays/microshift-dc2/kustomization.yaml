@@ -4,3 +4,11 @@ kind: Kustomization
 resources:
   - ../../base
   - ./ingress.yaml
+patches:
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 64Mi
+    target:
+      kind: Deployment
+      name: kube-eagle
