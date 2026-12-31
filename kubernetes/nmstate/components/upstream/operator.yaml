@@ -1,12 +1,11 @@
 ---
-# Source: kubernetes-nmstate/templates/operator.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: nmstate-operator
   annotations:
     checkov.io/skip1: CKV_K8S_40=OpenShift Injects Random UID
-  namespace: "nmstate"
+  namespace: nmstate
   labels:
     app: kubernetes-nmstate-operator
 spec:
@@ -43,6 +42,11 @@ spec:
                 matchExpressions:
                   - key: node-role.kubernetes.io/control-plane
                     operator: Exists
+            - weight: 1
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/master
+                    operator: Exists
       priorityClassName: system-cluster-critical
       securityContext:
         runAsNonRoot: true
@@ -52,8 +56,9 @@ spec:
         - name: nmstate-operator
           args:
             - --zap-time-encoding=iso8601
-          image: "quay.io/nmstate/kubernetes-nmstate-operator:v0.87.3@sha256:b3ecb0510696ad7da349c5ef078b5a322b6d4e07aec6e0b7bf4d247a000f6d7c"
-          imagePullPolicy: "IfNotPresent"
+          # Replace this with the built image name
+          image: quay.io/nmstate/kubernetes-nmstate-operator:v0.85.1@sha256:55b8221fa302886b0f2a1c7d9a8198e91fc64f38a216f63c1a42e105b142cecc
+          imagePullPolicy: IfNotPresent
           command:
             - manager
           securityContext:
@@ -99,10 +104,9 @@ spec:
               restartPolicy: NotRequired
             - resourceName: memory
               restartPolicy: NotRequired
-          terminationMessagePolicy: FallbackToLogsOnError
           env:
             - name: WATCH_NAMESPACE
-              value: "nmstate"
+              value: nmstate
             - name: OPERATOR_NAME
               value: "kubernetes-nmstate-operator"
             - name: ENABLE_PROFILER
@@ -112,13 +116,15 @@ spec:
             - name: RUN_OPERATOR
               value: ""
             - name: RELATED_IMAGE_HANDLER_IMAGE
-              value: "quay.io/nmstate/kubernetes-nmstate-handler:v0.87.3@sha256:d514134078127b4428fc6b5b8cbdff34fd10d4bec82363d3fbf8ee8493fcde83"
+              value: quay.io/nmstate/kubernetes-nmstate-handler:v0.85.1@sha256:14afd441f4a148479aeb05f6e27e5946f2da0f77c87fa380e92cd37365ee29c5
             - name: HANDLER_IMAGE_PULL_POLICY
-              value: "IfNotPresent"
+              value: IfNotPresent
             - name: HANDLER_NAMESPACE
-              value: "nmstate"
+              value: nmstate
             - name: MONITORING_NAMESPACE
-              value: "monitoring"
+              value: monitoring
             - name: OPERATOR_NAMESPACE
-              value: "nmstate"
+              value: nmstate
+            - name: KUBE_RBAC_PROXY_IMAGE
+              value: quay.io/brancz/kube-rbac-proxy:v0.20.1@sha256:f5fbfec6a2b28726763880345f231d293fabb016f7abf6ad725c884bb0508edd
       enableServiceLinks: false

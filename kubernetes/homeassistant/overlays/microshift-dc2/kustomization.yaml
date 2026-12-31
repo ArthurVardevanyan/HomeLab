@@ -381,6 +381,13 @@ patches:
       name: homeassistant
   - patch: |-
       - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 768Mi
+    target:
+      kind: StatefulSet
+      name: homeassistant
+  - patch: |-
+      - op: replace
         path: /spec/storageClassName
         value: topolvm-provisioner
     target:
@@ -410,6 +417,15 @@ patches:
         value: 5Gi
       - op: remove
         path: /spec/backup
+      - op: replace
+        path: /spec/postgresql/parameters/wal_keep_size
+        value: "0"
+      - op: add
+        path: /spec/postgresql/parameters/max_slot_wal_keep_size
+        value: "1GB"
+      - op: replace
+        path: /spec/resources/requests/memory
+        value: 256Mi
     target:
       kind: Cluster
       name: homeassistant
