@@ -130,7 +130,7 @@
     },
     {
       "customType": "regex",
-      "managerFilePatterns": ["/\\.yaml$/"],
+      "managerFilePatterns": ["/^(?!.*vm-cluster\\.yaml$).*\\.yaml$/"],
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>.*?) depName=(?<depName>.*?)(?: versioning=(?<versioning>.*?))?\\s+(?:-\\s+)?\\w+:\\s+\"?(?:[^@\\s\"]*:)?(?<currentValue>[^@\\s\"]+)(?:@(?<currentDigest>[\\w:]+))?"
       ]
@@ -175,9 +175,9 @@
       "description": "Update vm-cluster.yaml clusterVersion",
       "managerFilePatterns": ["/vm-cluster\\.yaml$/"],
       "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>.*?) depName=(?<depName>.*?)(?: versioning=(?<versioning>.*?))?\\s+clusterVersion:\\s+\"(?<currentValue>[^\"]+)\""
+        "(?<comment>#\\s*renovate:\\s*datasource=(?<datasource>.*?) depName=(?<depName>.*?)(?: versioning=(?<versioning>.*?))?)\\s+clusterVersion:\\s+\"(?<currentValue>.*)-cluster\""
       ],
-      "extractVersionTemplate": "^v?(?<version>.*)-cluster$"
+      "autoReplaceStringTemplate": "{{{comment}}}\n  clusterVersion: \"{{{newVersion}}}-cluster\""
     },
     {
       "customType": "regex",
