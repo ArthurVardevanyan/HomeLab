@@ -314,7 +314,7 @@ router---|Site-to-Site VPN|router2
 
 | Site | Name                      | Type   | Status     |
 | ---- | ------------------------- | ------ | ---------- |
-| DC1  | SB6183                    | Modem  |            |
+| DC1  | SB6183                    | Modem  | Retired    |
 | DC1  | UDM SE                    | Router |            |
 | DC1  | USW Pro HD 24             | Switch |            |
 | DC1  | USW Pro Max 16            | Switch |            |
