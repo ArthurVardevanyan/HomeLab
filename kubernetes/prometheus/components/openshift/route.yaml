@@ -132,7 +132,26 @@ spec:
   targets:
     staticConfig:
       static:
-        - https://prometheus.okd.homelab.arthurvardevanyan.com
+        - https://prometheus.okd.homelab.arthurvardevanyan.com/-/healthy
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: prometheus-ceph
+  namespace: prometheus
+  labels:
+    app.kubernetes.io/instance: prometheus
+spec:
+  jobName: urls-static
+  interval: 30s
+  module: http_2xx
+  prober:
+    path: /probe
+    url: blackbox-exporter.blackbox-exporter.svc.cluster.local:9115
+  targets:
+    staticConfig:
+      static:
+        - https://prometheus-ceph.okd.homelab.arthurvardevanyan.com/-/healthy
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: Probe
@@ -151,7 +170,7 @@ spec:
   targets:
     staticConfig:
       static:
-        - https://prometheus-nas.okd.homelab.arthurvardevanyan.com
+        - https://prometheus-nas.okd.homelab.arthurvardevanyan.com/-/healthy
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: Probe
@@ -170,4 +189,4 @@ spec:
   targets:
     staticConfig:
       static:
-        - https://thanos-querier.okd.homelab.arthurvardevanyan.com
+        - https://thanos-querier.okd.homelab.arthurvardevanyan.com/-/healthy
