@@ -10,10 +10,10 @@ metadata:
   labels:
     app.kubernetes.io/instance: open-webui
 spec:
-  enablePDB: false
+  enablePDB: true
   # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql versioning=loose
   imageName: "ghcr.io/cloudnative-pg/postgresql:19.0-system-trixie@sha256:f8aaa109a07c3bc960eaca31cb91155ef99b8b343c985021463f8417dc780e84"
-  instances: 1
+  instances: 3
   imagePullPolicy: IfNotPresent
   logLevel: info
   primaryUpdateMethod: restart
@@ -24,8 +24,14 @@ spec:
   postgresUID: 26
   postgresGID: 26
   affinity:
-    nodeSelector:
-      node-role.kubernetes.io/gpu: ""
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: node-role.kubernetes.io/gpu
+                operator: Exists
+    podAntiAffinityType: required
     tolerations:
       - key: node-role.kubernetes.io/gpu
         operator: Exists

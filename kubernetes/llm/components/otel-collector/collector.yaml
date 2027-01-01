@@ -21,9 +21,23 @@ metadata:
     app.kubernetes.io/instance: otel-collector
 spec:
   mode: deployment
-  replicas: 1
-  nodeSelector:
-    node-role.kubernetes.io/gpu: ""
+  replicas: 2
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: node-role.kubernetes.io/gpu
+                operator: Exists
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/instance: llm.open-webui
+            topologyKey: kubernetes.io/hostname
   tolerations:
     - key: node-role.kubernetes.io/gpu
       operator: Exists
