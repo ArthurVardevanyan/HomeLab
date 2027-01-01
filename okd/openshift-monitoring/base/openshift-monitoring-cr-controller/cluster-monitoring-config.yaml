@@ -150,6 +150,11 @@ spec:
       requests:
         cpu: 10m
         memory: 64Mi
+      # Raised from 50m/256Mi after the UWM migration (issue #1015): ~30% of
+      # CPU periods were being throttled at the 50m limit once the migrated
+      # PrometheusRules started evaluating. Memory peaked at ~121Mi (47% of
+      # 256Mi) — unchanged. Keep in sync with the thanos-ruler-user-workload
+      # VPA maxAllowed in vpa.yaml.
       limits:
-        cpu: 50m
+        cpu: 100m
         memory: 256Mi
