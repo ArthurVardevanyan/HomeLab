@@ -44,6 +44,15 @@ spec:
         - image: docker.io/linuxserver/heimdall:2.8.10
           imagePullPolicy: Always # Temp
           name: heimdall
+          env:
+            # Heimdall >= 2.8.10 trusts no proxies by default (CVE-2025-50578
+            # hardening). The OpenShift Gateway terminates TLS for
+            # heimdall.arthurvardevanyan.com and connects over plain HTTP, so
+            # trust the cluster pod network (10.101.32.0/19), which covers all
+            # https-gateway replicas and survives pod reschedules. The
+            # allow-from-ingress NetworkPolicy restricts clients to the gateway.
+            - name: TRUSTED_PROXIES
+              value: 10.101.32.0/19
           securityContext:
             runAsNonRoot: false
             privileged: true
