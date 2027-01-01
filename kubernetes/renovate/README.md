@@ -342,7 +342,7 @@ Manual-CRD pins carry no renovate comment by policy; the rationale is listed in 
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/base/clair-action/clair-action-task.yaml:33`                                        | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/base/clair-action/cronjob-update.yaml:36`                                           | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/base/sbom/sbom-task.yaml:36`                                                        | floating tag |
-| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/tasks/git-clone/0.9.1/git-clone.yaml:122`                                           | floating tag |
+| `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/tasks/git-clone/0.10.0/git-clone.yaml:122`                                          | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/tasks/k8s-deploy/0.3.0/k8s-deploy.yaml:53`                                          | floating tag |
 | `registry.arthurvardevanyan.com/homelab/toolbox`                        | `tekton/tasks/terraform/0.1.0/terraform.yaml:55`                                            | floating tag |
 | `registry.arthurvardevanyan.com/homelab/udi`                            | `.devfile.yaml:14`                                                                          | floating tag |
