@@ -2,6 +2,8 @@
 
 This is a forked version of the upstream git-clone task that contains the tightest SecurityContexts possible with git-clone.
 
+Unlike upstream, this Task runs on the homelab toolbox image (CentOS Stream 10 / glibc) instead of the EOL Tekton `git-init` image; the clone logic is implemented with plain git commands.
+
 ## Description
 
 **Note: this Task is only compatible with Tekton Pipelines versions 0.29.0 and greater!**
@@ -105,8 +107,7 @@ spec:
 - **noProxy**: Opt out of proxying HTTP/HTTPS requests. (_default_: "")
 - **verbose**: Log the commands that are executed during `git-clone`'s operation. (_default_: true)
 - **sparseCheckoutDirectories**: Which directories to match or exclude when performing a sparse checkout (_default_: "")
-- **gitInitImage**: The image providing the git-init binary that this Task runs. (_default_: "gcr.io/tekton-releases/github.com/tektoncd/pipeline/cmd/git-init:TODO")
-- **userHome**: The user's home directory. (_default_: "/tekton/home")
+- **userHome**: The user's home directory. (_default_: "/home/git")
 
 ## Results
 
