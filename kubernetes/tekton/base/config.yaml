@@ -110,15 +110,18 @@ spec:
     options:
       disabled: false
     params:
-      # Disable the operator-managed ServiceMonitor so tekton controller
-      # metrics are scraped by user-workload monitoring instead of platform
-      # Prometheus (issue #1015). The operator then enforces
-      # openshift.io/cluster-monitoring=false on the openshift-pipelines
-      # namespace; replacement ServiceMonitors are Git-managed (follow-up
-      # PR under kubernetes/tekton/base/). This is the RH-documented
-      # "Disabling the service monitor" customization.
+      # Keep the operator-managed ServiceMonitor and platform Prometheus
+      # scraping for openshift-pipelines: a documented exception to issue
+      # #1015. User-workload monitoring cannot preserve the namespace label
+      # that the OpenShift Pipelines console plugin queries — it always uses
+      # honor_labels=false, stores the target's own namespace label as
+      # exported_namespace, and appends an enforced namespace relabel after
+      # user metricRelabelings. Platform monitoring honors the label and keeps
+      # the console dashboards working. RH's "Disabling the service monitor"
+      # customization is only viable where consumers tolerate
+      # exported_namespace.
       - name: enableMetrics
-        value: "false"
+        value: "true"
     performance:
       disable-ha: false
     require-git-ssh-secret-known-hosts: false
