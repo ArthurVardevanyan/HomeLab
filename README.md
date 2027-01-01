@@ -24,7 +24,7 @@ For a detailed history of the project's evolution, see [CHANGELOG.md](CHANGELOG.
     - [4. Tooling (`/containers`, `main.bash`)](#4-tooling-containers-mainbash)
     - [5. Virtualization \& Cloud (`/vms`, `/terraform`)](#5-virtualization--cloud-vms-terraform)
     - [6. AI Agent Tooling (`AGENTS.md`, `.agents/`)](#6-ai-agent-tooling-agentsmd-agents)
-    - [7. UniFi Network MCP (`opencode.json`)](#7-unifi-network-mcp-opencodejson)
+    - [7. MCP servers (`opencode.json`)](#7-mcp-servers-opencodejson)
   - [Usage](#usage)
     - [Bootstrapping](#bootstrapping)
     - [Deploying a New App](#deploying-a-new-app)
@@ -424,15 +424,15 @@ end
 - **[SKILL.md](SKILL.md)**: Canonical HomeLab skill, mirrored at [.agents/skills/homelab/SKILL.md](.agents/skills/homelab/SKILL.md).
 - **[.agents/skills/kubernetes-skill/SKILL.md](.agents/skills/kubernetes-skill/SKILL.md)**: Production-grade Kubernetes manifest, Helm, and Kustomize guidance with a failure-mode workflow.
 
-### 7. UniFi Network MCP (`opencode.json`)
+### 7. MCP servers (`opencode.json`)
 
-`opencode.json` configures a local **UniFi Network MCP server** from [sirkirby/unifi-mcp](https://github.com/sirkirby/unifi-mcp), giving AI agents read access to the gw1 UDM SE network: clients, devices, networks, VLANs, firewall, VPNs and more (224 tools, lazily registered to keep the tool list small).
+`opencode.json` registers the Model Context Protocol servers available to AI agents. Policy: read-only servers are enabled by default; write-capable servers stay `"disabled": true` and are enabled from `/mcps` when needed.
 
-- **Read-only, enforced by the server**: `UNIFI_READ_ONLY=true` denies every create, update and delete tool call whatever the policy gates say (an unrecognized value also turns it on). No controller session credentials are configured — only the API key — and the server's API-key transport is restricted to verified GET requests, so mutations are structurally impossible.
-- **Credential**: the console API key (UniFi UI → Settings → Control Plane → Integrations, or Settings → Integrations → API Keys on Network 10.7+) lives at `~/.config/unifi-mcp/api-key` (mode `600`) and is referenced via `UNIFI_API_KEY_FILE`. It is never committed.
-- **Enabled by default**: the server is read-only (above) and runs locally, so it is safe to leave on; tools register lazily and the controller connection happens in the background. The write-capable servers (`openshift-mcp`, `kubernetes-microshift`) and `scafctl` stay `"disabled": true` — enable them from `/mcps` when you need them.
-- **Local stdio**: OpenCode spawns the server as a child process on your machine — no network listener, no client-side auth, and nothing leaves the LAN (TLS verification of the console's certificate is off via `UNIFI_VERIFY_SSL=false`, matching the external-dns UniFi webhooks).
-- **Version pin**: `unifi-network-mcp==X.Y.Z` is kept current by a Renovate custom manager (PyPI datasource).
+- **`unifi-dc1` / `unifi-dc2`**: local [sirkirby/unifi-mcp](https://github.com/sirkirby/unifi-mcp) stdio servers (pinned `unifi-network-mcp==X.Y.Z`, kept current by a Renovate custom manager with a PyPI datasource) giving read access to the gw1/gw2 UDM SE consoles: clients, devices, networks, VLANs, firewall, VPNs and more (224 tools, lazily registered to keep the tool list small). **Read-only is enforced by the server**: `UNIFI_READ_ONLY=true` denies every create, update and delete tool call whatever the policy gates say (an unrecognized value also turns it on), and the API-key-only transport is restricted to verified GET requests, so mutations are structurally impossible. Each console's API key (UniFi UI → Settings → Integrations → API Keys) lives at `~/.config/unifi-mcp/api-key-dc1` / `~/.config/unifi-mcp/api-key-dc2` (mode `600`, referenced via `UNIFI_API_KEY_FILE`, never committed). TLS verification of the console certificate is off (`UNIFI_VERIFY_SSL=false`, matching the external-dns UniFi webhooks).
+- **`microshift-dc1` / `microshift-dc2`**: local [kubernetes-mcp-server](https://github.com/containers/kubernetes-mcp-server) stdio servers (pinned `0.2.0`) for the two MicroShift clusters, configured via `microshift.toml` / `microshift-dc2.toml` in [machineConfigs/home/home/arthur/.config/kubernetes-mcp-server/](machineConfigs/home/home/arthur/.config/kubernetes-mcp-server/). Both tomls set `read_only = true`, which the server enforces in stdio mode — write tools (`pods_exec`, `pods_delete`, `resources_delete`, ...) are not even registered. The referenced kubeconfigs are cluster-admin, so keep `read_only = true` in those tomls. The vscode-server Ansible playbook ([ansible/playbooks/vscode-server/copilot.yaml](ansible/playbooks/vscode-server/copilot.yaml)) deploys the directory recursively.
+- **`redhat-docs`**: remote Red Hat documentation search — read-only, no credentials, enabled by default.
+- **`openshift-mcp`**: remote OKD MCP server (OAuth). Disabled — it exposes write-capable tools (pod exec, apply/delete) against the live cluster; enable from `/mcps` when you need them.
+- **`scafctl`**: local, disabled.
 
 ## Usage
 
