@@ -253,8 +253,8 @@ spec:
         kind: Panel
         spec:
           display:
-            name: Slowest Recent PipelineRun
-            description: Duration of the slowest recent PipelineRun (max of the per-run duration gauge), in seconds.
+            name: Slowest Pipeline by Average Duration
+            description: Average duration of the slowest pipeline over the last 5m (histogram _sum/_count at pipeline level), in seconds.
           plugin:
             kind: TimeSeriesChart
             spec:
@@ -274,7 +274,7 @@ spec:
                 plugin:
                   kind: PrometheusTimeSeriesQuery
                   spec:
-                    query: max(tekton_pipelines_controller_pipelinerun_duration_seconds)
+                    query: max(sum by (pipeline) (rate(tekton_pipelines_controller_pipelinerun_duration_seconds_sum[5m])) / sum by (pipeline) (rate(tekton_pipelines_controller_pipelinerun_duration_seconds_count[5m])))
                     seriesNameFormat: Slowest
     layouts:
       - kind: Grid

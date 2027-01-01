@@ -94,15 +94,31 @@ spec:
     keep-pod-on-cancel: false
     max-result-size: 4096
     metrics.count.enable-reason: false
-    metrics.pipelinerun.duration-type: lastvalue
-    metrics.pipelinerun.level: pipelinerun
-    metrics.taskrun.duration-type: lastvalue
-    metrics.taskrun.level: taskrun
+    # Align with the RH OpenShift Pipelines defaults (histogram + pipeline/task
+    # levels). The console plugin dashboards query the histogram *_sum/_count
+    # series, which the controller cannot emit at pipelinerun/taskrun level —
+    # histograms are downgraded to gauges when per-run labels are selected
+    # ("Histogram value isn't available when pipelinerun or taskrun labels are
+    # selected"). Per-run levels also carry unbounded cardinality, which
+    # upstream explicitly does not recommend. See "Configuring the Red Hat
+    # OpenShift Pipelines control plane" in the TektonConfig customization
+    # docs (red_hat_openshift_pipelines > Installing and configuring).
+    metrics.pipelinerun.duration-type: histogram
+    metrics.pipelinerun.level: pipeline
+    metrics.taskrun.duration-type: histogram
+    metrics.taskrun.level: task
     options:
       disabled: false
     params:
+      # Disable the operator-managed ServiceMonitor so tekton controller
+      # metrics are scraped by user-workload monitoring instead of platform
+      # Prometheus (issue #1015). The operator then enforces
+      # openshift.io/cluster-monitoring=false on the openshift-pipelines
+      # namespace; replacement ServiceMonitors are Git-managed (follow-up
+      # PR under kubernetes/tekton/base/). This is the RH-documented
+      # "Disabling the service monitor" customization.
       - name: enableMetrics
-        value: "true"
+        value: "false"
     performance:
       disable-ha: false
     require-git-ssh-secret-known-hosts: false
