@@ -9,11 +9,10 @@
           "client_id": "398456311055988503",
           "scope": "openid profile email offline_access"
         },
-        "disabled": true
+        "disabled": false
       },
-      "kubernetes-microshift": {
+      "microshift-dc1": {
         "type": "local",
-        "disabled": true,
         "command": [
           "npx",
           "-y",
@@ -22,14 +21,43 @@
           "{env:HOME}/.config/kubernetes-mcp-server/microshift.toml"
         ]
       },
-      "scafctl": {
+      "microshift-dc2": {
         "type": "local",
-        "command": ["scafctl", "mcp", "serve"],
-        "disabled": true
+        "command": [
+          "npx",
+          "-y",
+          "kubernetes-mcp-server@0.2.0",
+          "--config",
+          "{env:HOME}/.config/kubernetes-mcp-server/microshift-dc2.toml"
+        ]
       },
       "redhat-docs": {
         "type": "remote",
-        "url": "https://docs-mcp.api.redhat.com/mcp",
+        "url": "https://docs-mcp.api.redhat.com/mcp"
+      },
+      "unifi-dc1": {
+        "type": "local",
+        "command": ["uvx", "unifi-network-mcp==0.65.0"],
+        "environment": {
+          "UNIFI_HOST": "unifi.dc1.vardevanyan.com",
+          "UNIFI_API_KEY_FILE": "{env:HOME}/.config/unifi-mcp/api-key-dc1",
+          "UNIFI_VERIFY_SSL": "false",
+          "UNIFI_READ_ONLY": "true"
+        }
+      },
+      "unifi-dc2": {
+        "type": "local",
+        "command": ["uvx", "unifi-network-mcp==0.65.0"],
+        "environment": {
+          "UNIFI_HOST": "unifi.dc2.vardevanyan.com",
+          "UNIFI_API_KEY_FILE": "{env:HOME}/.config/unifi-mcp/api-key-dc2",
+          "UNIFI_VERIFY_SSL": "false",
+          "UNIFI_READ_ONLY": "true"
+        }
+      },
+      "scafctl": {
+        "type": "local",
+        "command": ["scafctl", "mcp", "serve"],
         "disabled": true
       }
     }

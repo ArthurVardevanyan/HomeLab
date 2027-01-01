@@ -24,6 +24,7 @@ For a detailed history of the project's evolution, see [CHANGELOG.md](CHANGELOG.
     - [4. Tooling (`/containers`, `main.bash`)](#4-tooling-containers-mainbash)
     - [5. Virtualization \& Cloud (`/vms`, `/terraform`)](#5-virtualization--cloud-vms-terraform)
     - [6. AI Agent Tooling (`AGENTS.md`, `.agents/`)](#6-ai-agent-tooling-agentsmd-agents)
+    - [7. MCP servers (`opencode.json`)](#7-mcp-servers-opencodejson)
   - [Usage](#usage)
     - [Bootstrapping](#bootstrapping)
     - [Deploying a New App](#deploying-a-new-app)
@@ -225,16 +226,18 @@ graph TD
 
 ## Network Architecture
 
-The network is designed for high throughput (10GbE core) and segmentation via VLANs.
+The network spans two sites joined by a site-to-site VPN, designed for high throughput (10GbE core) and segmentation via VLANs.
 
-- **Router**: Ubiquiti UDM-SE (Gateway `10.0.0.1`)
-  - WAN 1: 1Gbps Fiber
-  - WAN 2: LTE Backup
-- **Core Switching**:
+- **Sites**:
+  - **DC1**: Ubiquiti UDM SE (Gateway `10.101.1.1`) — 1 Gbps WAN, mobile 5G hotspot backup.
+  - **DC2**: Ubiquiti UCG Fiber (Gateway `10.102.1.1`) — 2 Gbps WAN, mobile 5G hotspot backup.
+  - The gateways are peered over a site-to-site VPN; DC2 reaches DC1 as `10.255.255.245/32`.
+- **Remote access**: WireGuard — `10.255.255.241/28` at DC1, `10.255.254.240/24` at DC2.
+- **Core Switching** (DC1):
   - **USW-Pro-HD-24**: 10GbE/2.5GbE Core Switch.
   - **USW-Aggregation** (x2): 10GbE Fiber/DAC aggregation layer.
   - **USW-Pro-Max-16**: 2.5GbE/1GbE distribution layer.
-- **Wireless**: U7 Pro Max & U7 Pro Wall (WiFi 7).
+- **Wireless**: U7 Pro Max, U7 Pro Wall, U7 Long-Range & U7 Mesh (WiFi 7).
 
 ### Physical Topology
 
@@ -243,8 +246,8 @@ graph TD
  linkStyle default interpolate basis
 
 subgraph Networking
-    wan1[<center>WAN<br>192.168.1.254</center>]---|2/2 GB|router{<center>UDM Pro SE<br>10.0.0.1</center>}
-    wan2[<center>LTE<br>192.168.1.1</center>]---|750/25 Mb|router
+    wan1[<center>WAN</center>]---|1 Gbps|router{<center>UDM SE<br>10.101.1.1</center>}
+    wb1[<center>5G Hotspot<br>Backup</center>]---router
 
     router---|10GbE|switch_hd[<center>USW Pro HD 24</center>]
 
@@ -261,8 +264,6 @@ end
 subgraph Storage
     switch_hd---|10GbE|unas(<center>UNAS<br>10.101.1.6 / 10.101.10.6</center>)
     switch_hd---|1GbE|unas
-    switch_hd---|2.5GbE|truenas(<center>TrueNas<br>10.102.1.7</center>)
-    router---|1GbE|truenas
 end
 
 subgraph "OpenShift/OKD"
@@ -295,63 +296,78 @@ end
 
 subgraph Edge
     router---|1GbE|microshift[<center>MicroShift / Sable DNS<br>10.101.1.7</center>]
-    dc2[<center>MicroShift DC2 (remote)<br>Minisforum S100</center>]
 end
+
+subgraph "DC2 (Site 2)"
+    wan2[<center>WAN</center>]---|2 Gbps|router2{<center>UCG Fiber<br>10.102.1.1</center>}
+    wb2[<center>5G Hotspot<br>Backup</center>]---router2
+
+    router2---ap3{<center>U7 Long-Range<br>10.102.1.170</center>}
+    router2---msdc2(<center>MicroShift DC2<br>10.102.1.7</center>)
+    router2---truenas(<center>TrueNas<br>10.102.1.6<br>sometimes offline</center>)
+end
+
+router---|Site-to-Site VPN|router2
 ```
 
 ### Networking Machines
 
-| NAME             | Type   | Status |
-| ---------------- | ------ | ------ |
-| SB6183           | Modem  |        |
-| UDM SE           | Router |        |
-| USW Pro Max 16   | Switch |        |
-| USW Aggregation  | Switch |        |
-| USW Aggregation  | Switch |        |
-| USWFlex XG 10GbE | Switch | Died   |
-| U7 Pro Max       | AP     |        |
-| U7 Pro Wall      | AP     |        |
+| Site | Name                      | Type   | Status     |
+| ---- | ------------------------- | ------ | ---------- |
+| DC1  | SB6183                    | Modem  | Retired    |
+| DC1  | UDM SE                    | Router |            |
+| DC1  | USW Pro HD 24             | Switch |            |
+| DC1  | USW Pro Max 16            | Switch |            |
+| DC1  | USW Aggregation Top       | Switch |            |
+| DC1  | USW Aggregation Bottom    | Switch |            |
+| DC1  | USW Flex XG 10GbE         | Switch | In service |
+| DC1  | UDB Switch                | Switch |            |
+| DC1  | UPS 2U Zone 1             | UPS    |            |
+| DC1  | UPS 2U Zone 2             | UPS    |            |
+| DC1  | UPS 2U Zone 3             | UPS    |            |
+| DC1  | U7 Pro Max (Upstairs)     | AP     |            |
+| DC1  | U7 Pro Wall (Family Room) | AP     |            |
+| DC1  | U7 Pro Wall (Nook)        | AP     |            |
+| DC1  | U7 Long-Range (Garage)    | AP     |            |
+| DC1  | U7 Mesh (Basement)        | AP     |            |
+| DC2  | UCG Fiber                 | Router |            |
+| DC2  | U7 Long-Range             | AP     |            |
 
 ### VLAN Map
 
 | Site    | Range      |
 | ------- | ---------- |
-| 1       | 10.101.X.X |
-| 2       | 10.102.X.X |
+| DC1     | 10.101.X.X |
+| DC2     | 10.102.X.X |
 | Sandbox | 10.103.X.X |
 
-| Name    | VLAN ID | Subnet        | Info                   |
-| ------- | ------- | ------------- | ---------------------- |
-| infra   | 1       | 10.101.1.0/24 |                        |
-| clients | 2       | 10.101.2.0/24 |                        |
-| iot     | 3       | 10.101.3.0/24 | TODO: Enable Isolation |
-
-| Name                      | VLAN ID | Subnet         | Info             |
-| ------------------------- | ------- | -------------- | ---------------- |
-| infrastructure            | 111     | 10.101.1.0/24  |                  |
-| clients                   | X       | 10.101.2.0/24  | TODO: Create     |
-| iot                       | X       | 10.101.3.0/24  | TODO: Create     |
-| metallb                   | 9       | 10.101.9.0/24  | Load Balancers   |
-| openshift-machine-network | 10      | 10.101.10.0/24 | Host/Pod         |
-| openshift-nad             | 11      | 10.101.11.0/24 | Virtual Machines |
-| openshift-ceph-private    | 12      | 10.101.12.0/24 | Isolated         |
-| openshift-ceph-public     | 13      | 10.101.13.0/24 | Isolated         |
-| openshift-lm              | 14      | 10.101.14.0/24 | Isolated         |
-| openshift-ovn-network     | 15      | 10.101.15.0/24 | Isolated         |
-| openshift-service-network | 16      | 10.101.16.0/22 | Isolated         |
-| openshift-pod-network     | 32      | 10.101.32.0/19 | Isolated         |
-
-| Name                           | VLAN ID | Subnet         | Info             |
-| ------------------------------ | ------- | -------------- | ---------------- |
-| virt-metallb                   | 309     | 10.103.9.0/24  | Load Balancers   |
-| virt-openshift-machine-network | 310     | 10.103.10.0/24 | Host/Pod         |
-| virt-openshift-nad             | 311     | 10.103.11.0/24 | Virtual Machines |
-| virt-openshift-ceph-private    | 312     | 10.103.12.0/24 | Isolated         |
-| virt-openshift-ceph-public     | 313     | 10.103.13.0/24 | Isolated         |
-| virt-openshift-lm              | 314     | 10.103.14.0/24 | Isolated         |
-| virt-openshift-ovn-network     | 315     | 10.103.15.0/24 | Isolated         |
-| virt-openshift-service-network | 316     | 10.103.16.0/22 | Isolated         |
-| virt-openshift-pod-network     | 332     | 10.103.32.0/19 | Isolated         |
+| Site    | Name                           | VLAN ID  | Subnet         | Info                   |
+| ------- | ------------------------------ | -------- | -------------- | ---------------------- |
+| DC1     | infra                          | untagged | 10.101.1.0/24  |                        |
+| DC1     | clients                        | 2        | 10.101.2.0/24  |                        |
+| DC1     | iot                            | 3        | 10.101.3.0/24  | TODO: Enable Isolation |
+| DC1     | openshift-lb                   | 9        | 10.101.9.0/24  | Load Balancers         |
+| DC1     | openshift-machine-network      | 10       | 10.101.10.0/24 | Host/Pod               |
+| DC1     | openshift-nad                  | 11       | 10.101.11.0/24 | Provisioning (metal3)  |
+| DC1     | openshift-ceph-private         | 12       | 10.101.12.0/24 | Isolated               |
+| DC1     | openshift-ceph-public          | 13       | 10.101.13.0/24 | Isolated               |
+| DC1     | openshift-lm                   | 14       | 10.101.14.0/24 | Live migration         |
+| DC1     | openshift-ovn-network          | 15       | 10.101.15.0/24 | Isolated               |
+| DC1     | openshift-service-network      | 16       | 10.101.16.0/22 | Isolated               |
+| DC1     | openshift-pod-network          | 32       | 10.101.32.0/19 | Isolated               |
+| Sandbox | virt-openshift-lb              | 309      | 10.103.9.0/24  | Load Balancers         |
+| Sandbox | virt-openshift-machine-network | 310      | 10.103.10.0/24 | Host/Pod               |
+| Sandbox | virt-openshift-nad             | 311      | 10.103.11.0/24 | Virtual Machines       |
+| Sandbox | virt-openshift-ceph-private    | 312      | 10.103.12.0/24 | Isolated               |
+| Sandbox | virt-openshift-ceph-public     | 313      | 10.103.13.0/24 | Isolated               |
+| Sandbox | virt-openshift-lm              | 314      | 10.103.14.0/24 | Isolated               |
+| Sandbox | virt-openshift-ovn-network     | 315      | 10.103.15.0/24 | Isolated               |
+| Sandbox | virt-openshift-service-network | 316      | 10.103.16.0/24 | Isolated               |
+| Sandbox | virt-openshift-pod-network     | 332      | 10.103.32.0/24 | Isolated               |
+| DC2     | infra                          | untagged | 10.102.1.0/24  |                        |
+| DC2     | clients                        | 2        | 10.102.2.0/24  |                        |
+| DC2     | iot                            | 3        | 10.102.3.0/24  |                        |
+| DC2     | clients-noblock                | 4        | 10.102.4.0/24  |                        |
 
 ### 2. Kubernetes Cluster (`/okd`)
 
@@ -422,6 +438,16 @@ end
 - **[AGENTS.md](AGENTS.md)**: Entry point for AI coding agents (Copilot, opencode, etc.) describing repo conventions, cluster auth, and the kubeconfig discipline.
 - **[SKILL.md](SKILL.md)**: Canonical HomeLab skill, mirrored at [.agents/skills/homelab/SKILL.md](.agents/skills/homelab/SKILL.md).
 - **[.agents/skills/kubernetes-skill/SKILL.md](.agents/skills/kubernetes-skill/SKILL.md)**: Production-grade Kubernetes manifest, Helm, and Kustomize guidance with a failure-mode workflow.
+
+### 7. MCP servers (`opencode.json`)
+
+`opencode.json` registers the Model Context Protocol servers available to AI agents. Policy: read-only servers are enabled by default; write-capable servers stay `"disabled": true` and are enabled from `/mcps` when needed.
+
+- **`unifi-dc1` / `unifi-dc2`**: local [sirkirby/unifi-mcp](https://github.com/sirkirby/unifi-mcp) stdio servers (pinned `unifi-network-mcp==X.Y.Z`, kept current by a Renovate custom manager with a PyPI datasource) giving read access to the gw1/gw2 UDM SE consoles: clients, devices, networks, VLANs, firewall, VPNs and more (224 tools, lazily registered to keep the tool list small). **Read-only is enforced by the server**: `UNIFI_READ_ONLY=true` denies every create, update and delete tool call whatever the policy gates say (an unrecognized value also turns it on), and the API-key-only transport is restricted to verified GET requests, so mutations are structurally impossible. Each console's API key (UniFi UI → Settings → Integrations → API Keys) lives at `~/.config/unifi-mcp/api-key-dc1` / `~/.config/unifi-mcp/api-key-dc2` (mode `600`, referenced via `UNIFI_API_KEY_FILE`, never committed). TLS verification of the console certificate is off (`UNIFI_VERIFY_SSL=false`, matching the external-dns UniFi webhooks).
+- **`microshift-dc1` / `microshift-dc2`**: local [kubernetes-mcp-server](https://github.com/containers/kubernetes-mcp-server) stdio servers (pinned `0.2.0`) for the two MicroShift clusters, configured via `microshift.toml` / `microshift-dc2.toml` in [machineConfigs/home/home/arthur/.config/kubernetes-mcp-server/](machineConfigs/home/home/arthur/.config/kubernetes-mcp-server/). Both tomls set `read_only = true`, which the server enforces in stdio mode — write tools (`pods_exec`, `pods_delete`, `resources_delete`, ...) are not even registered. The referenced kubeconfigs are cluster-admin, so keep `read_only = true` in those tomls. The vscode-server Ansible playbook ([ansible/playbooks/vscode-server/copilot.yaml](ansible/playbooks/vscode-server/copilot.yaml)) deploys the directory recursively.
+- **`redhat-docs`**: remote Red Hat documentation search — read-only, no credentials, enabled by default.
+- **`openshift-mcp`**: remote OKD MCP server (OAuth). Disabled — it exposes write-capable tools (pod exec, apply/delete) against the live cluster; enable from `/mcps` when you need them.
+- **`scafctl`**: local, disabled.
 
 ## Usage
 
