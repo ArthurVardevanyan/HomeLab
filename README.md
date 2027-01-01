@@ -24,6 +24,7 @@ For a detailed history of the project's evolution, see [CHANGELOG.md](CHANGELOG.
     - [4. Tooling (`/containers`, `main.bash`)](#4-tooling-containers-mainbash)
     - [5. Virtualization \& Cloud (`/vms`, `/terraform`)](#5-virtualization--cloud-vms-terraform)
     - [6. AI Agent Tooling (`AGENTS.md`, `.agents/`)](#6-ai-agent-tooling-agentsmd-agents)
+    - [7. UniFi Network MCP (`opencode.json`)](#7-unifi-network-mcp-opencodejson)
   - [Usage](#usage)
     - [Bootstrapping](#bootstrapping)
     - [Deploying a New App](#deploying-a-new-app)
@@ -422,6 +423,16 @@ end
 - **[AGENTS.md](AGENTS.md)**: Entry point for AI coding agents (Copilot, opencode, etc.) describing repo conventions, cluster auth, and the kubeconfig discipline.
 - **[SKILL.md](SKILL.md)**: Canonical HomeLab skill, mirrored at [.agents/skills/homelab/SKILL.md](.agents/skills/homelab/SKILL.md).
 - **[.agents/skills/kubernetes-skill/SKILL.md](.agents/skills/kubernetes-skill/SKILL.md)**: Production-grade Kubernetes manifest, Helm, and Kustomize guidance with a failure-mode workflow.
+
+### 7. UniFi Network MCP (`opencode.json`)
+
+`opencode.json` configures a local **UniFi Network MCP server** from [sirkirby/unifi-mcp](https://github.com/sirkirby/unifi-mcp), giving AI agents read access to the gw1 UDM SE network: clients, devices, networks, VLANs, firewall, VPNs and more (224 tools, lazily registered to keep the tool list small).
+
+- **Read-only, enforced by the server**: `UNIFI_READ_ONLY=true` denies every create, update and delete tool call whatever the policy gates say (an unrecognized value also turns it on). No controller session credentials are configured — only the API key — and the server's API-key transport is restricted to verified GET requests, so mutations are structurally impossible.
+- **Credential**: the console API key (UniFi UI → Settings → Control Plane → Integrations, or Settings → Integrations → API Keys on Network 10.7+) lives at `~/.config/unifi-mcp/api-key` (mode `600`) and is referenced via `UNIFI_API_KEY_FILE`. It is never committed.
+- **Enabled by default**: the server is read-only (above) and runs locally, so it is safe to leave on; tools register lazily and the controller connection happens in the background. The write-capable servers (`openshift-mcp`, `kubernetes-microshift`) and `scafctl` stay `"disabled": true` — enable them from `/mcps` when you need them.
+- **Local stdio**: OpenCode spawns the server as a child process on your machine — no network listener, no client-side auth, and nothing leaves the LAN (TLS verification of the console's certificate is off via `UNIFI_VERIFY_SSL=false`, matching the external-dns UniFi webhooks).
+- **Version pin**: `unifi-network-mcp==X.Y.Z` is kept current by a Renovate custom manager (PyPI datasource).
 
 ## Usage
 
