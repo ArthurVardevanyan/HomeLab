@@ -16,18 +16,20 @@ spec:
   instances: 3
   imagePullPolicy: IfNotPresent
   logLevel: info
-  primaryUpdateMethod: restart
+  primaryUpdateMethod: switchover
   primaryUpdateStrategy: unsupervised
   startDelay: 3600
   stopDelay: 1800
   smartShutdownTimeout: 180
   switchoverDelay: 3600
   failoverDelay: 0
-  minSyncReplicas: 1
-  maxSyncReplicas: 1
   postgresUID: 26
   postgresGID: 26
   postgresql:
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
     parameters:
       shared_buffers: "256MB"
       pg_stat_statements.max: "10000"

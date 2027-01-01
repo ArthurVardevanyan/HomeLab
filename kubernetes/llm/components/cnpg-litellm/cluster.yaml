@@ -16,7 +16,7 @@ spec:
   instances: 3
   imagePullPolicy: IfNotPresent
   logLevel: info
-  primaryUpdateMethod: restart
+  primaryUpdateMethod: switchover
   primaryUpdateStrategy: unsupervised
   startDelay: 3600
   stopDelay: 1800
@@ -37,6 +37,10 @@ spec:
         operator: Exists
         effect: NoSchedule
   postgresql:
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
     parameters:
       shared_buffers: "128MB"
       wal_keep_size: "4GB"
