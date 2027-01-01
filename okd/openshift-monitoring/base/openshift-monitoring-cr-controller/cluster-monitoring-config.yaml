@@ -115,10 +115,11 @@ spec:
         memory: 512Mi
       # Raised from 250m/2Gi after the UWM migration (issue #1015): head series
       # tripled (~71K -> ~210K per replica) and ~25% of CPU periods were being
-      # throttled at the old limit. Keep in sync with the prometheus-user-workload
-      # VPA maxAllowed in vpa.yaml.
+      # throttled at the old limit; raised again to 750m when ~25% of CPU
+      # periods were still throttled at 500m (avg usage ~260m, memory ~1.6Gi).
+      # Keep in sync with the prometheus-user-workload VPA maxAllowed in vpa.yaml.
       limits:
-        cpu: 500m
+        cpu: 750m
         memory: 4Gi
     topologySpreadConstraints:
       - maxSkew: 1
@@ -147,9 +148,11 @@ spec:
         memory: 64Mi
       # Raised from 50m/256Mi after the UWM migration (issue #1015): ~30% of
       # CPU periods were being throttled at the 50m limit once the migrated
-      # PrometheusRules started evaluating. Memory peaked at ~121Mi (47% of
-      # 256Mi) — unchanged. Keep in sync with the thanos-ruler-user-workload
-      # VPA maxAllowed in vpa.yaml.
+      # PrometheusRules started evaluating. Raised again to 150m: rule-group
+      # evaluation still exceeded its 15s interval (~16.5s) at 100m, keeping
+      # ThanosRuleRuleEvaluationLatencyHigh firing. Memory peaked at ~121Mi
+      # (47% of 256Mi) — unchanged. Keep in sync with the
+      # thanos-ruler-user-workload VPA maxAllowed in vpa.yaml.
       limits:
-        cpu: 100m
+        cpu: 150m
         memory: 256Mi
