@@ -112,8 +112,10 @@ spec:
           cpu: 5m
           memory: 16Mi
         maxAllowed:
-          cpu: 1000m
-          memory: 768Mi
+          # Match the Central CR indexer limits (2 CPU / 2Gi) so VPA can raise
+          # requests up to the container limits instead of capping at 768Mi.
+          cpu: 2000m
+          memory: 2Gi
         controlledResources:
           - cpu
           - memory
