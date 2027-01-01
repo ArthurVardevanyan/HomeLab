@@ -113,9 +113,13 @@ spec:
       requests:
         cpu: 50m
         memory: 512Mi
+      # Raised from 250m/2Gi after the UWM migration (issue #1015): head series
+      # tripled (~71K -> ~210K per replica) and ~25% of CPU periods were being
+      # throttled at the old limit. Keep in sync with the prometheus-user-workload
+      # VPA maxAllowed in vpa.yaml.
       limits:
-        cpu: 250m
-        memory: 2Gi
+        cpu: 500m
+        memory: 4Gi
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: topology.kubernetes.io/zone
