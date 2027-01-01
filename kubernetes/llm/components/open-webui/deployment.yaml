@@ -35,8 +35,14 @@ spec:
         - key: node-role.kubernetes.io/gpu
           operator: Exists
           effect: NoSchedule
-      nodeSelector:
-        node-role.kubernetes.io/gpu: ""
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/gpu
+                    operator: Exists
       dnsPolicy: ClusterFirst
       securityContext:
         seccompProfile:

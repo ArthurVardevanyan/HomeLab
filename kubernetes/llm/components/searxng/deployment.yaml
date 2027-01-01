@@ -30,8 +30,18 @@ spec:
       terminationGracePeriodSeconds: 30
       automountServiceAccountToken: false
       enableServiceLinks: false
-      nodeSelector:
-        node-role.kubernetes.io/gpu: ""
+      tolerations:
+        - key: node-role.kubernetes.io/gpu
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/gpu
+                    operator: Exists
       dnsPolicy: ClusterFirst
       securityContext:
         seccompProfile:

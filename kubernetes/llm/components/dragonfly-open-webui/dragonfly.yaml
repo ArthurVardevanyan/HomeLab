@@ -8,7 +8,8 @@ metadata:
     argocd.argoproj.io/sync-wave: "1"
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
-  replicas: 1
+  replicas: 2
+  enableReplicationReadinessGate: true
   skipFSGroup: true
   serviceAccountName: open-webui-dragonfly
   authentication:
@@ -21,8 +22,21 @@ spec:
     - key: node-role.kubernetes.io/gpu
       operator: Exists
       effect: NoSchedule
-  nodeSelector:
-    node-role.kubernetes.io/gpu: ""
+  affinity:
+    # No GPU needed: prefer gpu-1, run anywhere.
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: node-role.kubernetes.io/gpu
+                operator: Exists
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app: open-webui-dragonfly
+          topologyKey: kubernetes.io/hostname
   resources:
     limits:
       cpu: 75m
