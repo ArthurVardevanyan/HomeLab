@@ -9,6 +9,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "2"
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    gitops-ci.k8s.io/exempt-image-checksum: "registry.arthurvardevanyan.com/homelab/toolbox:not_latest"
     tekton.dev/pipelines.minVersion: "0.38.0"
     tekton.dev/categories: Git
     tekton.dev/tags: git
@@ -104,18 +105,6 @@ spec:
       description: Log the commands that are executed during `git-clone`'s operation.
       type: string
       default: "true"
-    - name: gitInitImage
-      description: The image providing the git-init binary that this Task runs.
-      type: string
-      # Pinned to the known-good v0.44.5 build (2023-10-12, musl 1.2.4). Do NOT
-      # add a Renovate annotation here: the upstream repo's tags are
-      # non-monotonic (v0.45.0 is an OLDER build, 2023-02-17, musl 1.2.3, whose
-      # resolver fails under the cluster's ndots:5/search-domain resolv.conf),
-      # so semver-based updates silently downgrade and break git fetch.
-      # The git-init image is EOL upstream (Tekton v1.18.0 no longer ships it);
-      # tracked for revamp onto the homelab toolbox image in
-      # https://github.com/ArthurVardevanyan/HomeLab/issues/1124
-      default: "ghcr.io/tektoncd/github.com/tektoncd/pipeline/cmd/git-init:v0.44.5@sha256:579c564732c96e2bb337aef223c5d52e5cec277f1f46be0eaa0df0f2797e0cb4"
     - name: userHome
       description: |
         Absolute path to the user's home directory.
@@ -130,7 +119,7 @@ spec:
       description: The epoch timestamp of the commit that was fetched by this Task.
   steps:
     - name: clone
-      image: "$(params.gitInitImage)"
+      image: "registry.arthurvardevanyan.com/homelab/toolbox:not_latest"
       computeResources:
         requests:
           memory: 64Mi
@@ -200,30 +189,59 @@ spec:
       volumeMounts:
         - name: git
           mountPath: /home/git/
+        - name: tmp
+          mountPath: /tmp
       script: |
-        #!/usr/bin/env sh
-        set -eu
+        #!/bin/bash
 
-        if [ "${PARAM_VERBOSE}" = "true" ] ; then
+        set -o errexit
+        set -o nounset
+        set -o pipefail
+
+        if [[ "${PARAM_VERBOSE}" = "true" ]] ; then
           set -x
         fi
 
-        if [ "${WORKSPACE_BASIC_AUTH_DIRECTORY_BOUND}" = "true" ] ; then
+        # Declare variables injected by Tekton as env vars to satisfy shellcheck SC2154
+        : "${PARAM_VERBOSE:=""}"
+        : "${PARAM_URL:=""}"
+        : "${PARAM_REVISION:=""}"
+        : "${PARAM_REFSPEC:=""}"
+        : "${PARAM_SUBMODULES:=""}"
+        : "${PARAM_DEPTH:=""}"
+        : "${PARAM_SSL_VERIFY:=""}"
+        : "${PARAM_CRT_FILENAME:=""}"
+        : "${PARAM_SUBDIRECTORY:=""}"
+        : "${PARAM_DELETE_EXISTING:=""}"
+        : "${PARAM_HTTP_PROXY:=""}"
+        : "${PARAM_HTTPS_PROXY:=""}"
+        : "${PARAM_NO_PROXY:=""}"
+        : "${PARAM_SPARSE_CHECKOUT_DIRECTORIES:=""}"
+        : "${PARAM_USER_HOME:=""}"
+        : "${WORKSPACE_OUTPUT_PATH:=""}"
+        : "${WORKSPACE_BASIC_AUTH_DIRECTORY_BOUND:=""}"
+        : "${WORKSPACE_BASIC_AUTH_DIRECTORY_PATH:=""}"
+        : "${WORKSPACE_SSH_DIRECTORY_BOUND:=""}"
+        : "${WORKSPACE_SSH_DIRECTORY_PATH:=""}"
+        : "${WORKSPACE_SSL_CA_DIRECTORY_BOUND:=""}"
+        : "${WORKSPACE_SSL_CA_DIRECTORY_PATH:=""}"
+
+        if [[ "${WORKSPACE_BASIC_AUTH_DIRECTORY_BOUND}" = "true" ]] ; then
           cp "${WORKSPACE_BASIC_AUTH_DIRECTORY_PATH}/.git-credentials" "${PARAM_USER_HOME}/.git-credentials"
           cp "${WORKSPACE_BASIC_AUTH_DIRECTORY_PATH}/.gitconfig" "${PARAM_USER_HOME}/.gitconfig"
           chmod 400 "${PARAM_USER_HOME}/.git-credentials"
           chmod 400 "${PARAM_USER_HOME}/.gitconfig"
         fi
 
-        if [ "${WORKSPACE_SSH_DIRECTORY_BOUND}" = "true" ] ; then
+        if [[ "${WORKSPACE_SSH_DIRECTORY_BOUND}" = "true" ]] ; then
           cp -R "${WORKSPACE_SSH_DIRECTORY_PATH}" "${PARAM_USER_HOME}"/.ssh
           chmod 700 "${PARAM_USER_HOME}"/.ssh
           chmod -R 400 "${PARAM_USER_HOME}"/.ssh/*
         fi
 
-        if [ "${WORKSPACE_SSL_CA_DIRECTORY_BOUND}" = "true" ] ; then
+        if [[ "${WORKSPACE_SSL_CA_DIRECTORY_BOUND}" = "true" ]] ; then
            export GIT_SSL_CAPATH="${WORKSPACE_SSL_CA_DIRECTORY_PATH}"
-           if [ "${PARAM_CRT_FILENAME}" != "" ] ; then
+           if [[ "${PARAM_CRT_FILENAME}" != "" ]] ; then
               export GIT_SSL_CAINFO="${WORKSPACE_SSL_CA_DIRECTORY_PATH}/${PARAM_CRT_FILENAME}"
            fi
         fi
@@ -234,7 +252,7 @@ spec:
           #
           # We don't just "rm -rf ${CHECKOUT_DIR}" because ${CHECKOUT_DIR} might be "/"
           # or the root of a mounted volume.
-          if [ -d "${CHECKOUT_DIR}" ] ; then
+          if [[ -d "${CHECKOUT_DIR}" ]] ; then
             # Delete non-hidden files and directories
             rm -rf "${CHECKOUT_DIR:?}"/*
             # Delete files and directories starting with . but excluding ..
@@ -244,7 +262,9 @@ spec:
           fi
         }
 
-        if [ "${PARAM_DELETE_EXISTING}" = "true" ] ; then
+        if [[ "${PARAM_DELETE_EXISTING}" = "true" ]] ; then
+          # Best-effort cleanup: ignore failures (e.g. partially populated dir).
+          # shellcheck disable=SC2310
           cleandir || true
         fi
 
@@ -252,22 +272,71 @@ spec:
         test -z "${PARAM_HTTPS_PROXY}" || export HTTPS_PROXY="${PARAM_HTTPS_PROXY}"
         test -z "${PARAM_NO_PROXY}" || export NO_PROXY="${PARAM_NO_PROXY}"
 
-        git config --global --add safe.directory "${WORKSPACE_OUTPUT_PATH}"
-        /ko-app/git-init \
-          -url="${PARAM_URL}" \
-          -revision="${PARAM_REVISION}" \
-          -refspec="${PARAM_REFSPEC}" \
-          -path="${CHECKOUT_DIR}" \
-          -sslVerify="${PARAM_SSL_VERIFY}" \
-          -submodules="${PARAM_SUBMODULES}" \
-          -depth="${PARAM_DEPTH}" \
-          -sparseCheckoutDirectories="${PARAM_SPARSE_CHECKOUT_DIRECTORIES}"
+        # Initialize the repository in the checkout directory, replacing the
+        # EOL /ko-app/git-init binary. The steps below mirror git-init's logic.
+        git init "${CHECKOUT_DIR}"
         cd "${CHECKOUT_DIR}"
-        RESULT_SHA="$(git rev-parse HEAD)"
-        EXIT_CODE="$?"
-        if [ "${EXIT_CODE}" != 0 ] ; then
-          exit "${EXIT_CODE}"
+
+        git config --global --add safe.directory "${WORKSPACE_OUTPUT_PATH}"
+        git config --global --add safe.directory "${CHECKOUT_DIR}"
+
+        # Sparse checkout support (git-init's configSparseCheckout).
+        if [[ -n "${PARAM_SPARSE_CHECKOUT_DIRECTORIES}" ]] ; then
+          git config core.sparsecheckout true
+          IFS=',' read -r -a sparse_checkout_patterns <<< "${PARAM_SPARSE_CHECKOUT_DIRECTORIES}"
+          for pattern in "${sparse_checkout_patterns[@]}" ; do
+            printf '%s\n' "${pattern}" >> .git/info/sparse-checkout
+          done
         fi
+
+        git remote add origin "${PARAM_URL}"
+
+        # Without a known_hosts file (e.g. the ssh-directory workspace is not
+        # bound), accept new host keys on first connect, mirroring git-init.
+        if [[ ! -f "${HOME}/.ssh/known_hosts" ]] ; then
+          git config core.sshCommand "ssh -o StrictHostKeyChecking=accept-new"
+        fi
+
+        git config http.sslVerify "${PARAM_SSL_VERIFY}"
+
+        # Fetch the revision. --update-head-ok lets git update the empty HEAD
+        # of the fresh repo on the initial fetch; --force permits non-fast-forward
+        # updates (e.g. a refspec mapping the same destination twice). Both
+        # mirror git-init.
+        fetch_args=(fetch)
+        if [[ "${PARAM_SUBMODULES}" = "true" ]] ; then
+          fetch_args+=(--recurse-submodules=yes)
+        fi
+        if [[ -n "${PARAM_DEPTH}" && "${PARAM_DEPTH}" != "0" ]] ; then
+          fetch_args+=(--depth="${PARAM_DEPTH}")
+        fi
+
+        if [[ -n "${PARAM_REFSPEC}" ]] ; then
+          # A refspec was provided: fetch it and check out the revision explicitly.
+          read -r -a fetch_params <<< "${PARAM_REFSPEC}"
+          checkout_param="${PARAM_REVISION}"
+        else
+          fetch_params=("${PARAM_REVISION}")
+          checkout_param="FETCH_HEAD"
+        fi
+
+        fetch_args+=(origin --update-head-ok --force "${fetch_params[@]}")
+        git "${fetch_args[@]}"
+
+        # Verify the revision resolves before checking it out.
+        git show -q --pretty=format:%H "${checkout_param}" > /dev/null
+
+        git checkout -f "${checkout_param}"
+
+        if [[ "${PARAM_SUBMODULES}" = "true" ]] ; then
+          submodule_update_args=(submodule update --recursive --init)
+          if [[ -n "${PARAM_DEPTH}" && "${PARAM_DEPTH}" != "0" ]] ; then
+            submodule_update_args+=(--depth="${PARAM_DEPTH}")
+          fi
+          git "${submodule_update_args[@]}"
+        fi
+
+        RESULT_SHA="$(git rev-parse HEAD)"
         RESULT_COMMITTER_DATE="$(git log -1 --pretty=%ct)"
         printf "%s" "${RESULT_COMMITTER_DATE}" > "$(results.committer-date.path)"
         printf "%s" "${RESULT_SHA}" > "$(results.commit.path)"
@@ -276,3 +345,6 @@ spec:
     - name: git
       emptyDir:
         sizeLimit: 1Mi
+    - name: tmp
+      emptyDir:
+        sizeLimit: 100Mi
