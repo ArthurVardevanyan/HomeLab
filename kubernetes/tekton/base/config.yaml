@@ -94,13 +94,32 @@ spec:
     keep-pod-on-cancel: false
     max-result-size: 4096
     metrics.count.enable-reason: false
-    metrics.pipelinerun.duration-type: lastvalue
-    metrics.pipelinerun.level: pipelinerun
-    metrics.taskrun.duration-type: lastvalue
-    metrics.taskrun.level: taskrun
+    # Align with the RH OpenShift Pipelines defaults (histogram + pipeline/task
+    # levels). The console plugin dashboards query the histogram *_sum/_count
+    # series, which the controller cannot emit at pipelinerun/taskrun level —
+    # histograms are downgraded to gauges when per-run labels are selected
+    # ("Histogram value isn't available when pipelinerun or taskrun labels are
+    # selected"). Per-run levels also carry unbounded cardinality, which
+    # upstream explicitly does not recommend. See "Configuring the Red Hat
+    # OpenShift Pipelines control plane" in the TektonConfig customization
+    # docs (red_hat_openshift_pipelines > Installing and configuring).
+    metrics.pipelinerun.duration-type: histogram
+    metrics.pipelinerun.level: pipeline
+    metrics.taskrun.duration-type: histogram
+    metrics.taskrun.level: task
     options:
       disabled: false
     params:
+      # Keep the operator-managed ServiceMonitor and platform Prometheus
+      # scraping for openshift-pipelines: a documented exception to issue
+      # #1015. User-workload monitoring cannot preserve the namespace label
+      # that the OpenShift Pipelines console plugin queries — it always uses
+      # honor_labels=false, stores the target's own namespace label as
+      # exported_namespace, and appends an enforced namespace relabel after
+      # user metricRelabelings. Platform monitoring honors the label and keeps
+      # the console dashboards working. RH's "Disabling the service monitor"
+      # customization is only viable where consumers tolerate
+      # exported_namespace.
       - name: enableMetrics
         value: "true"
     performance:
