@@ -73,9 +73,14 @@ spec:
       requests:
         cpu: 50m
         memory: 128Mi
+      # Raised from 350m/768Mi: thanos-query was OOMKilled at the 768Mi limit
+      # (peak RSS 783Mi over 24h; the UWM migration, issue #1015, added series
+      # to the querier's fan-out and made the undersized limit fatal). CPU
+      # peaked at 54m against the 350m limit — unchanged. Keep in sync with
+      # the thanos-querier VPA maxAllowed in vpa.yaml.
       limits:
         cpu: 350m
-        memory: 768Mi
+        memory: 2Gi
 ---
 apiVersion: monitoring.arthurvardevanyan.com/v1beta1
 kind: User
