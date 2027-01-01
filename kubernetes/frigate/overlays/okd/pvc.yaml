@@ -1,0 +1,62 @@
+---
+# Footage storage: UNAS NFS share "frigate". Event-only retention (see
+# config.yml) plus tmpfs segment staging keeps write amplification low so
+# the SSD-backed export lasts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: frigate
+  namespace: frigate
+  labels:
+    velero.io/exclude-from-backup: "true"
+spec:
+  storageClassName: nfs
+  volumeName: frigate-unas
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 1Ti
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: frigate-unas
+  labels:
+    type: local
+    velero.io/exclude-from-backup: "true"
+spec:
+  storageClassName: nfs
+  volumeMode: Filesystem
+  capacity:
+    storage: 1Ti
+  accessModes:
+    - ReadWriteMany
+  # noatime: Frigate constantly stats segment files; without this every
+  # read also dirties UNAS's SSDs.
+  mountOptions:
+    - hard
+    - nfsvers=3
+    - noatime
+  nfs:
+    path: /var/nfs/shared/frigate # /var/nfs/shared/frigate *(rw,sync,no_subtree_check,crossmnt,no_root_squash,insecure)
+    server: 10.101.1.6
+  claimRef:
+    name: frigate
+    namespace: frigate
+---
+# Frigate state: sqlite DB (events, users, JWT secret), config.yml,
+# custom mappings. Small but must survive pod restarts.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: frigate-config
+  namespace: frigate
+spec:
+  storageClassName: rook-ceph-block
+  accessModes:
+    - ReadWriteOnce
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: 5Gi

@@ -1,0 +1,22 @@
+---
+# Mirror of kubernetes/minio/overlays/okd-unas/egress-firewall.yaml:
+# camera streams arrive over the multus VLAN3 interface (outside OVN) and
+# footage goes through the kubelet-mounted NFS volume (node network), so
+# pods never need OVN egress to the UNAS — the dnsName allow keeps the
+# pattern consistent with minio-unas.
+apiVersion: k8s.ovn.org/v1
+kind: EgressFirewall
+metadata:
+  name: default
+  namespace: frigate
+spec:
+  egress:
+    - type: Allow
+      to:
+        dnsName: unas.arthurvardevanyan.com
+    - type: Deny
+      to:
+        cidrSelector: 10.101.1.6/32
+    - type: Deny
+      to:
+        cidrSelector: 0.0.0.0/0
