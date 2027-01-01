@@ -54,12 +54,16 @@ spec:
         autoScaling: Disabled
         replicas: 2
       resources:
+        # Raised from 10m/384Mi requests and 1/768Mi limits: the indexer was
+        # OOMKilled at the 768Mi limit (8 restarts in two days) while working
+        # through an image-indexing backlog, and CPU was throttled at 1 core.
+        # RHACS 5.0 recommends 1-1.5 GiB per indexer replica at this scale.
         requests:
-          cpu: 10m
-          memory: 384Mi
+          cpu: 500m
+          memory: 1Gi
         limits:
-          cpu: "1"
-          memory: 768Mi
+          cpu: "2"
+          memory: 2Gi
     matcher:
       scaling:
         autoScaling: Disabled
