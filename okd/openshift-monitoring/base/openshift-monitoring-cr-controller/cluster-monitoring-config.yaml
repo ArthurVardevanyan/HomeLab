@@ -87,9 +87,26 @@ metadata:
   labels:
     app.kubernetes.io/instance: openshift-monitoring
 spec:
+  # Disable the dedicated UWM Alertmanager so that alerts from
+  # prometheus-user-workload and thanos-ruler-user-workload are routed to
+  # the platform alertmanager-main, which carries the global Discord
+  # routing (overlays/okd/alertmanager.yaml). The UWM Alertmanager only
+  # has the no-op Default receiver. See issue #1015.
   alertmanager:
-    enabled: true
+    enabled: false
     enableAlertmanagerConfig: true
+  # Rule sets in these namespaces query node, cluster-wide, or
+  # cross-namespace metrics. UWM's namespace label enforcement would
+  # silently break those queries, so exempt their PrometheusRule objects.
+  namespacesWithoutLabelEnforcement:
+    - blackbox-exporter
+    - kubevirt-hyperconverged
+    - opentelemetry-operator
+    - openshift-kube-descheduler-operator
+    - openshift-logging
+    - openshift-netobserv
+    - openshift-netobserv-loki
+    - rook-ceph
   prometheus:
     retention: 31d
     resources:
